@@ -1,0 +1,1 @@
+export { NewFamily } from './component';

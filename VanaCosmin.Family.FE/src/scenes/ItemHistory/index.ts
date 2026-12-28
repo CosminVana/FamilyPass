@@ -1,0 +1,1 @@
+export { ItemHistoryScene } from './component';

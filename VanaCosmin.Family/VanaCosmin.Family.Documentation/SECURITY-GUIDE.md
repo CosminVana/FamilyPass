@@ -1,0 +1,763 @@
+# Security guide
+
+How Family Vault protects data: what is encrypted, who holds which key, and what the server and the app must check. Update it in the same change as the code it describes. The app isn't ready for real family data: the work isn't finished and hasn't been independently reviewed (10).
+
+Numbers like (7.6) refer to sections of this guide.
+
+1. [What we promise](#1-what-we-promise)
+2. [Threats](#2-threats)
+3. [Users, families, vaults, folders, items](#3-conceptual-model)
+4. [Keys](#4-key-hierarchy)
+5. [Cryptography and ciphertext format](#5-cryptographic-choices)
+6. [Storage in SQL Server](#6-storage-in-sql-server)
+7. [Flows: registration, unlock, sharing, removal, password changes, lost passwords](#7-flows)
+8. [Rules for the server and the app](#8-rules)
+9. [Baseline settings](#9-baseline-settings)
+10. [Decisions](#10-decisions)
+
+---
+
+## 1. What we promise
+
+The goal, in plain words:
+
+1. **Stolen database:** the attacker finds only encrypted vault data.
+2. **The person who runs the server** can't read anyone's vault from the database, the logs or the server.
+3. **Other people** see only the vaults they were given, and nothing new after they are removed.
+
+What the goal doesn't cover:
+
+- **The web app's code.** The browser loads it from the server on every visit, so whoever controls the site could ship altered code that records the master password. Encryption can't prevent this. Never claim that the operator "can't possibly" read a vault; say "can't read it without shipping altered code".
+- **Weak master passwords.** A stolen database lets an attacker test guesses offline. Argon2id makes each guess expensive (5.1), but a guessable password can still fall.
+- **Metadata.** The server sees emails, names, who shares with whom, counts, sizes and times (6.1).
+- **What someone already saw.** Nobody can be made to forget a password. After removing a person, change those passwords on the websites.
+- **An infected device.** It can read whatever its user reads.
+
+---
+
+## 2. Threats
+
+| Attacker | Outcome |
+|---|---|
+| Reads the database or a backup | Sees ciphertext, wrapped keys, salts, public keys, a hash of each auth key and metadata (6.1). Can guess master passwords offline, one user at a time, at Argon2id cost. Login password hashes are Argon2id too (7.11) |
+| Changes database rows | Can't forge readable data: every ciphertext is authenticated and bound to its place (5.3). Can delete, withhold or roll back data. Clients remember the vault versions they have seen (7.6) |
+| Steals a **login** password (there is no MFA) | Can sign in, download that user's ciphertext and see their metadata. **Can't decrypt** without the master password, and **can't change or delete** vaults, keys or families: every such request needs the auth key (7.16). Can change the login password; the user takes the account back with an email reset |
+| Controls the user's **email** | Can reset the login password: same as above. Can't change the account email, which needs the auth key |
+| Steals a **master** password only | Needs the login password too, to get the ciphertext |
+| User **forgets** the master password | Their copies of all vault keys are lost. Nobody can recover them (7.13) |
+| Removed member | Loses server access at once, and can't decrypt anything new after the key rotation (7.7) |
+| Server swaps in its own vault key | Refused: a sealed key is used only after the signature, fingerprint and roster checks, and a granter the user never dealt with needs their yes (7.6) |
+| Server adds someone nobody invited | Managers' apps give vault keys only to people on the encrypted roster (7.6). Family invitations need the inviter's confirmation |
+| Server sends weak key derivation settings | Ignored: the app has its own defaults and range (5.1) |
+| Altered web app, XSS or a malicious package | **Not prevented by encryption** (1). Reduced by a strict CSP, few dependencies, the lockfile, `min-release-age` and no third-party scripts |
+| Malware on the user's device | Out of scope |
+
+---
+
+## 3. Conceptual model
+
+```mermaid
+erDiagram
+    USER ||--|| USER_KEYS : has
+    USER ||--o{ FAMILY_MEMBER : "belongs to"
+    FAMILY ||--o{ FAMILY_MEMBER : has
+    FAMILY ||--o{ VAULT : owns
+    USER ||--o{ VAULT : owns
+    VAULT ||--o{ VAULT_MEMBER : "grants access"
+    USER ||--o{ VAULT_MEMBER : "has access"
+    VAULT ||--o{ FOLDER : contains
+    VAULT ||--o{ ITEM : contains
+    FOLDER ||--o{ ITEM : organizes
+    ITEM ||--o{ ITEM_REVISION : history
+```
+
+### 3.1 The building blocks
+
+| Concept | What it is | Security boundary? |
+|---|---|---|
+| **User** | ASP.NET Identity user + cryptographic keys | Yes: owns an account key and key pairs |
+| **Family** | A group of users with administrative roles (household, close friends, a small team) | **No.** It is an administrative boundary: who may invite, who may create family vaults. It has **no key**. |
+| **Vault** | A container of items with **its own key** and its own member list | **Yes, the only sharing boundary.** Access to a vault = having its key + a `VaultMember` row + an entry in its encrypted roster. |
+| **Folder** | Optional tree inside a vault for organizing items (encrypted name) | No: purely organizational. |
+| **Item** | One entry: login, secure note, card, identity, Wi-Fi, SSH key, etc. | Has its own item key (for history, moving and future attachments). |
+
+### 3.2 Vault types
+
+All types use exactly the same crypto and the same tables. Only the owner and the rules differ.
+
+| Vault type | Owner | Members | Typical use |
+|---|---|---|---|
+| **Personal** | A user | Only that user, **cannot be shared** | Created at registration, at most one per user. Private things. Only its owner can delete it (needed before deleting the account, 7.15). |
+| **Shared** | A user | The owner + users they invite (family membership not required) | "Shared with Ana", "Streaming accounts", sharing with a friend outside the family. |
+| **Family** | A family | Family members the family admins add | "Family", "Kids", "Home & utilities", "Parents only". |
+
+A personal vault cannot be shared, so the user never accidentally exposes it, and sharing is always an explicit "this vault is shared" decision.
+
+### 3.3 What people want to do, and how
+
+| Goal | How |
+|---|---|
+| "Organize entries into folders/groups" (personal) | **Folders** in the personal vault. |
+| "Create a family" | Create a **Family**. The client also creates a default **Family vault** named "Family" and adds the creator as `Manage`. |
+| "Shared family vault; organize shared entries into groups" | **Family vaults** (one per audience, e.g. "Kids", "Parents only") + **folders** inside them. |
+| "Share groups with selected family members" | A **Family vault** whose members are those people. Different audiences = different vaults, **not** different folders (folders are not a security boundary). |
+| "Share an entry with another user" | UI action "Share…" → pick an existing shared vault with that person or create one ("Shared with Ana") → the item is **moved** into it (needs `Manage` on the source vault, which every user has on their personal vault). No per-entry sharing tables. |
+| "Stop sharing without deleting the original entry" | A `Manage` member moves the item back to a personal vault. It gets a fresh item key and is re-encrypted (see [7.9](#79-moving-and-copying-items)). Other members can only **copy** it. |
+| "Read-only or edit permissions" | `VaultMember.Permission` = `View` / `Edit` / `Manage`. |
+| "Optional expiration dates" | `VaultMember.ExpiresAt`. Expiry removes the membership server-side and marks the vault `RotationPending`. |
+| "See who has access" | List of `VaultMember` rows for the vault, checked by the client against the vault's encrypted roster (7.6). |
+
+**Rule of thumb:** if two sets of secrets have different audiences, they belong in different vaults. Folders are for tidiness only.
+
+### 3.4 Roles and permissions
+
+**Family roles** (administrative, on `FamilyMember`):
+
+| Role | Can do |
+|---|---|
+| `Owner` (exactly one) | Everything an Admin can do, plus transfer ownership and delete the family **once it has no vaults left** (each vault is deleted by its own `Manage` members). |
+| `Admin` | Invite/remove family members, create family vaults (becoming their first `Manage` member), change members' family roles (except Owner). |
+| `Member` | See the family member list, leave the family. Can only see family vaults they are a member of. |
+
+**Vault permissions** (on `VaultMember`):
+
+| Permission | Can do |
+|---|---|
+| `View` | Decrypt and read items. |
+| `Edit` | `View` + create/edit/delete items and folders. |
+| `Manage` | `Edit` + add/remove members, change permissions, rename or delete the vault, move items out of it, **perform key rotation**. |
+
+Important properties:
+
+- A family Admin is **not** automatically able to read family vaults. They only get a vault's key if they are a member themselves. Cryptography enforces this, not just the API.
+- **Vault membership is managed only by the vault's `Manage` members**, never by family role alone: adding someone means wrapping the vault key for them, and only members hold it. Admins see only the family vaults they belong to.
+- Only family members can be members of a family vault (server-enforced). Removing someone from the family removes them from all its vaults (7.7).
+- A family vault must always have at least one `Manage` member. The server refuses the last one leaving without handing over.
+- **`View` vs `Edit` is enforced by the server, not by cryptography.** A `View` member holds the vault key and could technically encrypt new data, so the API must reject their writes. This is unavoidable with symmetric vault keys.
+
+---
+
+## 4. Key hierarchy
+
+```mermaid
+flowchart TD
+    MP["Master password<br/>(only in the user's head)"] -->|Argon2id + salt| MK["Master Key (MK)<br/>never stored, never sent"]
+    MK -->|wraps| AK["Account Key (AK)<br/>random 256-bit"]
+    AK -->|wraps| ENC["X25519 private key<br/>(receiving keys)"]
+    AK -->|wraps| SIG["Ed25519 private key seed<br/>(signing grants)"]
+    AK -->|crypto_kdf| AUTH["Auth Key (AuthK)<br/>proves AK possession to the server"]
+    AK -->|wraps own copy| VK["Vault Key (VK)<br/>random 256-bit, per vault, versioned"]
+    ENC -. "unseals copies<br/>shared by others" .-> VK
+    VK -->|wraps| IK["Item Key (IK)<br/>random 256-bit, per item"]
+    VK -->|encrypts| FN["Folder names, vault metadata,<br/>vault roster"]
+    IK -->|encrypts| P["Item payload + revisions<br/>(title, username, password, URL, notes, custom fields)"]
+```
+
+| Key | Generated | Stored server-side as | Purpose |
+|---|---|---|---|
+| **Master password (MP)** | By the user | Never | Unlock. |
+| **Master Key (MK)** | `Argon2id(MP, salt, params)` on the client | Never | Wraps AK. Replaced on master password change. |
+| **Account Key (AK)** | Random, once at registration | `EncryptedAccountKey` (under MK), **the only copy** | The user's root key. **Survives master password changes.** |
+| **Auth Key (AuthK)** | Derived from AK with `crypto_kdf_derive_from_key` | `AccountKeyAuthHash` = SHA-256(AuthK) | Proves to the server that the caller knows the master password (7.16). |
+| **Encryption key pair** | X25519, at registration | Public key in the clear; private key under AK | Receive vault keys from other users. |
+| **Signing key pair** | Ed25519 from a random 32-byte seed, at registration | Public key in the clear; seed under AK | Sign key grants and the user's own public key. |
+| **Vault Key (VK)** | Random, per vault, new version on every rotation | One `VaultMember.EncryptedVaultKey` per member | Encrypts item keys, folder names, vault metadata and the vault roster. |
+| **Item Key (IK)** | Random, per item | `Item.EncryptedItemKey` (under VK) | Encrypts the item payload and its revisions (and future attachments). |
+
+Why the extra layers:
+
+- **MK → AK**: changing the master password = re-wrap one 32-byte key.
+- **AK → VK per vault**: sharing a vault = giving someone one key, and the rest of your data stays out of reach.
+- **VK → IK per item**: an item and its revisions can be re-keyed on their own (moving it, stop sharing) without touching the rest of the vault; enables per-item attachments later.
+- **AK → AuthK**: the server can check that a request comes from someone holding AK without ever learning AK. There is no recovery key, so the only way to obtain AK is the master password, and AuthK therefore proves knowledge of the master password.
+
+Each raw key has exactly one purpose. When a second purpose is needed (like AuthK), derive a subkey with `crypto_kdf_derive_from_key` instead of reusing the key.
+
+The login password is **completely separate** and never touches this hierarchy (see [7.11](#711-changing-the-login-password-aspnet-identity)).
+
+---
+
+## 5. Cryptographic choices
+
+Use **one audited library on the client: `libsodium-wrappers-sumo`** (it includes Argon2id, XChaCha20-Poly1305, X25519 sealed boxes and Ed25519). Do not mix in hand-written crypto. All crypto lives in **one front-end module** (e.g. `src/crypto/`), which nothing else re-implements.
+
+| Purpose | Primitive | libsodium API |
+|---|---|---|
+| Password → MK | Argon2id, 32-byte output | `crypto_pwhash` (`ALG_ARGON2ID13`) |
+| Symmetric encryption (all wraps and payloads) | XChaCha20-Poly1305 (192-bit random nonce, safe to generate randomly) | `crypto_aead_xchacha20poly1305_ietf_*` |
+| Delivering a VK to another user | X25519 sealed box | `crypto_box_seal` / `crypto_box_seal_open` |
+| Signing grants and own public key | Ed25519, key pair generated from a 32-byte seed | `crypto_sign_seed_keypair`, `crypto_sign_detached` / `crypto_sign_verify_detached` |
+| Subkeys derived from a key (AuthK) | BLAKE2b-based KDF | `crypto_kdf_derive_from_key` |
+| Fingerprints, hashes inside signed messages | BLAKE2b-256 over canonical strings (5.5) | `crypto_generichash` |
+| Hiding plaintext length | Padding to 256-byte blocks | `sodium_pad` / `sodium_unpad` |
+| Randomness | CSPRNG | `randombytes_buf` |
+
+### 5.1 Argon2id parameters
+
+- Default for new wraps: **memory 64 MiB, iterations 3** (≈0.5–1 s on a phone browser; tune on your slowest target device).
+- Parallelism is always **1**: libsodium's `crypto_pwhash` does not let you set it. `KdfAlgorithm = 1` implies it, so it is not stored.
+- Allowed range: memory **19 MiB – 512 MiB**, iterations **2 – 10**. The lower bound is the OWASP minimum.
+- **Both sides enforce the range.** The API rejects registration, master password changes and upgrades outside it, so a buggy client can't silently weaken a user. The client has the defaults and the range **built into `src/crypto/`**:
+  - When it **creates** a wrap (registration, master password change, upgrade), it uses its own defaults, **never parameters received from the server**. Otherwise a malicious server could hand it cheap parameters and get an easily cracked `EncryptedAccountKey`.
+  - When it **unlocks**, it refuses parameters outside the range: too low means a downgrade attempt, too high an attempt to freeze the device.
+- Parameters are stored per user, so they can be **raised later**: on the next master password change, or silently on unlock when the stored parameters are below the client's current defaults (re-derive with the same master password and new parameters, re-wrap AK, send it as in 7.10).
+- Salt: 16 random bytes per user, **regenerated on every new wrap**.
+- Run Argon2id in a **Web Worker** so the page stays responsive while it runs.
+
+### 5.2 Ciphertext format
+
+Every encrypted value is stored as **one self-describing `varbinary` blob**:
+
+```
+[1 byte format version = 0x01][24 bytes nonce][ciphertext || 16 bytes Poly1305 tag]
+```
+
+The AEAD's associated data is **the version byte followed by the context string** from 5.3. Changing the version byte therefore causes a decryption failure, so it can't be used to force an older format once a second version exists.
+
+Wrapped keys are 1 + 24 + 32 + 16 = **73 bytes**, including the Ed25519 signing key (wrap its 32-byte seed, not the 64-byte secret key). Payloads are variable. The format version lets you switch algorithms later without a schema change.
+
+### 5.3 Associated data (AAD), binding ciphertext to its place
+
+Every AEAD operation authenticates a context string. A DBA who copies a ciphertext from one row to another (for example, putting a family item's encrypted key into a different vault) causes a **decryption failure**, not a silent mix-up.
+
+| Encrypted value | AAD |
+|---|---|
+| AK under MK | `fam/v1/ak/{userId}/{accountKeyVersion}/mp` |
+| X25519 private key / Ed25519 seed under AK | `fam/v1/sk/{userId}/{enc\|sig}/{accountKeyVersion}` |
+| Pinned contacts under AK | `fam/v1/contacts/{userId}/{accountKeyVersion}` |
+| VK under AK (own copy) | `fam/v1/vk/{vaultId}/{vaultKeyVersion}/{userId}` |
+| VK sealed to another user | Sealed boxes have no AAD → the sealed plaintext is 52 bytes: `vaultId` (16 bytes, RFC 4122 byte order) ‖ `vaultKeyVersion` (4 bytes, big-endian) ‖ `VK` (32 bytes). The **grant signature** covers it (5.5, 7.6) |
+| Vault metadata under VK | `fam/v1/meta/{vaultId}/{vaultKeyVersion}` |
+| Vault roster under VK | `fam/v1/roster/{vaultId}/{vaultKeyVersion}/{rosterVersion}` |
+| Folder name under VK | `fam/v1/folder/{vaultId}/{folderId}/{vaultKeyVersion}` |
+| IK under VK | `fam/v1/ik/{vaultId}/{itemId}/{vaultKeyVersion}` |
+| Item payload / revision under IK | `fam/v1/item/{itemId}/{revision}` |
+
+Use lower-case GUID strings in the 36-character hyphenated form, decimal integers, UTF-8 encoded, exactly as written. Document the strings in code next to each call. Where a GUID appears as **bytes** (the sealed plaintext), use RFC 4122 big-endian order; .NET's `Guid.ToByteArray()` uses a different order and must not be used for it.
+
+### 5.4 Item payload
+
+The **whole** item is one encrypted JSON document, so the server learns nothing about titles, URLs or usernames:
+
+```json
+{
+  "type": "login",
+  "title": "Netflix",
+  "username": "family@example.com",
+  "password": "…",
+  "urls": ["https://netflix.com"],
+  "notes": "…",
+  "customFields": [{ "name": "PIN", "value": "1234", "hidden": true }],
+  "totpSecret": null
+}
+```
+
+Search, sorting and filtering by title happen **in the browser** after decryption.
+
+**Padding:** before encryption, every variable-length plaintext (item payloads, revisions, folder names, vault metadata, rosters, contacts) is padded with `sodium_pad` to a multiple of **256 bytes**. Otherwise the ciphertext length reveals, for example, how long a password or a note is.
+
+### 5.5 Signed messages and fingerprints
+
+Signed and hashed inputs are UTF-8 strings built with the same rules as the AAD strings (5.3). Binary values are written as lower-case hex.
+
+| Purpose | Input |
+|---|---|
+| Public-key self-signature (Ed25519, by the user) | `fam/v1/sig/keys/{userId}/{accountKeyVersion}/{hex(encPub)}/{hex(sigPub)}` |
+| Vault key grant (Ed25519, by the granting manager) | `fam/v1/sig/grant/{vaultId}/{vaultKeyVersion}/{recipientUserId}/{hex(recipientEncPub)}/{hex(BLAKE2b-256(sealed))}` |
+| Fingerprint (BLAKE2b-256) | `fam/v1/fp/{userId}/{hex(encPub)}/{hex(sigPub)}` |
+| Vault key hash (BLAKE2b-256, for the known vaults of 7.6) | `fam/v1/vkh/{vaultId}/{vaultKeyVersion}/` followed by the 32 raw bytes of VK (not hex) |
+
+The prefix of each string (domain separation) guarantees that a signature made for one purpose is never valid for another. The server can verify the Ed25519 signatures too (it has the public keys) and does, as a sanity check against buggy clients (8.1). Clients never rely on that check.
+
+The vault key hash is stored only inside the encrypted contacts and is never sent or logged on its own.
+
+### 5.6 Vault metadata and roster
+
+Both are JSON documents, padded and encrypted under the vault key:
+
+```jsonc
+// EncryptedMetadata
+{ "name": "Parents only", "icon": "lock", "colour": "#3366cc", "type": "family", "owner": "<familyId or userId>" }
+
+// EncryptedRoster
+{ "members": [ { "userId": "…", "permission": "manage", "fingerprint": "…" } ] }
+```
+
+- `type` and `owner` repeat the plaintext columns of `Vaults`. The client checks that they match, so the server cannot present a shared vault as the user's personal one.
+- The **roster** is the authoritative member list of the vault (7.6). The API lets only `Manage` members upload it, and the server cannot produce one because it has no vault key. `fingerprint` is the recipient's fingerprint as verified by the manager who invited them.
+
+---
+
+## 6. Storage in SQL Server
+
+### 6.1 What the server can and cannot see
+
+| Plaintext (server can see) | Encrypted (server cannot see) |
+|---|---|
+| Email, Identity data, login password **hash** | Master password, MK, AK, private keys, vault keys, item keys |
+| Family name, family members and roles | Vault names, folder names, vault rosters |
+| Which users are members of which vault and with what permission | Everything inside an item (title, username, password, URL, notes, fields) |
+| Number of items per vault, padded sizes, timestamps, who modified what | Item revision contents |
+| Public keys, KDF salt and parameters, SHA-256 of each user's auth key | Pinned contacts and known vaults (7.6) |
+
+If the family name should be private too, encrypt it under the default family vault's key. It's left plaintext here because invitations need to show it.
+
+### 6.2 Tables
+
+Identity tables (`AspNetUsers`, etc.) stay as they are, except that login password hashes use **Argon2id** (7.11). **Do not add crypto columns to `ApplicationUser`.** Keep them in a separate 1:1 table so Identity operations (`UpdateAsync`, security stamp changes) can never overwrite key material by accident.
+
+All IDs are `uniqueidentifier`. All crypto values are `varbinary` in the format from 5.2. Add a `rowversion` concurrency token to every table that clients update (`UserKeys`, `Vaults`, `VaultMembers`, `Items`, `Folders`).
+
+**UserKeys** (PK = `UserId`, FK → `AspNetUsers`)
+
+| Column | Type | Notes |
+|---|---|---|
+| UserId | uniqueidentifier | PK/FK |
+| KdfAlgorithm | tinyint | `1 = Argon2id` (libsodium, parallelism 1) |
+| KdfSalt | varbinary(16) | Regenerated on every new wrap |
+| KdfMemoryKiB / KdfIterations | int / int | Range enforced by both server and client (5.1) |
+| EncryptedAccountKey | varbinary(73) | AK under MK. The only copy of AK (no recovery) |
+| AccountKeyAuthHash | binary(32) | SHA-256 of AuthK (7.16) |
+| AccountKeyVersion | int | Increments only on full account-key rotation |
+| MasterPasswordVersion | int | Increments on every master password change (audit and concurrency) |
+| PublicEncryptionKey | varbinary(32) | X25519 |
+| PublicSigningKey | varbinary(32) | Ed25519 |
+| PublicKeySignature | varbinary(64) | Ed25519 self-signature over the `keys` string (5.5) |
+| EncryptedPrivateEncryptionKey | varbinary(73) | Under AK |
+| EncryptedPrivateSigningKey | varbinary(73) | 32-byte Ed25519 seed under AK |
+| EncryptedContacts | varbinary(max) null | User's pinned fingerprints of other users and the known vaults, under AK (see 7.6) |
+| UpdatedAt, RowVersion | | |
+
+**Families**
+
+| Column | Type | Notes |
+|---|---|---|
+| Id | uniqueidentifier | |
+| Name | nvarchar(100) | Plaintext (see 6.1) |
+| CreatedByUserId, CreatedAt | | |
+
+**FamilyMembers** (PK = `FamilyId, UserId`)
+
+| Column | Type | Notes |
+|---|---|---|
+| Role | tinyint | `Owner`, `Admin`, `Member` |
+| Status | tinyint | `Invited`, `Accepted` |
+| InvitedByUserId, InvitedAt, JoinedAt | | |
+
+Filtered unique index: one `Owner` per family.
+
+**FamilyInvitations** (for emails that do not have an account yet)
+
+| Column | Type | Notes |
+|---|---|---|
+| Id, FamilyId, Email, Role | | |
+| TokenHash | varbinary(32) | SHA-256 of a random token sent by email. **Never store the raw token.** |
+| ExpiresAt, AcceptedAt, RevokedAt | | |
+
+**Vaults**
+
+| Column | Type | Notes |
+|---|---|---|
+| Id | uniqueidentifier | |
+| Type | tinyint | `Personal`, `Shared`, `Family` |
+| OwnerUserId | uniqueidentifier null | Set for Personal/Shared |
+| OwnerFamilyId | uniqueidentifier null | Set for Family |
+| EncryptedMetadata | varbinary(max) | Name, icon, colour and a copy of type and owner, under VK (5.6) |
+| EncryptedRoster | varbinary(max) | Authoritative member list under VK (5.6, 7.6). Written only by `Manage` members |
+| RosterVersion | int | Increments by exactly 1 on every roster change; part of the roster's AAD |
+| CurrentKeyVersion | int | |
+| RotationPending | bit | Set by the server when a member leaves or is removed; cleared by a rotation |
+| CreatedAt, RowVersion | | |
+
+Check constraint: exactly one of `OwnerUserId` / `OwnerFamilyId`. Filtered unique index: one `Personal` vault per user.
+
+**VaultMembers** (PK = `VaultId, UserId`; index on `UserId`)
+
+| Column | Type | Notes |
+|---|---|---|
+| Permission | tinyint | `View`, `Edit`, `Manage` |
+| Status | tinyint | `Invited` (waiting for the user to accept), `PendingKey` (accepted, waiting for a manager to wrap the key), `Active` |
+| InvitedByUserId | uniqueidentifier | |
+| KeyVersion | int | Must equal `Vaults.CurrentKeyVersion` for `Active` members |
+| WrapType | tinyint | `AccountKey` (own copy, symmetric) or `SealedBox` (from another user) |
+| EncryptedVaultKey | varbinary(100) null | 73 bytes for `AccountKey`, 100 for `SealedBox`. Null until `Active` |
+| GrantedByUserId | uniqueidentifier null | Signer of a `SealedBox` grant |
+| GrantSignature | varbinary(64) null | Ed25519 over the `grant` string (5.5) |
+| ExpiresAt | datetime2 null | |
+| CreatedAt | datetime2 | |
+
+**Folders**
+
+| Column | Type | Notes |
+|---|---|---|
+| Id, VaultId, ParentFolderId (null) | | |
+| EncryptedName | varbinary(max) | Under VK |
+| KeyVersion | int | VK version used |
+
+`ParentFolderId` must be in the same vault, and the API rejects cycles.
+
+**Items**
+
+| Column | Type | Notes |
+|---|---|---|
+| Id, VaultId, FolderId (null) | | |
+| EncryptedItemKey | varbinary(73) | IK under VK |
+| ItemKeyVaultKeyVersion | int | VK version that wraps the IK |
+| EncryptedPayload | varbinary(max) | Payload under IK |
+| Revision | int | Increments on every edit, part of the AAD |
+| CreatedByUserId, UpdatedByUserId, CreatedAt, UpdatedAt | | |
+| DeletedAt | datetime2 null | Trash. Purge after 30 days |
+| RowVersion | rowversion | Optimistic concurrency between family members editing at once |
+
+Item type is deliberately **inside** the payload. Add a plaintext column only if server-side filtering is really needed. `FolderId` must be in the same vault. `Id` is generated by the client (it is part of the AAD); an ID that already exists is rejected with 409.
+
+**ItemRevisions**: `ItemId, Revision, EncryptedPayload, CreatedByUserId, CreatedAt`. Encrypted under the same IK. Keep the last N (e.g. 10) revisions. Delete them when the item gets a new IK.
+
+**UserItemPreferences**: `UserId, ItemId, IsFavorite`. Favorites are per user, also in shared vaults. Low sensitivity, plaintext.
+
+**AuditLogs**: `Id, ActorUserId, Action, TargetType, TargetId, Timestamp, IpAddress, UserAgent, Details (json)`. **Never** log request bodies of crypto endpoints, ciphertext, keys, auth keys, passwords or tokens. IP address and user agent are personal data: keep audit logs for a fixed period (e.g. 12 months).
+
+**RefreshTokens**: stores a **hash** of the token, the device name, `CreatedAt`, `ExpiresAt`, `RevokedAt` and `ReplacedByTokenHash` (rotation and reuse detection). This table backs the devices and sessions screen.
+
+### 6.3 SQL Server hardening (defence in depth)
+
+- The application connects with a **least-privilege SQL login** (`db_datareader` / `db_datawriter` + `EXECUTE`). Migrations run with a separate, privileged principal.
+- Enable **TDE** and **encrypted backups**. They don't replace client-side encryption, but they protect metadata on stolen disks and backups.
+- Always Encrypted / `EncryptByKey` are **not needed** for vault data. The data is already ciphertext before it reaches the server.
+- `EnableSensitiveDataLogging` must stay **off** outside local development.
+
+---
+
+## 7. Flows
+
+Conventions: "client" = React app, "API" = ASP.NET Core. Steps marked 🔒 happen only in the browser.
+
+### 7.1 Registration
+
+1. User enters email, **login password** and **master password** (+ confirmation of each).
+2. 🔒 Client checks the master password's strength (e.g. `zxcvbn` score ≥ 3, recommended passphrase ≥ 4 words / 14+ chars) and that **master password ≠ login password** (checked again at every unlock, 7.2).
+3. Client states plainly that **a forgotten master password cannot be recovered by anyone, and the vaults are then lost**, and the user must explicitly acknowledge it (for example by ticking a box with that sentence).
+4. 🔒 Client generates: salt, AK, X25519 key pair, Ed25519 seed + key pair, Personal vault ID + VK.
+5. 🔒 Client derives MK = Argon2id(MP, salt) with its built-in defaults (5.1) and AuthK from AK (7.16), and builds `EncryptedAccountKey`, encrypted private keys, the public-key self-signature, and its own `VaultMember` row for the personal vault (VK under AK) + encrypted vault metadata and roster (only the user, `Manage`).
+6. Client sends **one request**: `POST /auth/register` with email, login password, AuthK and the key bundle. The master password, MK and AK are never sent.
+7. API creates the Identity user, `UserKeys` (storing SHA-256 of AuthK), the Personal vault and the `VaultMember` row in **one transaction**. It validates the KDF range, blob sizes and the self-signature. The account starts **unconfirmed** and a confirmation link is emailed (8.1).
+   - **Email that already has an account:** the API changes nothing, emails the owner "Someone tried to create an account with your email", and answers the same `200` after the same password checks and Argon2id work. The form doesn't reveal which emails have accounts.
+8. 🔒 Client wipes **every** generated secret (MP, MK, AK, private keys, VK) and shows "Check your inbox". It does **not** sign in: the email must be confirmed first, and an email that already had an account gets the same answer, so a sign-in attempt could only fail or mislead. The first login and unlock (7.2) derive the keys again from the master password.
+
+### 7.2 Login and unlock (any device)
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant C as Client (React)
+    participant A as API
+    U->>C: email + login password
+    C->>A: POST /auth/login
+    A-->>C: access token (+ refresh token)
+    C->>A: GET /account/keys
+    A-->>C: salt, KDF params, EncryptedAccountKey, encrypted private keys, public keys
+    U->>C: master password
+    Note over C: MK = Argon2id(MP, salt)<br/>AK = decrypt(EncryptedAccountKey)<br/>private keys = decrypt(...)
+    C->>A: GET /vaults (memberships + EncryptedVaultKey)
+    C->>A: GET /vaults/{id}/items (ciphertext)
+    Note over C: decrypt own copies of VKs → IKs → payloads in memory<br/>(sealed copies are checked after the unlock, 7.6)
+```
+
+- Logging in (authentication) and unlocking (decryption) are two separate steps. A user can be logged in but locked, for example after an idle auto-lock.
+- `GET /account/keys` requires authentication. This keeps salts and wrapped keys away from unauthenticated users.
+- Before deriving, the client checks the KDF parameters against its built-in range (5.1).
+- A wrong master password = AEAD failure on `EncryptedAccountKey`. The server never learns whether the unlock succeeded. Limit unlock attempts **client-side** as UX only. Offline guessing is bounded by Argon2id, not by the server.
+- **Login doesn't reveal accounts:** an unknown email gets the same answers as a real account. The API runs a dummy Argon2id verification at the same cost, and after 5 failures locks the address out for 15 minutes like Identity does (`UnknownAccountLockout`, in memory). A wrong password and an unknown email both get "Invalid username or password"; only the correct password reveals "Confirm your email first".
+- **Unlock opens own copies only** (`WrapType = AccountKey`). Only someone holding AK can make such a copy, while anyone who knows the user's public key, the server included, can make a sealed one. A `SealedBox` copy is skipped at unlock and goes through the checks of 7.6 afterwards; until then the vault stays closed. A **personal** vault never has a sealed copy: one that does stops the unlock as an integrity failure.
+- **Known vaults:** the versions recorded in the encrypted contacts (7.6) are loaded at unlock, so a rolled-back vault is refused from the start.
+- **Personal vault checks at unlock:** every vault's metadata `type` and `owner` must match the server's columns (5.6). A personal vault that is listed but doesn't open, or doesn't match, stops the unlock as an **integrity failure**. A personal vault that is **not listed at all** also stops it, with its own message: the server may be withholding it, or the user's own account deletion stopped after deleting it (7.15). Only in that case the screen offers **Finish deleting my account**, which needs only step-up (`DELETE /account` is auth-key exempt, 7.16, and still refused while any vault or membership is left). A user who wasn't deleting their account is told not to continue.
+- **Reuse check:** the client keeps the login password in memory from login until the first unlock, then compares it with the master password. If they are equal, or equal ignoring case and trailing digits/symbols, it asks the user to change the login password before continuing. Then it wipes the login password. This also catches a login password set through the email reset flow (7.11).
+
+### 7.3 Lock
+
+Auto-lock after **15 minutes** idle (configurable), on explicit lock, and on logout. 🔒 Wipe AK, private keys, all VKs, IKs and decrypted items (`sodium.memzero` on key buffers, drop object references). The access token may stay. Unlocking again needs only the master password.
+
+Wiping is **best effort** in a browser: key buffers (`Uint8Array`) can be zeroed, but strings (the typed master password, decrypted JSON, React state) are immutable and stay in memory until garbage collection. Keep keys in `Uint8Array`s only, and keep plaintext out of long-lived objects.
+
+### 7.4 Creating and editing an item
+
+1. 🔒 Generate a random IK, pad the payload (5.4), encrypt it with AAD `fam/v1/item/{itemId}/1`, wrap IK under the vault's current VK.
+2. `POST /vaults/{vaultId}/items` with `{ id, folderId, encryptedItemKey, itemKeyVaultKeyVersion, encryptedPayload }`. The client generates the item ID because it is part of the AAD.
+3. API checks: caller has `Edit` or `Manage` on the vault, `itemKeyVaultKeyVersion == CurrentKeyVersion`, blob sizes within limits, the folder is in the same vault, the ID is new.
+4. Edit: 🔒 re-encrypt the payload with the **same IK** and `revision + 1`. `PUT` with `RowVersion`, and the API copies the old payload into `ItemRevisions`. On a concurrency conflict, the client reloads, shows the conflict and merges.
+
+Changing a shared password (for example, the Wi-Fi password) is just an item edit. History lets family members see the previous value.
+
+### 7.5 Creating a shared or family vault
+
+1. 🔒 Generate a vault ID + VK (version 1), encrypt the metadata (with type and owner, 5.6) and a roster containing only the creator as `Manage`, wrap VK under the creator's AK.
+2. `POST /vaults` (type `Shared`, or `Family` with `familyId`). For `Family`, the API requires the caller to be a family Owner/Admin. The creator becomes `Manage`, `Active`.
+3. Add members as in 7.6. Members of a family vault must be members of that family.
+
+### 7.6 Inviting and confirming (key substitution defence)
+
+The server cannot wrap keys, so adding someone to a vault always ends with a **manager's client** wrapping the VK for them. This is the classic *invite → accept → confirm* flow:
+
+```mermaid
+sequenceDiagram
+    participant M as Manager (client)
+    participant A as API
+    participant R as Recipient (client)
+    M->>A: GET X's public keys + self-signature
+    Note over M: verify self-signature<br/>compare fingerprint with pinned contact,<br/>or show it for out-of-band check (first time)
+    Note over M: add {X, permission, fingerprint} to the roster<br/>re-encrypt roster under VK, rosterVersion + 1
+    M->>A: POST invite X to vault V {permission, encryptedRoster, rosterVersion}
+    Note over A: VaultMember(X) = Invited
+    A-->>R: notification / pending invitation
+    R->>A: accept
+    Note over A: VaultMember(X) = PendingKey
+    M->>A: GET pending members + their public keys
+    Note over M: X is in the roster and X's recomputed<br/>fingerprint matches the roster entry
+    Note over M: sealed = crypto_box_seal(vaultId‖version‖VK, X.encPub)<br/>sig = Ed25519(M.sigKey, grant string, 5.5)
+    M->>A: PUT member X {sealed, sig, keyVersion}
+    Note over A: VaultMember(X) = Active
+    R->>A: GET vaults
+    Note over R: verify sig with M's signing key, compare M with the pin<br/>open sealed box, check vaultId & version<br/>check metadata, known vault and roster:<br/>X listed, M listed as Manage<br/>ask the user if M is new<br/>re-wrap VK under own AK (WrapType = AccountKey)
+```
+
+Two separate things are checked: that the public keys really belong to that person (**fingerprints**), and that a manager really added that person (the **roster**).
+
+- **Fingerprints:** computed as in 5.5, shown as 8 groups of 5 digits or a short word list. Family members can compare them in person once. After that, the client **pins** them in the user's `EncryptedContacts` blob, so pins follow the user across devices. The server cannot read or edit them.
+- **Trust on first use:** a person whose fingerprint wasn't compared can be pinned, but **only if the user chose them**: someone they look up or pick to share with, or whose vault key they accept. People the **server** names (vault members, granters, accepted family invitations) are looked up and compared, never pinned by that. Otherwise the server could get a stranger pinned and skip the approval below. A **changed** fingerprint for a known contact must show a prominent warning and block automatic confirmation.
+- **Roster:** the vault's encrypted member list (5.6) is the authority on who should hold the key.
+  - A manager's client wraps the VK **only** for users in the roster whose current fingerprint matches their roster entry. A user the server lists but the roster doesn't is never confirmed, and the client shows a warning. Without this, a malicious server could create a pending membership for a real, pinned user nobody invited (for example a child in "Parents only") and have it confirmed automatically.
+  - Every member's client compares the server's `VaultMember` rows (users and permissions) with the roster when it opens the vault, and warns about any user or permission the roster doesn't have. Users the roster lists but the server no longer does are normal: they were removed and the next rotation drops them (7.7).
+  - Permission changes update the roster and the `VaultMember` row in one request.
+- **Auto-confirm:** for convenience, a manager's client confirms pending members automatically on unlock when the roster check passes. The roster records the fingerprint verified at invite time, so any manager can confirm, not only the one who invited.
+- **Checking a sealed key (recipient):** there is one way for a sealed key to enter the key ring, and it runs every check every time, whatever the key ring already holds:
+  1. The vault isn't personal, and the granter's fingerprint isn't changed or rejected.
+  2. The grant signature verifies with the granter's signing key for this user, vault and version.
+  3. Neither the key version nor the roster version is lower than one already seen.
+  4. The box opens for this vault ID and version. If the key of this version is already known, it must be the same key; a key already held is never replaced.
+  5. The metadata opens and matches the vault (5.6). The roster opens, lists the user, and lists the granter as `Manage` with the fingerprint of the keys that signed.
+  6. The user approved the granter, where that is needed (next point).
+
+  A key that fails is wiped and the vault stays closed, with the reason shown.
+- **Approval:** a valid signature only proves who signed, and the server can invent a person, their keys and a whole vault. So the client asks the user before accepting a key from a granter who isn't pinned, or a **new key version** of a known vault from someone who wasn't one of its recorded managers. The user compares fingerprints, accepts, or leaves the vault closed. Name and email come from the server, so only comparing fingerprints gives full protection. A new key version from a recorded manager with an unchanged fingerprint needs no prompt.
+- **Known vaults:** for each vault that passes its checks, the client records in the `EncryptedContacts` blob the key version, the roster version, the vault key hash (5.5) and the managers with their fingerprints. A record only moves forward. It stays when the server stops listing the vault, or hiding a vault once would erase the memory. It is removed when the user leaves or deletes the vault, or, oldest first, when the records exceed 128 KiB. A record says the vault passed the checks, not that its key was good before these checks existed: a bad key accepted earlier looks like the user's own copy and can't be recognised.
+- **Re-wrap on first use:** once every check passed, the recipient converts the sealed copy to a symmetric copy under their own AK. After that, they no longer depend on the granter's signature. If saving that copy fails, all checks run again at the next vault load.
+- **Who can be invited:** existing accounts only, looked up by exact email. The lookup reveals whether an account exists, so it is rate-limited per user and audited. Family vaults accept only members of that family.
+- **Family invitations** add someone to the **family**, not to vaults. An Admin invites by email (`FamilyInvitations`, hashed token). The invitee registers or logs in and accepts with a **confirmed** email that matches the invitation. From then on they are a family member, and each vault's `Manage` members add them to the vaults they should see (at least the default "Family" vault) with the flow above. When the Admin also manages those vaults, they can plan them in the invitation. After the invitee joined, the Admin's client **asks before it invites them**, showing the person, the vaults and the permissions: all three come back from the server, which could otherwise name an account of its own and be handed a vault key. Only vaults of that family are offered. The confirmation counts as choosing the person (trust on first use, above).
+- **Personal vaults are never shared:** the client builds no invitation to one and delivers its key to nobody, whatever the server lists.
+- **Rollback:** a malicious server can serve an older roster or an older key version of a vault. Clients remember the highest `RosterVersion` and `CurrentKeyVersion` they have seen for each vault, during the session and across sessions and devices through the known vaults, and reject lower ones.
+
+### 7.7 Removing a member, leaving, expiry (revocation and rotation)
+
+1. API deletes the `VaultMember` row **immediately** (the user loses server access at once), sets `Vaults.RotationPending = 1`, writes an audit log entry and notifies the vault's `Manage` members.
+2. A `Manage` member's client performs the **rotation**: **immediately** if the remover is a manager (it is part of the same UI action), otherwise at the next unlock of any `Manage` member:
+   1. 🔒 Generate VK version `n+1`.
+   2. 🔒 For every item, **trashed items included**: **generate a new IK and re-encrypt the payload and its revisions**. Family vaults hold tens or hundreds of items, so this is cheap, and it means the removed user's cached IKs become useless.
+   3. 🔒 Re-encrypt folder names, vault metadata and the **roster without the removed user**.
+   4. 🔒 Wrap VK `n+1` for every remaining member that is both on the server's list and in the roster (own copy under AK; others as sealed + signed grants). If the server lists a member the roster doesn't have, stop and warn (7.6).
+   5. One request: `POST /vaults/{id}/rotate` with `expectedKeyVersion = n` and all of the above. This request can be large, so give this one endpoint a higher request size limit.
+3. API validates **in one transaction**: caller is `Manage`; `expectedKeyVersion` matches; the request contains exactly one envelope per current member and exactly one re-encrypted entry per current item (trashed included), revision and folder; `RosterVersion` increases by exactly 1. Otherwise it rejects with 409 and the client retries. Then it bumps `CurrentKeyVersion` and clears `RotationPending`.
+4. 🔒 The client then shows "**Ana had access to these 23 items. Change these passwords at the actual services.**" Crypto cannot make someone forget a password they saw.
+
+While `RotationPending` is set, clients still read and write with the old key (the removed user has no server access anyway). They show a banner on the vault, and managers see a "Finish removing Ana" action. Rotation is a defence against a removed user who later gets a database copy, so secrets saved before it completes are only as safe as the old key. That is why the remover's client rotates immediately when it can.
+
+**Family-level removal** = remove the user from every vault of that family (each becomes `RotationPending`) + delete the `FamilyMember` row. Shared vaults owned by the removed user are unaffected; they are not family property.
+
+### 7.8 Expiring access
+
+Expiry is enforced **on every request**: authorization treats a `VaultMember` row with `ExpiresAt <= now` as absent. A background job (hosted service) then deletes those rows and marks the vaults `RotationPending`, exactly as in 7.7.
+
+### 7.9 Moving and copying items
+
+Moving covers "share this entry" and "stop sharing". Moving an item **out** of a vault takes it away from every member of that vault, so:
+
+1. 🔒 Caller needs **`Manage` on the source vault** (every user has it on their personal vault) and `Edit` on the target.
+2. 🔒 **Always re-key:** generate a new IK, re-encrypt the payload with it, and wrap it under the target VK with the target's AAD (`fam/v1/ik/{targetVaultId}/…`). Revisions are dropped: members of the old vault knew the old IK, and history should not follow the item to a new audience.
+3. `POST /items/{id}/move` with `targetVaultId`, `encryptedItemKey`, `itemKeyVaultKeyVersion`, `encryptedPayload` and the target `folderId` (or null). The API checks permissions and key version, then updates `VaultId` and deletes the revisions atomically.
+
+**Copying:** any member can copy an item into a vault where they have `Edit` ("Copy to…"). The copy is a new item with a new ID and a new IK; the original does not change. This is how `View` and `Edit` members keep their own copy. They can read the item anyway, so copying gives them nothing new.
+
+### 7.10 Changing the master password
+
+The master password unlocks the user's account, and through it **all vaults** the user has access to. There are **no per-vault passwords** (see 7.14). Changing it touches **one row**.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant C as Client
+    participant A as API
+    U->>C: current master password + new master password
+    Note over C: verify current: decrypt EncryptedAccountKey with it<br/>check new: strength, ≠ current, ≠ login password (if asked)
+    C->>A: step-up auth (re-enter login password, fresh within 5 min)
+    Note over C: newSalt = random(16)<br/>MK' = Argon2id(MP', newSalt, client's built-in defaults)<br/>EncryptedAccountKey' = encrypt(MK', AK, aad)<br/>AuthK = crypto_kdf(AK)
+    C->>A: PUT /account/keys/master-password {authKey, newSalt, newKdfParams, EncryptedAccountKey', expectedMasterPasswordVersion}
+    Note over A: check step-up claim, auth key, KDF range, concurrency<br/>update UserKeys in one statement<br/>MasterPasswordVersion++ · audit log · email notification
+    A-->>C: 204
+```
+
+The auth key (7.16) proves the client knows the current master password. Without it, anyone with the login password could overwrite `EncryptedAccountKey` with garbage and destroy the user's only copy of AK. The same request, with the same master password, raises KDF parameters silently on unlock (5.1).
+
+What changes and what doesn't:
+
+| Changes | Does **not** change |
+|---|---|
+| `KdfSalt`, KDF params (opportunity to raise them), `EncryptedAccountKey`, `MasterPasswordVersion` | AK, AuthK, key pairs, every vault key, every item, other members' access |
+
+Consequences:
+
+- Other devices that are **unlocked** keep working (AK did not change). On their next unlock, they need the new master password.
+- **Limitation:** if an attacker already had the old master password **and** a copy of the old `UserKeys` row, they already know AK, and a password change alone does not lock them out. If compromise is suspected, the UI should offer **"Change master password and rotate all keys"** (7.12).
+- The email notification ("your master password was changed") lets the real user react if they didn't do it.
+
+### 7.11 Changing the login password (ASP.NET Identity)
+
+Pure Identity, **no vault crypto involved**:
+
+- Hashing: an **Argon2id `IPasswordHasher<ApplicationUser>`** replaces Identity's default PBKDF2 hasher, ideally at the client's default cost (64 MiB, 3 iterations), and never below the OWASP minimum (19 MiB, 2 iterations). Reason: users will sometimes reuse their master password as their login password despite the checks. A PBKDF2 hash would then be a far cheaper offline target than `EncryptedAccountKey`. Logins are rate-limited and the user base is small, so the server can afford it. At most `PasswordHashingConfig:MaxConcurrentHashes` (default 4) hashes run at once, so memory stays bounded under load; startup refuses a configuration whose peak (memory × concurrency) exceeds half of the available memory.
+- Change: `UserManager.ChangePasswordAsync` → `UpdateSecurityStampAsync` → revoke all refresh tokens except the current one → audit log + email notification.
+- Forgot login password: standard Identity email reset token (`GeneratePasswordResetTokenAsync`), then revoke all refresh tokens. `POST /auth/forgot-password` always answers `202`, and the email leaves through the background outbox (8.1), so neither the answer nor its timing shows whether the account exists. This is safe because a reset only gives access to ciphertext: the vault still needs the master password, and nothing can be changed without the auth key (7.16).
+- Change of account email: needs the auth key (7.16) and confirmation from the new address, plus a notification to the old one. The email is the reset channel for the login password, so someone holding only the login password must not be able to change it.
+- Reuse check: login password ≠ master password is checked by the client at the first unlock after every login (7.2), so it also covers passwords set through the reset flow.
+
+### 7.12 Full account key rotation (suspected compromise)
+
+1. 🔒 Decrypt everything needed with the current keys.
+2. 🔒 Generate new AK and new key pairs. Wrap AK under MK' (new master password, built-in KDF defaults). Derive the new AuthK'.
+3. 🔒 Re-wrap the user's own copy of every VK under the new AK. Re-encrypt `EncryptedContacts` under it too, keeping the pins and the known vaults (7.6), with the new versions, key hashes and managers of the vaults rotated in step 4.
+4. 🔒 For every vault the user **manages**, perform a vault rotation (7.7), updating the user's own roster entry with the new fingerprint. Vaults they don't manage are flagged `RotationPending` so their managers rotate them.
+5. `POST /account/keys/rotate` with the **current** auth key, the new AuthK' and `expectedAccountKeyVersion`. API checks the self-signature, swaps everything in one transaction and bumps `AccountKeyVersion`.
+6. Revoke all other sessions.
+
+Other users now see a **changed fingerprint** for this user. In vaults the user doesn't manage, the roster entry still has the old fingerprint, so managers' clients show a warning and must re-verify (7.6) and update the roster before the next rotation can include the user.
+
+### 7.13 Lost passwords
+
+**Lost login password: no problem.** Standard Identity email reset (7.11). The vaults are untouched, because the login password plays no part in their encryption.
+
+**Lost master password: the vaults are lost, with no workaround.** There is no recovery key, no escrow, no family-assisted recovery and no key reset. AK exists only under the master password, so nobody can get it back: not the user, not the server operator, not a family Owner. This is a deliberate decision; every recovery mechanism is also a way in for an attacker.
+
+What that means in practice:
+
+- The user can still log in (and reset the login password), but cannot unlock.
+- Without the master password there is no auth key, so the user can **no longer change anything**: they cannot edit, delete or leave vaults, change keys, administer families or delete the account (7.15).
+- **Personal vault:** stays in the database as unreadable ciphertext.
+- **Shared and family vaults:** the other members keep their own copies of the key, so the vaults survive for them. Managers remove the user like any other member (7.7). If the user was the **only `Manage` member**, nobody can manage that vault any more: members keep reading (and editing, with `Edit`) and can copy items into another vault. To avoid this, the client nudges managers of shared and family vaults to have **at least two `Manage` members**.
+- The user can start over only with a **new account under a different email**. The old account can't be deleted through the API (section 10 says what the operator can do).
+
+Make this very clear at registration (7.1 step 3) and on the unlock screen ("Forgot your master password? It cannot be recovered.").
+
+### 7.14 Why no per-vault passwords
+
+Separate passwords per vault would multiply the offline-guessable secrets in the database, make sharing require exchanging passwords out-of-band, and break the "one master password, one key hierarchy" model. Access to a vault is controlled by **membership** (holding the VK), not by a password. If a user wants a vault that requires extra friction to open, add a client-side **re-prompt** (ask for the master password again before revealing items from that vault). It's a UX safeguard, not a crypto layer.
+
+### 7.15 Account deletion
+
+**An account cannot be deleted while any vault exists for that user.** The API enforces it: `DELETE /account` returns 409 (listing the vaults) while the user owns a vault (`OwnerUserId`) or has any `VaultMember` row. Removing a vault or a membership is a vault change, so it needs the master password (auth key, 7.16). Consequently a user who has lost the master password can never delete their account (7.13).
+
+1. 🔒 While unlocked, the user (guided by the client's checklist, one step at a time):
+   - deletes the shared vaults they own (only possible as `Manage`);
+   - leaves every other vault. The **last `Manage` member** of a vault with other members must first hand `Manage` to someone else (or delete the vault);
+   - transfers ownership of any family they own, or deletes it once it has no vaults left (3.4).
+2. The final button runs, in this order:
+   1. Step-up authentication (re-enter the login password), so a wrong password stops before anything is deleted.
+   2. 🔒 `DELETE /vaults/{personalVaultId}` with the auth key. The personal vault goes **last**, because an account without it can't be unlocked any more (7.2).
+   3. `DELETE /account` (step-up, auth-key exempt, 7.16).
+3. API checks again, inside the transaction, that no vault or membership exists (409 with the list otherwise), then deletes, in one transaction: `FamilyMember` rows, `UserKeys`, `UserItemPreferences`, refresh tokens, the Identity user. Audit log entries keep the user ID but no personal data. The client ends the session.
+4. **If step 2.3 fails** and the app locks before a retry, the next unlock finds no personal vault and offers to finish the deletion (7.2). No operator help is needed.
+5. Purge from backups per the backup retention policy, and document that policy (`deploy/README.md`: 35 days).
+
+### 7.16 Proving knowledge of the master password (auth key)
+
+Logging in proves only the login password. There is no MFA, and the login password can be reset by email, so a logged-in session is trusted **for reading ciphertext only**. **Every request that changes anything** must also prove that the caller knows the master password. There is no recovery key, so AK can only be obtained by unlocking with the master password, and a key derived from AK is that proof:
+
+- 🔒 `AuthK = crypto_kdf_derive_from_key(32, 1, "fam_auth", AK)` (libsodium contexts are exactly 8 characters).
+- The server stores `AccountKeyAuthHash = SHA-256(AuthK)`. AuthK is a uniformly random 256-bit value, so a fast hash is enough and a database reader cannot use the hash. Compare with `CryptographicOperations.FixedTimeEquals`.
+- The client sends AuthK in an `X-Auth-Key` header on **every state-changing request** (POST, PUT, PATCH, DELETE). This covers vaults, items, folders, trash, members, invitations (sending and accepting), rosters, rotations, families and family roles, favorites, `UserKeys` (master password change, KDF upgrade, key rotation, which also sends the new AuthK'), pinned contacts, and the account email.
+- **Exempt**, as an explicit allow-list: registration (it sets the first AuthK), login, token refresh, logout, login password change and reset, email confirmation, step-up authentication (8.1), and account deletion (which is only possible once no vault is left, 7.15). Step-up only re-verifies the login password and changes no data; the actions it unlocks still need the auth key, so it adds a check and never replaces one.
+- **Signing out other devices** (`DELETE /account/sessions/{id}`, `DELETE /account/sessions?except=current`) is **not** exempt: it needs the auth key like any other change. Someone who only has the login password can still sign out every other session by changing the login password, which is exempt and revokes all other refresh tokens (7.11).
+- Implement it as **one check in the command pipeline**, with the allow-list next to it, not in each handler. That way a new endpoint can't forget it. A missing or wrong auth key returns 403.
+- A wrong auth key on a valid session means someone has the login password but not the master password: audit it and email the user.
+- Background jobs (access expiry 7.8, trash purge after 30 days) run without it: they only carry out what a user set up earlier with their auth key.
+- `GET` requests don't need it: they return only ciphertext and metadata.
+- AuthK is a long-lived secret: HTTPS only, never logged (exclude the header from request logging, 8.1), never persisted on the client. It changes only when AK changes (7.12), so after a suspected leak, rotate the account key.
+- It is not a login factor: these endpoints still require the access token, and step-up authentication where 8.1 lists it.
+
+---
+
+## 8. Rules
+
+### 8.1 Server (ASP.NET Core) must
+
+- **Authorize every request against `VaultMember`**: no row, or an expired one (`ExpiresAt <= now`) = 404 (do not reveal the vault exists). Check `Edit`/`Manage` for writes, and `Manage` for membership changes, roster uploads, moving items out and deleting the vault. Check family role for family administration. Put these checks in **query filters/handlers**, not only in the UI.
+- Accept only **family members** as members of a family vault.
+- **Check the auth key** (7.16) on every state-changing request, except the explicit allow-list.
+- Refuse account deletion while the user owns any vault or has any vault membership (7.15). Refuse family deletion while the family has vaults.
+- Validate the **shape** of crypto blobs (version byte, exact lengths for wrapped keys, maximum size for payloads, e.g. 64 KiB), but never try to interpret them.
+- Enforce the **KDF range** (5.1).
+- Validate **key versions** on every write (`itemKeyVaultKeyVersion == CurrentKeyVersion`), that `RosterVersion` increases by exactly 1, and the **completeness** of rotation requests (members, items including trashed ones, revisions, folders).
+- Validate **references**: an item's folder and a folder's parent belong to the same vault, folders have no cycles, client-generated IDs are new (409 otherwise).
+- **Verify the Ed25519 signatures** it can (self-signatures at registration and key rotation, grant signatures when a member is confirmed) and reject invalid ones. This is a sanity check against buggy clients; clients do their own verification.
+- Use **optimistic concurrency** (`rowversion`) for items, vaults and user keys.
+- Require **step-up authentication** (login password re-entered, e.g. ≤ 5 minutes ago, as a claim in the token) for: master password change, key rotation, account email change, account deletion, family ownership transfer.
+- There is **no MFA** (deliberate). Compensate on the login: minimum length 12 and a breached-password check, Identity lockout, rate limiting, confirmed email, and a notification on every new-device login.
+- Hash login passwords with **Argon2id** (7.11).
+- **Rate-limit** `/auth/*` and user lookup by email (ASP.NET `RateLimiter`), and enable Identity **lockout**.
+- **Never log** request/response bodies of `/auth/*`, `/account/keys/*`, `/vaults/*/items` or `/vaults/*/rotate`, nor tokens, or the `Authorization` and `X-Auth-Key` headers.
+- Send **email notifications** for: new device login, login/master password change, account email change (to both addresses), failed auth-key check, key rotation (account key; vault key: every other active member after a complete rotation), added to a family or vault.
+- Send email **after the change is saved and outside the request**: handlers queue messages, which are released only when the command succeeded and then sent by a background outbox. Response times then don't show whether an email was sent (registration and forgot-password email only existing accounts). Failed sends are logged without the body.
+- Answer **unknown and existing emails the same way** on registration, login and forgot-password (7.1, 7.2, 7.11). Only the vault-member lookup by email reveals whether an account exists; it is rate-limited and audited (7.6).
+
+### 8.2 Client (React) must
+
+- Keep all crypto in one module (`src/crypto/`) on top of `libsodium-wrappers-sumo`. The **KDF defaults and range, AAD strings and signed-message formats are constants in that module**; never take them from the server.
+- Run Argon2id in a Web Worker. Pad every plaintext before encryption (5.4).
+- Keep keys and decrypted items **out of Redux / any store that devtools or persistence can see**. Hold keys in a module-scoped key ring object; components get decrypted view models only.
+- **Never persist** the master password, MK, AK, AuthK, private keys, VKs, IKs or plaintext items: no `localStorage`, `sessionStorage`, `IndexedDB`, cookies or URL. If offline mode comes later, cache **ciphertext only**.
+- On every vault open: compare the server's member list with the roster, and the vault's type and owner with its encrypted metadata. Reject a `RosterVersion` or key version lower than one already seen, in this session or recorded in the known vaults. Warn about any difference (7.6).
+- Open only own copies of vault keys at unlock (7.2). Use a sealed vault key only after every check of 7.6, and never pin a person only because the server named them.
+- Auto-lock and wipe keys (7.3). Clear the clipboard ~30 s after copying a password (best effort: browsers only allow it while the page has focus).
+- Strict **Content Security Policy** (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'`), no third-party scripts/analytics/fonts from CDNs, keep `minimumReleaseAge` and `npm ci` with the lockfile. `'unsafe-inline'` is for styles only, because CSS-in-JS libraries inject `<style>` tags; it does not allow inline scripts. Trusted Types makes the browser block raw HTML strings written into the page (`innerHTML` and similar), the usual XSS entry point.
+- Generate passwords with `randombytes_uniform`, never `Math.random`.
+
+---
+
+## 9. Baseline settings
+
+| Area | Setting |
+|---|---|
+| Login password | At least 12 characters, checked against breached passwords (Have I Been Pwned, only the first five characters of the hash leave the API) |
+| Lockout | 5 wrong attempts lock sign-in for 15 minutes. Email confirmation is required |
+| Login password hash | Argon2id (7.11) |
+| Secrets | User-secrets locally, environment variables or a key vault when deployed. Never in `appsettings.json`. New ones for every environment |
+| CORS | Exact front-end origins, `https` outside Development |
+| Access token | 10 minutes (5 to 15 allowed), in memory only |
+| Refresh token | Random and opaque, stored hashed, replaced on every use with reuse detection, in an `HttpOnly; Secure; SameSite=Strict` cookie |
+| Error answers | A generic message with a correlation ID. Details only in Development |
+| Headers | HSTS, CSP (8.2), `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` |
+
+---
+
+## 10. Decisions
+
+| Topic | Decision |
+|---|---|
+| Passwords | Two: one to sign in, one for the vault (7.11) |
+| Comparing fingerprints | Required before sharing; being introduced (7.6) |
+| Secret Key on each device, needed with the master password | Not for now. Until then, protection of a stolen database depends on the master password's strength |
+| Clients | A website now, a mobile app later. No desktop app or browser extension |
+| Lost master password | No recovery of any kind (7.13). Such an account can't be deleted in the app; the operator can remove it with `deploy/sql/04-delete-locked-account.sql`, a dry run by default |
+| MFA | None. The login password only gives read access to ciphertext; every change needs the auth key (7.16) |
+| Family names | Readable by the server |
+| Item history | 10 revisions per item |
+| Padding | 256-byte blocks (5.4) |
+| Login password hashing cost | 64 MiB and 3 iterations if memory allows, never below 19 MiB and 2 iterations (7.11) |
+| Offline access | Not available. If added: ciphertext only |
+| Attachments | Not available. If added: one encrypted blob each, with its own key under the item key |
+| Independent cryptographic review | **Required** before real family data is stored |
+
+## References
+
+- [RFC 9106: Argon2](https://www.rfc-editor.org/rfc/rfc9106.html)
+- [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+- [libsodium documentation](https://doc.libsodium.org/)
+- [Bitwarden Security Whitepaper](https://bitwarden.com/help/bitwarden-security-white-paper/) (organizations, invite/accept/confirm)
+- [1Password Security Design](https://1passwordstatic.com/files/security/1password-white-paper.pdf) (per-vault keys)

@@ -1,0 +1,5 @@
+# We do not want to apply the .editorconfig rules to generated code
+root = true
+
+[*.cs]
+generated_code = true

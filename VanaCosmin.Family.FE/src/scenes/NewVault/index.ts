@@ -1,0 +1,1 @@
+export { NewVault } from './component';

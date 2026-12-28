@@ -1,0 +1,76 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Family Vault: repository-wide ignore rules. Sub-folders may add their own (.gitignore in FE, E2E and Api).
+# ---------------------------------------------------------------------------------------------------------------------
+
+# .NET build output and IDE state
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+*.userprefs
+*.rsuser
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+artifacts/
+publish/
+*.binlog
+
+# Local runtime data (emails written to the pickup directory, logs)
+App_Data/
+logs/
+*.log
+
+# Node / front-end
+node_modules/
+dist/
+dist-ssr/
+coverage/
+.vitest-attachments/
+**/__screenshots__/
+*.tsbuildinfo
+.eslintcache
+
+# End-to-end tests
+.e2e/
+test-results/
+playwright-report/
+blob-report/
+
+# Secrets and local configuration: never commit them (see README, "Secrets")
+.env
+.env.*
+!.env.example
+*.local
+appsettings.*.local.json
+secrets.json
+*.pfx
+*.p12
+*.pem
+*.key
+*.snk
+*.publishsettings
+
+# Database files
+*.mdf
+*.ldf
+*.bak
+*.db
+*.sqlite
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.sw?
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Claude Code local settings (shared settings in .claude/settings.json may be committed)
+.claude/settings.local.json
+
+# Private notes
+/reviews/

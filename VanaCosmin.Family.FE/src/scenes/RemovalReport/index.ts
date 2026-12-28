@@ -1,0 +1,1 @@
+export { RemovalReport } from './component';

@@ -1,0 +1,70 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  back-end:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        working-directory: VanaCosmin.Family
+        run: dotnet build --configuration Release
+      - name: Unit, integration and architecture tests
+        working-directory: VanaCosmin.Family
+        run: dotnet test --configuration Release --no-build
+      - name: No known vulnerable NuGet packages
+        working-directory: VanaCosmin.Family
+        run: |
+          dotnet list package --vulnerable --include-transitive --source https://api.nuget.org/v3/index.json | tee vulnerable.txt
+          ! grep -q "has the following vulnerable packages" vulnerable.txt
+
+  front-end:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: VanaCosmin.Family.FE
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: npm 11.10+ (applies .npmrc min-release-age)
+        run: npm install --global npm@^11.10.0
+      - name: Check the supply-chain delay is configured
+        run: grep -Eq '^min-release-age=[1-9]' .npmrc
+      - name: Install from the lockfile
+        run: npm ci
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=moderate
+      - run: npm run lint
+      - name: Unit tests
+        run: npm run test:run
+      - name: Build (type check, bundle and build-output checks)
+        run: npm run build
+
+  e2e-support:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: VanaCosmin.Family.E2E
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: npm 11.10+ (applies .npmrc min-release-age)
+        run: npm install --global npm@^11.10.0
+      - run: grep -Eq '^min-release-age=[1-9]' .npmrc
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Unit tests of the E2E helpers
+        run: npm run test:unit

@@ -1,0 +1,1 @@
+export { PublicPlaceholder } from './component';

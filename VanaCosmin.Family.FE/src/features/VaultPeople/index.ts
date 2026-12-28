@@ -1,0 +1,1 @@
+export { VaultPeople } from './component';

@@ -1,0 +1,1 @@
+export { useVaultMemberNames } from './useVaultMemberNames';

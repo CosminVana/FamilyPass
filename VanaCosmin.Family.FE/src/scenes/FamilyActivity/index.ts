@@ -1,0 +1,1 @@
+export { FamilyActivity } from './component';

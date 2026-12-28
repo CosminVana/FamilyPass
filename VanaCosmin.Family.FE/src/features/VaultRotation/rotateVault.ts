@@ -1,0 +1,110 @@
+import { keyRing, normalizeGuid, wipe } from '~/crypto';
+import { lookupPerson } from '~/hooks/useContacts';
+import { classifyMemberError, type MemberActionResult } from '~/hooks/useVaultMembers';
+import { ensureVaultKey } from '~/hooks/useVaultSummaries';
+import { api, type ThunkResult, type VaultRotationSnapshotResponse } from '~/store';
+
+import {
+  buildRotation,
+  type ReportItem,
+  type RotationRecipient,
+  RotationStop,
+  type RotationStopReason,
+} from './rotation';
+
+export type RotationOutcome =
+  | { result: 'done'; report: ReportItem[]; unreadable: number }
+  | { result: 'stopped'; reason: RotationStopReason; name: string }
+  | { result: Exclude<MemberActionResult, 'done'> };
+
+export const MAX_ROTATION_ATTEMPTS = 3;
+
+const statusOf = (error: unknown) =>
+  error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+
+const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+export const RETRY = Symbol('retry');
+
+export async function retryOnConflict<T extends { result: string } = RotationOutcome>(
+  attempt: () => Promise<T | typeof RETRY>,
+  max = MAX_ROTATION_ATTEMPTS,
+): Promise<T | { result: 'conflict' }> {
+  for (let tries = 0; tries < max; tries++) {
+    const outcome = await attempt();
+    if (outcome !== RETRY) return outcome;
+  }
+  return { result: 'conflict' };
+}
+
+export const resolveRecipients =
+  (
+    snapshot: VaultRotationSnapshotResponse,
+  ): ThunkResult<Promise<Map<string, RotationRecipient> | RotationStop>> =>
+  async (dispatch) => {
+    const recipients = new Map<string, RotationRecipient>();
+    for (const member of snapshot.members) {
+      const id = normalizeGuid(member.userId);
+      if (member.status !== 'Active' || id === normalizeGuid(keyRing.userId)) continue;
+      const name = member.displayName?.trim() || member.email;
+      try {
+        const resolution = await dispatch(lookupPerson({ userId: id }));
+        if (resolution.status !== 'found') return new RotationStop('keyChanged', name);
+        const person = resolution.person;
+        recipients.set(id, {
+          userId: id,
+          name,
+          encPublicKey: person.encPublicKey,
+          fingerprint: person.fingerprint,
+          state: person.state,
+        });
+      } catch {
+        return new RotationStop('keyChanged', name);
+      }
+    }
+    return recipients;
+  };
+
+export const rotateVault =
+  (vaultId: string, onStart?: (itemCount: number) => void): ThunkResult<Promise<RotationOutcome>> =>
+  (dispatch) =>
+    retryOnConflict(async (): Promise<RotationOutcome | typeof RETRY> => {
+      let built;
+      try {
+        const [snapshot, vaults] = await Promise.all([
+          dispatch(
+            api.endpoints.vaultRotation.initiate(vaultId, { subscribe: false, forceRefetch: true }),
+          ).unwrap(),
+          dispatch(
+            api.endpoints.vaults.initiate(undefined, { subscribe: false, forceRefetch: true }),
+          ).unwrap(),
+        ]);
+        const vault = vaults.find((v) => normalizeGuid(v.id) === normalizeGuid(vaultId));
+        if (!vault) return { result: 'forbidden' };
+        ensureVaultKey(vault, snapshot.currentKeyVersion);
+        onStart?.(snapshot.items.length);
+
+        const recipients = await dispatch(resolveRecipients(snapshot));
+        if (recipients instanceof RotationStop)
+          return { result: 'stopped', reason: recipients.reason, name: recipients.personName };
+
+        await yieldToBrowser();
+        built = buildRotation(vaultId, snapshot, recipients);
+      } catch (error) {
+        if (error instanceof RotationStop)
+          return { result: 'stopped', reason: error.reason, name: error.personName };
+        return { result: classifyMemberError(error) };
+      }
+
+      try {
+        await dispatch(api.endpoints.rotateVault.initiate(built.request)).unwrap();
+      } catch (error) {
+        wipe(built.vaultKey, ...built.itemKeys.values());
+        if (statusOf(error) === 409) return RETRY;
+        return { result: classifyMemberError(error) };
+      }
+
+      keyRing.addVaultKey(vaultId, built.request.newKeyVersion, built.vaultKey);
+      for (const [itemId, itemKey] of built.itemKeys) keyRing.addItemKey(itemId, itemKey);
+      return { result: 'done', report: built.report, unreadable: built.unreadable };
+    });

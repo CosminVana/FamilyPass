@@ -1,0 +1,1 @@
+export { VaultInvite } from './component';

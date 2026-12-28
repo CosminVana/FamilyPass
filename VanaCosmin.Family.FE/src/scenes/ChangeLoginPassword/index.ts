@@ -1,0 +1,1 @@
+export { ChangeLoginPassword } from './component';

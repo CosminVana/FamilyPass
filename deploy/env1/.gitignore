@@ -1,0 +1,4 @@
+# Real settings contain secrets; only the example is committed.
+app-settings.local.json
+.wrangler/
+.dev.vars

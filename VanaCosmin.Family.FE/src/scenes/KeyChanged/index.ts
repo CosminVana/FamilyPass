@@ -1,0 +1,1 @@
+export { KeyChanged } from './component';

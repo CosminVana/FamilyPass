@@ -1,0 +1,98 @@
+import { CryptoError, deriveMasterKey, keyRing, normalizeGuid } from '~/crypto';
+import {
+  resolveRecipients,
+  RETRY,
+  retryOnConflict,
+  RotationStop,
+  type RotationStopReason,
+} from '~/features/VaultRotation';
+import { ensureVaultKey } from '~/hooks/useVaultSummaries';
+import { api, type ThunkResult } from '~/store';
+
+import {
+  AccountRotationStop,
+  buildAccountRotation,
+  type BuiltAccountRotation,
+  type ManagedVaultRotation,
+} from './buildAccountRotation';
+import { noteAccountRotated, planAccountRotation } from './plan';
+
+export type AccountRotationOutcome =
+  | { result: 'done' }
+  | { result: 'stopped'; reason: RotationStopReason; name: string }
+  | { result: 'vaultUnavailable' }
+  | { result: 'conflict' }
+  | { result: 'failed' };
+
+export type AccountRotationStep = 'reading' | 'encrypting' | 'sending';
+
+const statusOf = (error: unknown) =>
+  error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+
+const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+export const rotateAccount =
+  (
+    newMasterPassword: string,
+    onStep?: (step: AccountRotationStep) => void,
+  ): ThunkResult<Promise<AccountRotationOutcome>> =>
+  (dispatch) =>
+    retryOnConflict<AccountRotationOutcome>(async () => {
+      let built: BuiltAccountRotation;
+      try {
+        onStep?.('reading');
+        const [keys, vaults] = await Promise.all([
+          dispatch(
+            api.endpoints.accountKeys.initiate(undefined, { subscribe: false, forceRefetch: true }),
+          ).unwrap(),
+          dispatch(
+            api.endpoints.vaults.initiate(undefined, { subscribe: false, forceRefetch: true }),
+          ).unwrap(),
+        ]);
+        const plan = planAccountRotation(vaults);
+
+        const managed: ManagedVaultRotation[] = [];
+        for (const vault of plan.managed) {
+          const snapshot = await dispatch(
+            api.endpoints.vaultRotation.initiate(vault.id, {
+              subscribe: false,
+              forceRefetch: true,
+            }),
+          ).unwrap();
+          ensureVaultKey(vault, snapshot.currentKeyVersion);
+          const recipients = await dispatch(resolveRecipients(snapshot));
+          if (recipients instanceof RotationStop)
+            return { result: 'stopped', reason: recipients.reason, name: recipients.personName };
+          managed.push({ vaultId: normalizeGuid(vault.id), snapshot, recipients });
+        }
+
+        onStep?.('encrypting');
+        await yieldToBrowser();
+        built = await buildAccountRotation(
+          { newMasterPassword, keys, plan, managed },
+          deriveMasterKey,
+        );
+      } catch (error) {
+        if (error instanceof RotationStop)
+          return { result: 'stopped', reason: error.reason, name: error.personName };
+        if (error instanceof AccountRotationStop)
+          return error.reason === 'keysChanged'
+            ? { result: 'conflict' }
+            : { result: 'vaultUnavailable' };
+        if (error instanceof CryptoError) return { result: 'vaultUnavailable' };
+        return { result: 'failed' };
+      }
+
+      try {
+        onStep?.('sending');
+        await dispatch(api.endpoints.rotateAccountKeys.initiate(built.request)).unwrap();
+      } catch (error) {
+        return statusOf(error) === 409 ? RETRY : { result: 'failed' };
+      } finally {
+        built.wipe();
+      }
+
+      noteAccountRotated();
+      keyRing.lock();
+      return { result: 'done' };
+    });

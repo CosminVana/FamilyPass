@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
+    <PackageReference Include="Scrutor" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="System.IO.Hashing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VanaCosmin.Family.Application\VanaCosmin.Family.Application.csproj" />
+    <ProjectReference Include="..\VanaCosmin.Family.Common\VanaCosmin.Family.Common.csproj" />
+    <ProjectReference Include="..\VanaCosmin.Family.Persistence\VanaCosmin.Family.Persistence.csproj" />
+  </ItemGroup>
+
+</Project>

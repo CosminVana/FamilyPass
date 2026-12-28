@@ -1,0 +1,26 @@
+<Project Sdk="MSTest.Sdk/4.5.3">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseVSTest>true</UseVSTest>
+    <MicrosoftNETTestSdkVersion>18.13.0</MicrosoftNETTestSdkVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="TngTech.ArchUnitNET" />
+    <PackageReference Include="TngTech.ArchUnitNET.MSTestV4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VanaCosmin.Family.Api\VanaCosmin.Family.Api.csproj" />
+    <ProjectReference Include="..\VanaCosmin.Family.Application\VanaCosmin.Family.Application.csproj" />
+    <ProjectReference Include="..\VanaCosmin.Family.Common\VanaCosmin.Family.Common.csproj" />
+    <ProjectReference Include="..\VanaCosmin.Family.Domain\VanaCosmin.Family.Domain.csproj" />
+    <ProjectReference Include="..\VanaCosmin.Family.Infrastructure\VanaCosmin.Family.Infrastructure.csproj" />
+    <ProjectReference Include="..\VanaCosmin.Family.Persistence\VanaCosmin.Family.Persistence.csproj" />
+  </ItemGroup>
+
+</Project>

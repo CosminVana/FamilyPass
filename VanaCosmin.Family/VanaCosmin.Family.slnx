@@ -1,0 +1,29 @@
+<Solution>
+  <Folder Name="/Documentation/">
+    <Project Path="VanaCosmin.Family.Documentation/VanaCosmin.Family.Documentation.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+  </Folder>
+  <Folder Name="/Source/" />
+  <Folder Name="/Source/Common/">
+    <Project Path="VanaCosmin.Family.Common/VanaCosmin.Family.Common.csproj" />
+  </Folder>
+  <Folder Name="/Source/Core/">
+    <Project Path="VanaCosmin.Family.Application/VanaCosmin.Family.Application.csproj" />
+    <Project Path="VanaCosmin.Family.Domain/VanaCosmin.Family.Domain.csproj" />
+  </Folder>
+  <Folder Name="/Source/Infrastructure/">
+    <Project Path="VanaCosmin.Family.Infrastructure/VanaCosmin.Family.Infrastructure.csproj" />
+    <Project Path="VanaCosmin.Family.Persistence/VanaCosmin.Family.Persistence.csproj" />
+  </Folder>
+  <Folder Name="/Source/Web/">
+    <Project Path="VanaCosmin.Family.Api/VanaCosmin.Family.Api.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="VanaCosmin.Family.ArchitectureTests/VanaCosmin.Family.ArchitectureTests.csproj" Id="3e9c6be7-0703-4321-8df1-ac34ba3fb254" />
+    <Project Path="VanaCosmin.Family.UnitTests/VanaCosmin.Family.UnitTests.csproj" />
+  </Folder>
+</Solution>

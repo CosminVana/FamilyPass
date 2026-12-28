@@ -1,0 +1,139 @@
+import {
+  aadVaultMetadata,
+  aadVaultRoster,
+  CryptoError,
+  fromBase64,
+  keyRing,
+  type VaultMetadata,
+} from '~/crypto';
+import type { VaultResponse } from '~/store';
+import { type Hue, hueFor, HUES } from '~/theme';
+
+import {
+  hasSealedGrant,
+  isRollback,
+  metadataMatches,
+  rememberVersions,
+  type RosterMember,
+  rosterSchema,
+  type VaultProblem,
+} from './integrity';
+
+export const VAULT_ICONS = [
+  'people',
+  'tv',
+  'car',
+  'home',
+  'work',
+  'card',
+  'school',
+  'lock',
+] as const;
+export type VaultIcon = (typeof VAULT_ICONS)[number];
+
+const DEFAULT_ICON: Record<VaultResponse['type'], VaultIcon> = {
+  Personal: 'lock',
+  Shared: 'people',
+  Family: 'home',
+};
+
+export interface VaultSummary {
+  id: string;
+  name?: string;
+  hue: Hue;
+  icon: VaultIcon;
+  type: VaultResponse['type'];
+  ownerUserId: string | null;
+  ownerName: string | null;
+  ownerFamilyId: string | null;
+  permission: VaultResponse['membership']['permission'];
+  rotationPending: boolean;
+  memberCount: number;
+  rosterVersion: number;
+  currentKeyVersion: number;
+  rowVersion: string;
+  roster: RosterMember[];
+  problem?: VaultProblem;
+}
+
+export function ensureVaultKey(vault: VaultResponse, version: number) {
+  if (keyRing.hasVaultKey(vault.id, version)) return;
+
+  const membership = vault.membership;
+  if (
+    membership.status !== 'Active' ||
+    !membership.encryptedVaultKey ||
+    membership.keyVersion !== version ||
+    membership.wrapType !== 'AccountKey'
+  ) {
+    throw new CryptoError('Vault key not available.');
+  }
+
+  keyRing.loadOwnVaultKey(vault.id, version, fromBase64(membership.encryptedVaultKey));
+}
+
+const hueOfColour = (colour: unknown): Hue | undefined =>
+  (Object.keys(HUES) as Hue[]).find(
+    (hue) => HUES[hue].toLowerCase() === String(colour).toLowerCase(),
+  );
+
+const iconOf = (icon: unknown, type: VaultResponse['type']): VaultIcon =>
+  VAULT_ICONS.find((known) => known === icon) ?? DEFAULT_ICON[type];
+
+export function summarizeVault(vault: VaultResponse): VaultSummary {
+  const summary: VaultSummary = {
+    id: vault.id,
+    hue: hueFor(vault.id),
+    icon: DEFAULT_ICON[vault.type],
+    type: vault.type,
+    ownerUserId: vault.ownerUserId,
+    ownerName: vault.ownerName ?? null,
+    ownerFamilyId: vault.ownerFamilyId,
+    permission: vault.membership.permission,
+    rotationPending: vault.rotationPending,
+    memberCount: vault.memberCount,
+    rosterVersion: vault.rosterVersion,
+    currentKeyVersion: vault.currentKeyVersion,
+    rowVersion: vault.rowVersion,
+    roster: [],
+  };
+
+  try {
+    ensureVaultKey(vault, vault.currentKeyVersion);
+  } catch {
+    return { ...summary, problem: hasSealedGrant(vault) ? 'checkingKey' : 'noKey' };
+  }
+
+  let metadata: VaultMetadata;
+  let roster: RosterMember[];
+  try {
+    metadata = keyRing.decryptJsonWithVaultKey<VaultMetadata>(
+      vault.id,
+      vault.currentKeyVersion,
+      fromBase64(vault.encryptedMetadata),
+      aadVaultMetadata(vault.id, vault.currentKeyVersion),
+    );
+    roster = rosterSchema.parse(
+      keyRing.decryptJsonWithVaultKey<unknown>(
+        vault.id,
+        vault.currentKeyVersion,
+        fromBase64(vault.encryptedRoster),
+        aadVaultRoster(vault.id, vault.currentKeyVersion, vault.rosterVersion),
+      ),
+    ).members;
+  } catch {
+    return { ...summary, problem: 'unreadable' };
+  }
+
+  if (!metadataMatches(vault, metadata)) return { ...summary, problem: 'mismatch' };
+  if (isRollback(vault)) return { ...summary, problem: 'rollback' };
+  rememberVersions(vault);
+
+  return {
+    ...summary,
+    name: typeof metadata.name === 'string' && metadata.name ? metadata.name : undefined,
+    hue: hueOfColour(metadata.colour) ?? summary.hue,
+    icon: iconOf(metadata.icon, vault.type),
+    roster,
+  };
+}

@@ -1,0 +1,1 @@
+global using FamilyEntity = VanaCosmin.Family.Domain.Entities.Family;

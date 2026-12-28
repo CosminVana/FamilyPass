@@ -1,0 +1,258 @@
+
+Table AspNetUsers {
+  Id                 uniqueidentifier  [pk, not null]
+  UserName           nvarchar(256)     [null]
+  NormalizedUserName nvarchar(256)     [null, note: 'Unique']
+  Email              nvarchar(256)     [null]
+  NormalizedEmail    nvarchar(256)     [null]
+  EmailConfirmed     bit               [not null]
+  PasswordHash       nvarchar(max)     [null]
+  SecurityStamp      nvarchar(max)     [null]
+  ConcurrencyStamp   nvarchar(max)     [null]
+  LockoutEnd         datetimeoffset    [null]
+  LockoutEnabled     bit               [not null]
+  AccessFailedCount  int               [not null]
+  FirstName          nvarchar(max)     [null]
+  LastName           nvarchar(max)     [null]
+  DisplayName        nvarchar(100)     [null]
+  CreatedAt          datetime2         [null]
+  PendingEmail       nvarchar(256)     [null, note: 'Email change waiting for its link (7.11)']
+  PendingEmailRequestedAt datetime2    [null]
+}
+
+Table AuditLogs {
+  Id           uniqueidentifier  [pk, not null]
+  ActorUserId  uniqueidentifier  [null, note: 'No FK: kept after account deletion (7.15)']
+  Action       int               [not null, note: '0 = NotSet | 1 = UserRegistered | 2 = SignedIn | 3 = SignInFailed | 4 = AccountLockedOut | 5 = SignedOut | 6 = RefreshTokenReuseDetected | 7 = NewDeviceLogin | 8 = AuthKeyFailed | 9 = LoginPasswordChanged | 10 = LoginPasswordReset | 11 = EmailConfirmed | 12 = StepUp | 13 = StepUpFailed | 14 = SessionRevoked | 15 = ItemCreated | 16 = ItemUpdated | 17 = ItemTrashed | 18 = ItemRestored | 19 = ItemPurged | 20 = FolderCreated | 21 = FolderUpdated | 22 = FolderDeleted | 23 = UserLookup | 24 = FingerprintMismatch | 25 = VaultCreated | 26 = VaultUpdated | 27 = VaultDeleted | 28 = VaultMemberInvited | 29 = VaultInvitationAccepted | 30 = VaultInvitationDeclined | 31 = VaultInvitationCancelled | 32 = VaultMemberConfirmed | 33 = VaultMemberUpdated | 34 = VaultMemberExpired | 35 = VaultMemberRemoved | 36 = VaultLeft | 37 = VaultKeyRotated | 38 = ItemMoved | 39 = FamilyCreated | 40 = FamilyInvitationSent | 41 = FamilyInvitationRevoked | 42 = FamilyInvitationAccepted | 43 = FamilyInvitationDeclined | 44 = FamilyMemberRoleChanged | 45 = FamilyMemberRemoved | 46 = FamilyOwnershipTransferred | 47 = FamilyRenamed | 48 = FamilyLeft | 49 = FamilyDeleted | 50 = EmailChangeRequested | 51 = EmailChanged | 52 = AccountUpdated | 53 = MasterPasswordChanged | 54 = KdfUpgraded | 55 = AccountKeysRotated | 56 = ItemsExported | 57 = AccountDeleted']
+  TargetType   int               [not null, note: '0 = NotSet | 1 = User | 2 = Session | 3 = Item | 4 = Folder | 5 = Vault | 6 = Family']
+  TargetId     uniqueidentifier  [null]
+  Timestamp    datetime2         [not null]
+  IpAddress    nvarchar(45)      [null]
+  UserAgent    nvarchar(512)     [null]
+  Details      nvarchar(4000)    [null, note: 'Typed JSON, never secrets']
+
+  indexes {
+    (ActorUserId, Timestamp)
+    (TargetType, TargetId, Timestamp)
+  }
+}
+
+Table Families {
+  Id               uniqueidentifier  [pk, not null]
+  Name             nvarchar(100)     [not null, note: 'Plaintext (6.1)']
+  CreatedByUserId  uniqueidentifier  [not null]
+  CreatedAt        datetime2         [not null]
+  RowVersion       rowversion        [not null]
+
+  Note: 'Administrative group without a key (3.4); roles never grant vault access'
+}
+
+Table FamilyInvitations {
+  Id               uniqueidentifier  [pk, not null]
+  FamilyId         uniqueidentifier  [not null]
+  Email            nvarchar(256)     [not null, note: 'As typed by the inviter']
+  NormalizedEmail  nvarchar(256)     [not null, note: 'Matched against the confirmed email of the account that accepts']
+  Role             tinyint           [not null, note: '2 = Admin | 3 = Member']
+  TokenHash        binary(32)        [not null, note: 'SHA-256 of the emailed token; never the token (6.2)']
+  InvitedByUserId  uniqueidentifier  [not null]
+  CreatedAt        datetime2         [not null]
+  ExpiresAt        datetime2         [not null, note: '7 days']
+  AcceptedAt       datetime2         [null]
+  AcceptedUserId   uniqueidentifier  [null]
+  DeclinedAt       datetime2         [null]
+  RevokedAt        datetime2         [null]
+  PlannedVaults    nvarchar(max)     [null, note: 'JSON [{VaultId, Permission}]: vaults the inviter adds the member to']
+
+  indexes {
+    TokenHash [unique]
+    NormalizedEmail
+    (FamilyId, CreatedAt)
+    (InvitedByUserId, AcceptedAt)
+  }
+}
+
+Table FamilyMembers {
+  FamilyId         uniqueidentifier  [not null]
+  UserId           uniqueidentifier  [not null]
+  Role             tinyint           [not null, note: '1 = Owner | 2 = Admin | 3 = Member']
+  Status           tinyint           [not null, note: '1 = Invited | 2 = Accepted']
+  InvitedByUserId  uniqueidentifier  [not null]
+  InvitedAt        datetime2         [not null]
+  JoinedAt         datetime2         [null]
+
+  indexes {
+    (FamilyId, UserId) [pk]
+    UserId
+    FamilyId [unique, name: 'IX_FamilyMembers_FamilyId_Owner', note: 'Filtered: [Role] = 1 (exactly one owner)']
+  }
+}
+
+Table Folders {
+  Id              uniqueidentifier  [pk, not null, note: 'Client-generated (part of the AAD)']
+  VaultId         uniqueidentifier  [not null]
+  ParentFolderId  uniqueidentifier  [null, note: 'A folder of the same vault; null = top level; no cycles']
+  EncryptedName   varbinary(max)    [not null, note: 'Under VK, AAD fam/v1/folder/{vaultId}/{folderId}/{keyVersion}']
+  KeyVersion      int               [not null, note: 'VK version that encrypted the name']
+  RowVersion      rowversion        [not null]
+
+  Note: 'Deleting a folder moves its items and sub-folders to its parent'
+}
+
+Table ItemRevisions {
+  ItemId             uniqueidentifier  [not null]
+  Revision           int               [not null, note: 'The revision number of this payload; AAD fam/v1/item/{itemId}/{revision}']
+  EncryptedPayload   varbinary(max)    [not null, note: 'Under the item key']
+  CreatedByUserId    uniqueidentifier  [not null, note: 'No FK']
+  CreatedAt          datetime2         [not null]
+
+  indexes {
+    (ItemId, Revision) [pk]
+  }
+
+  Note: 'The last ItemsConfig.MaxRevisions (10) revisions are kept'
+}
+
+Table Items {
+  Id                      uniqueidentifier  [pk, not null, note: 'Client-generated']
+  VaultId                 uniqueidentifier  [not null]
+  FolderId                uniqueidentifier  [null, note: 'A folder of the same vault; null = top level']
+  EncryptedItemKey        varbinary(73)     [not null, note: 'IK under VK']
+  ItemKeyVaultKeyVersion  int               [not null, note: 'VK version that wraps the IK']
+  EncryptedPayload        varbinary(max)    [not null, note: 'Under the item key']
+  Revision                int               [not null, note: 'Starts at 1, +1 per edit; part of the AAD']
+  CreatedByUserId         uniqueidentifier  [not null, note: 'No FK: the item outlives the member']
+  UpdatedByUserId         uniqueidentifier  [not null, note: 'No FK']
+  CreatedAt               datetime2         [not null]
+  UpdatedAt               datetime2         [not null]
+  DeletedAt               datetime2         [null, note: 'Set while in the trash']
+  DeletedByUserId         uniqueidentifier  [null, note: 'Who moved it to the trash (no FK); cleared on restore']
+  RowVersion              rowversion        [not null]
+
+  indexes {
+    (VaultId, DeletedAt)
+  }
+}
+
+Table RefreshTokens {
+  Id                   uniqueidentifier  [pk, not null]
+  UserId               uniqueidentifier  [not null]
+  TokenHash            binary(32)        [not null, unique, note: 'SHA-256 of the opaque token']
+  SessionId            uniqueidentifier  [not null, note: 'Rotation chain; sid claim']
+  DeviceName           nvarchar(100)     [null]
+  UserAgent            nvarchar(512)     [null]
+  IpAddress            nvarchar(45)      [null]
+  SecurityStamp        nvarchar(256)     [not null, note: 'User security stamp at issue time']
+  CreatedAt            datetime2         [not null]
+  LastUsedAt           datetime2         [not null]
+  ExpiresAt            datetime2         [not null]
+  RevokedAt            datetime2         [null]
+  ReplacedByTokenHash  binary(32)        [null, note: 'Concurrency token']
+
+  indexes {
+    SessionId
+    (UserId, ExpiresAt)
+  }
+}
+
+Table UserKeys {
+  UserId                         uniqueidentifier  [pk, not null, note: '1:1 with AspNetUsers']
+  KdfAlgorithm                   tinyint           [not null, note: '1 = Argon2id']
+  KdfSalt                        varbinary(16)     [not null]
+  KdfMemoryKiB                   int               [not null, note: '19456-524288, whole MiB']
+  KdfIterations                  int               [not null, note: '2-10']
+  EncryptedAccountKey            varbinary(73)     [not null, note: 'AK under MK; the only copy']
+  AccountKeyAuthHash             binary(32)        [not null, note: 'SHA-256 of AuthK']
+  AccountKeyVersion              int               [not null]
+  AccountKeyCreatedAt            datetime2         [not null, note: 'Registration or last rotation (7.12)']
+  MasterPasswordVersion          int               [not null]
+  PublicEncryptionKey            varbinary(32)     [not null, note: 'X25519']
+  PublicSigningKey               varbinary(32)     [not null, note: 'Ed25519']
+  PublicKeySignature             varbinary(64)     [not null, note: 'Ed25519 self-signature']
+  EncryptedPrivateEncryptionKey  varbinary(73)     [not null, note: 'Under AK']
+  EncryptedPrivateSigningKey     varbinary(73)     [not null, note: 'Ed25519 seed under AK']
+  EncryptedContacts              varbinary(max)    [null, note: 'Pinned fingerprints under AK']
+  UpdatedAt                      datetime2         [not null]
+  RowVersion                     rowversion        [not null]
+}
+
+Table UserPreferences {
+  UserId                 uniqueidentifier  [pk, not null, note: '1:1 with AspNetUsers; row created on first save, defaults until then']
+  AutoLockMinutes        int               [not null, note: '1-240, default 15']
+  ClipboardClearSeconds  int               [not null, note: '5-300, default 30']
+  UpdatedAt              datetime2         [not null]
+
+  Note: 'Checks CK_UserPreferences_AutoLockMinutes and CK_UserPreferences_ClipboardClearSeconds enforce the ranges'
+}
+
+Table UserItemPreferences {
+  UserId      uniqueidentifier  [not null]
+  ItemId      uniqueidentifier  [not null]
+  IsFavorite  bit               [not null, note: 'Only true is stored: unsetting deletes the row']
+
+  indexes {
+    (UserId, ItemId) [pk]
+    ItemId
+  }
+
+  Note: 'Per-user item settings (favorites). Deleted with the item (purge) and with the user'
+}
+
+Table VaultMembers {
+  VaultId            uniqueidentifier  [not null]
+  UserId             uniqueidentifier  [not null]
+  Permission         tinyint           [not null, note: '1 = View | 2 = Edit | 3 = Manage']
+  Status             tinyint           [not null, note: '1 = Invited | 2 = PendingKey | 3 = Active']
+  InvitedByUserId    uniqueidentifier  [not null]
+  KeyVersion         int               [not null]
+  WrapType           tinyint           [not null, note: '1 = AccountKey | 2 = SealedBox']
+  EncryptedVaultKey  varbinary(100)    [null, note: '73 bytes (AccountKey) or 100 (SealedBox)']
+  GrantedByUserId    uniqueidentifier  [null]
+  GrantSignature     varbinary(64)     [null]
+  ExpiresAt          datetime2         [null]
+  CreatedAt          datetime2         [not null]
+  RowVersion         rowversion        [not null]
+
+  indexes {
+    (VaultId, UserId) [pk]
+    UserId
+  }
+}
+
+Table Vaults {
+  Id                 uniqueidentifier  [pk, not null, note: 'Client-generated']
+  Type               tinyint           [not null, note: '1 = Personal | 2 = Shared | 3 = Family']
+  OwnerUserId        uniqueidentifier  [null, note: 'Personal/Shared']
+  OwnerFamilyId      uniqueidentifier  [null, note: 'Family vaults']
+  EncryptedMetadata  varbinary(max)    [not null]
+  EncryptedRoster    varbinary(max)    [not null]
+  RosterVersion      int               [not null]
+  CurrentKeyVersion  int               [not null]
+  RotationPending    bit               [not null]
+  CreatedAt          datetime2         [not null]
+  RowVersion         rowversion        [not null]
+
+  indexes {
+    OwnerUserId [unique, name: 'IX_Vaults_OwnerUserId_Personal', note: 'Filtered: [Type] = 1']
+    OwnerFamilyId
+  }
+
+  Note: 'Check CK_Vaults_ExactlyOneOwner: Personal/Shared have only OwnerUserId, Family only OwnerFamilyId'
+}
+
+Ref: FamilyInvitations.FamilyId > Families.Id
+Ref: FamilyMembers.FamilyId > Families.Id
+Ref: FamilyMembers.UserId > AspNetUsers.Id
+Ref: Folders.ParentFolderId > Folders.Id
+Ref: Folders.VaultId > Vaults.Id
+Ref: ItemRevisions.ItemId > Items.Id
+Ref: Items.FolderId > Folders.Id
+Ref: Items.VaultId > Vaults.Id
+Ref: RefreshTokens.UserId > AspNetUsers.Id
+Ref: UserItemPreferences.ItemId > Items.Id
+Ref: UserItemPreferences.UserId > AspNetUsers.Id
+Ref: UserKeys.UserId - AspNetUsers.Id
+Ref: UserPreferences.UserId - AspNetUsers.Id
+Ref: VaultMembers.UserId > AspNetUsers.Id
+Ref: VaultMembers.VaultId > Vaults.Id
+Ref: Vaults.OwnerFamilyId > Families.Id
+Ref: Vaults.OwnerUserId > AspNetUsers.Id

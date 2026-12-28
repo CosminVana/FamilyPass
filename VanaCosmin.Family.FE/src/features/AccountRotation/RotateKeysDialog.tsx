@@ -1,0 +1,259 @@
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
+  LinearProgress,
+  Stack,
+  Typography,
+} from '@mui/material';
+import { useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+
+import { PasswordField } from '~/components/PasswordField';
+import { StrengthMeter } from '~/components/StrengthMeter';
+import {
+  canChangeMasterPassword,
+  masterPasswordChecks,
+  useStrengthEstimate,
+} from '~/features/MasterPassword';
+import { opensAccount } from '~/features/Unlock';
+import { useStepUp } from '~/hooks/useStepUp';
+import { MIN_MASTER_PASSWORD_SCORE, toStrengthLevel } from '~/security/passwordStrength';
+import { useAppDispatch, useLazyAccountKeysQuery, useVaultsQuery } from '~/store';
+
+import { planAccountRotation } from './plan';
+import {
+  type AccountRotationOutcome,
+  type AccountRotationStep,
+  rotateAccount,
+} from './rotateAccount';
+
+type Stage = 'explain' | 'password' | 'running';
+
+const STEP_TEXT: Record<AccountRotationStep, string> = {
+  reading: 'rotateKeysStepReading',
+  encrypting: 'rotateKeysStepEncrypting',
+  sending: 'rotateKeysStepSending',
+};
+
+const outcomeText = (outcome: Exclude<AccountRotationOutcome, { result: 'done' }>) => {
+  switch (outcome.result) {
+    case 'stopped':
+      return outcome.reason === 'notInRoster' ? 'rotateKeysNotInRoster' : 'rotateKeysKeyChanged';
+    case 'vaultUnavailable':
+      return 'rotateKeysVaultUnavailable';
+    case 'conflict':
+      return 'rotateKeysConflict';
+    default:
+      return 'rotateKeysFailed';
+  }
+};
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+}
+
+export const RotateKeysDialog = ({ open, onClose }: Props) => {
+  const { t } = useTranslation();
+  const dispatch = useAppDispatch();
+  const { requireStepUp } = useStepUp();
+  const [loadKeys] = useLazyAccountKeysQuery();
+  const { data: vaults } = useVaultsQuery();
+  const [stage, setStage] = useState<Stage>('explain');
+  const [step, setStep] = useState<AccountRotationStep>('reading');
+  const [problem, setProblem] = useState<{ key: string; name?: string }>();
+  const [current, setCurrent] = useState('');
+  const [currentWrong, setCurrentWrong] = useState(false);
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [checking, setChecking] = useState(false);
+
+  const { score, crackTime, failed } = useStrengthEstimate(next, [current]);
+  const input = { current, next, confirm, score };
+  const checks = masterPasswordChecks(input);
+  const ready = canChangeMasterPassword(input, acknowledged);
+  const plan = vaults ? planAccountRotation(vaults) : undefined;
+
+  const close = () => {
+    if (stage === 'running') return;
+    setStage('explain');
+    setProblem(undefined);
+    setCurrent('');
+    setNext('');
+    setConfirm('');
+    setAcknowledged(false);
+    setCurrentWrong(false);
+    onClose();
+  };
+
+  const start = async () => {
+    setProblem(undefined);
+    setChecking(true);
+    let opens = false;
+    try {
+      opens = await opensAccount(current, await loadKeys().unwrap());
+    } catch {
+      setChecking(false);
+      setProblem({ key: 'rotateKeysFailed' });
+      return;
+    }
+    setChecking(false);
+    if (!opens) {
+      setCurrentWrong(true);
+      return;
+    }
+    if (!(await requireStepUp())) return;
+
+    setStage('running');
+    const outcome = await dispatch(rotateAccount(next, setStep));
+    if (outcome.result === 'done') return;
+    setStage('password');
+    setProblem({
+      key: outcomeText(outcome),
+      name: outcome.result === 'stopped' ? outcome.name : undefined,
+    });
+  };
+
+  const strengthHint = !next
+    ? undefined
+    : failed
+      ? t('strengthUnavailable')
+      : score === undefined
+        ? undefined
+        : score >= MIN_MASTER_PASSWORD_SCORE
+          ? t('strengthCrackTime', { time: crackTime })
+          : t('masterPasswordTooWeak');
+
+  return (
+    <Dialog open={open} onClose={close} maxWidth="sm" fullWidth>
+      <DialogTitle>{t('rotateKeysTitle')}</DialogTitle>
+      <DialogContent>
+        {stage === 'explain' && (
+          <Stack spacing={2}>
+            <Typography>{t('rotateKeysLead')}</Typography>
+            <Box component="ul" sx={{ m: 0, pl: 3 }}>
+              <li>{t('rotateKeysConsequenceKeys')}</li>
+              <li>
+                {t('rotateKeysConsequenceVaults', {
+                  managed: plan?.managed.length ?? 0,
+                  others: plan?.others.length ?? 0,
+                })}
+              </li>
+              <li>{t('rotateKeysConsequenceFingerprint')}</li>
+              <li>{t('rotateKeysConsequenceSessions')}</li>
+            </Box>
+            <Alert severity="info">{t('rotateKeysWhen')}</Alert>
+          </Stack>
+        )}
+
+        {stage === 'password' && (
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            {problem && (
+              <Alert severity="error">{t(problem.key, { name: problem.name ?? '' })}</Alert>
+            )}
+            <PasswordField
+              mono
+              label={t('currentMasterPassword')}
+              autoComplete="current-password"
+              value={current}
+              onChange={(event) => {
+                setCurrent(event.target.value);
+                setCurrentWrong(false);
+              }}
+              error={currentWrong}
+              helperText={currentWrong ? t('currentMasterPasswordWrong') : undefined}
+              disabled={checking}
+              required
+              fullWidth
+            />
+            <div>
+              <PasswordField
+                mono
+                label={t('newMasterPassword')}
+                autoComplete="new-password"
+                value={next}
+                onChange={(event) => setNext(event.target.value)}
+                disabled={checking}
+                required
+                fullWidth
+              />
+              <StrengthMeter
+                level={toStrengthLevel(next, score ?? 0)}
+                hint={strengthHint}
+                label={t('masterPasswordStrength')}
+              />
+            </div>
+            <PasswordField
+              mono
+              label={t('confirmNewMasterPassword')}
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(event) => setConfirm(event.target.value)}
+              error={!!confirm && !checks.matches}
+              helperText={confirm && !checks.matches ? t('passwordsDoNotMatch') : undefined}
+              disabled={checking}
+              required
+              fullWidth
+            />
+            {next && !checks.differsFromCurrent && (
+              <Alert severity="warning">{t('requirementDiffersFromCurrent')}</Alert>
+            )}
+            <FormControlLabel
+              sx={{ alignItems: 'flex-start', m: 0 }}
+              control={
+                <Checkbox
+                  checked={acknowledged}
+                  onChange={(event) => setAcknowledged(event.target.checked)}
+                  disabled={checking}
+                  sx={{ mt: -0.75 }}
+                />
+              }
+              label={<Trans i18nKey="masterPasswordAcknowledgement" components={{ b: <b /> }} />}
+            />
+          </Stack>
+        )}
+
+        {stage === 'running' && (
+          <Stack spacing={2} aria-busy="true" sx={{ py: 2 }}>
+            <Typography>{t(STEP_TEXT[step])}</Typography>
+            <LinearProgress />
+            <Typography variant="body2" color="text.secondary">
+              {t('rotateKeysKeepOpen')}
+            </Typography>
+          </Stack>
+        )}
+      </DialogContent>
+      {stage !== 'running' && (
+        <DialogActions>
+          <Button onClick={close} disabled={checking}>
+            {t('cancel')}
+          </Button>
+          {stage === 'explain' ? (
+            <Button variant="contained" onClick={() => setStage('password')} disabled={!plan}>
+              {t('continue')}
+            </Button>
+          ) : (
+            <Button
+              variant="contained"
+              color="error"
+              onClick={() => void start()}
+              disabled={!ready || checking}
+              startIcon={checking ? <CircularProgress size={18} color="inherit" /> : undefined}
+            >
+              {t('rotateKeysConfirm')}
+            </Button>
+          )}
+        </DialogActions>
+      )}
+    </Dialog>
+  );
+};

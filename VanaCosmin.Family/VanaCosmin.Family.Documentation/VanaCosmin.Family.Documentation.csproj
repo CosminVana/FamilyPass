@@ -1,0 +1,18 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="Diagrams\DataModel.dbml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\.github\**\*" LinkBase=".github" />
+    <None Include="..\..\CLAUDE.md" Link="CLAUDE.md" />
+  </ItemGroup>
+
+</Project>

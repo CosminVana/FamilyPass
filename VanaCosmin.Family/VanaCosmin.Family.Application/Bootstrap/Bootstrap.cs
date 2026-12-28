@@ -1,0 +1,46 @@
+using Cortex.Mediator.Commands;
+using Cortex.Mediator.Queries;
+using Microsoft.Extensions.DependencyInjection;
+using System.Reflection;
+using VanaCosmin.Family.Application.Authentication.Maintenance;
+using VanaCosmin.Family.Application.Authentication.Services;
+using VanaCosmin.Family.Application.Items.Maintenance;
+using VanaCosmin.Family.Application.Mediator.RequestBehaviors;
+using VanaCosmin.Family.Application.Shared.Maintenance;
+using VanaCosmin.Family.Application.Vaults.Maintenance;
+using VanaCosmin.Family.Common;
+
+namespace VanaCosmin.Family.Application.Bootstrap;
+
+public static class ServiceBuilderExtensions
+{
+    public static void RegisterApplicationServices(this IServiceCollection services)
+    {
+        services
+            .Scan(scan => scan
+            .FromAssemblies(Assembly.GetExecutingAssembly())
+            .AddClasses(t => t.WithAttribute<MapServiceDependency>())
+            .AsImplementedInterfaces()
+            .WithScopedLifetime());
+
+        services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(CommandEmailDispatchBehavior<,>));
+        services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(CommandCurrentUserBehavior<,>));
+        services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(CommandStepUpBehavior<,>));
+        services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(CommandAuthKeyBehavior<,>));
+        services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(CommandValidationBehavior<,>));
+        services.AddTransient(typeof(IQueryPipelineBehavior<,>), typeof(QueryCurrentUserBehavior<,>));
+        services.AddTransient(typeof(IQueryPipelineBehavior<,>), typeof(QueryValidationBehavior<,>));
+
+        services.AddSingleton<TokenService>();
+        services.AddSingleton<UnknownAccountLockout>();
+        services.AddScoped<RefreshTokenService>();
+        services.AddScoped<EmailConfirmationService>();
+        services.AddMemoryCache();
+        services.AddScoped<SessionValidator>();
+
+        services.AddScoped<IMaintenanceJob, AuditLogRetentionJob>();
+        services.AddScoped<IMaintenanceJob, RefreshTokenCleanupJob>();
+        services.AddScoped<IMaintenanceJob, TrashPurgeJob>();
+        services.AddScoped<VaultAccessExpiryJob>();
+    }
+}

@@ -1,0 +1,1 @@
+export { FamilyInvite } from './component';

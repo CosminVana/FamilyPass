@@ -1,0 +1,17 @@
+[
+  { "name": "ASPNETCORE_ENVIRONMENT", "value": "Production" },
+  { "name": "ASPNETCORE_FORWARDEDHEADERS_ENABLED", "value": "true" },
+  { "name": "AllowedHosts", "value": "REPLACE-WITH-API-HOST.azurewebsites.net" },
+  { "name": "ConnectionStrings__ApplicationDbContext", "value": "Server=tcp:REPLACE-SQL-SERVER.database.windows.net,1433;Database=FamilyVault;User ID=familyvault_app;Password=REPLACE;Encrypt=True;Connect Timeout=90;ConnectRetryCount=8;ConnectRetryInterval=10" },
+  { "name": "JwtConfig__Secret", "value": "REPLACE" },
+  { "name": "JwtConfig__Issuer", "value": "https://familypass.vanacosmin.ro" },
+  { "name": "JwtConfig__Audience", "value": "https://familypass.vanacosmin.ro" },
+  { "name": "JwtConfig__RefreshCookiePath", "value": "/api/auth" },
+  { "name": "CorsConfig__AllowedOrigins__0", "value": "https://familypass.vanacosmin.ro" },
+  { "name": "FrontendConfig__BaseUrl", "value": "https://familypass.vanacosmin.ro" },
+  { "name": "EmailConfig__SenderAddress", "value": "no-reply@vanacosmin.ro" },
+  { "name": "EmailConfig__UserName", "value": "REPLACE-BREVO-SMTP-LOGIN" },
+  { "name": "EmailConfig__Password", "value": "REPLACE-BREVO-SMTP-KEY" },
+  { "name": "PasswordHashingConfig__MaxConcurrentHashes", "value": "2" },
+  { "name": "LoggingConfig__WriteToDatabase", "value": "false" }
+]
