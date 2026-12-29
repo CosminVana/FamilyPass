@@ -132,7 +132,7 @@ flowchart TD
 | See what happened | [security and family activity](#security-activity-and-family-activity) |
 | Change my passwords or keys | [login password](#login-password-reuse-change-and-reset), [master password](#change-master-password-and-kdf-upgrade), [account key rotation](#encryption-keys-and-full-account-key-rotation), [email change](#settings-and-account-email-change) |
 | Take my data out, or leave | [export](#export), [delete account](#delete-account) |
-| Run it for real | [release hardening](#release-hardening-and-run-guide) (with [deploy/README.md](../../deploy/README.md)), [end-to-end tests](#end-to-end-smoke-tests) |
+| Run it for real | [release hardening](#release-hardening-and-run-guide) (with `deploy/README.md`, kept locally), [end-to-end tests](#end-to-end-smoke-tests) |
 
 ## Feature by feature
 
@@ -1337,7 +1337,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   The client still uses its built-in KDF defaults.
 - **Scenario 5:** `support/database.ps1` searches every text, xml and binary column of every table for each recorded secret: passwords, titles, notes and master passwords. It looks for the text itself and for its UTF-8 and UTF-16 bytes. It also scans the API console log. The Serilog `Logs` table is covered by the database scan. It prints only table, column and needle index, never the value. Emails and family names are plaintext by design (6.1), so they aren't recorded as secrets.
 - **Scenario 6:** signs in through `POST /auth/login`, checks that `GET /account` works, then checks that `PUT /account` without the header, or with a random one, returns 403 with the `AuthKey` error and changes nothing.
-- **Status: not run yet.** Repository rules allow Playwright only when the user asks for it. Only the typecheck and the helper unit tests have passed. Selectors came from the code and `translation.json`, so the first run may need fixes. Neither CI nor `verify.ps1` runs the suite.
+- **Status: not run yet.** Repository rules allow Playwright only when the user asks for it. Only the typecheck and the helper unit tests have passed. Selectors came from the code and `translation.json`, so the first run may need fixes. `verify.ps1` doesn't run the suite.
 
 ### Release hardening and run guide
 *Screens: none · SECURITY-GUIDE.md: 2, 6.3, 8, 10*
@@ -1366,16 +1366,10 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   Swagger and EF sensitive data logging exist only in Development. HSTS is on outside Development.
 - **Argon2id login hashing:** `PasswordHashingConfig.MaxConcurrentHashes` (default 4) caps parallel hashes. At startup the server checks that the peak memory (4 × 64 MiB) is at most half the memory available to the process.
 - **Front end:**
-  - the nginx CSP must equal `csp.ts` and SECURITY-GUIDE.md 8.2, which `hostingConfig.unit.test.ts` checks;
+  - the nginx CSP must equal `csp.ts` and SECURITY-GUIDE.md 8.2, which `hostingConfig.unit.test.ts` checks when the local `deploy/` folder is present;
   - `check-build.mjs` fails on any cross-origin script or stylesheet, inline scripts or `data:` assets;
   - `.npmrc` sets `min-release-age=6`;
   - `npm audit` reports 0 for the front end and the E2E package, and `dotnet list package --vulnerable` is clean.
-- **CI (`.github/workflows/ci.yml`):**
-  - back end: build, tests and the vulnerable-package check;
-  - front end: `npm ci`, `npm audit --omit=dev`, lint, unit tests and build;
-  - E2E helpers: typecheck and unit tests.
-
-  Browser and E2E suites are not in CI.
 - **Backups and purge:**
   - deleted data leaves backups within 35 days;
   - audit rows are kept 12 months and trashed items 30 days;

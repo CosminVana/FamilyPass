@@ -7,7 +7,7 @@
 - `VanaCosmin.Family/VanaCosmin.Family.Documentation/SECURITY-GUIDE.md` - How security works today (keys, flows, server and client rules)
 - `VanaCosmin.Family/VanaCosmin.Family.Documentation/PRODUCT-GUIDE.md` - What the product does, screen by screen
 - `archive/` - Where finished plan and story files go. It may be emptied at any time, so nothing outside it may link to it or rely on it
-- `deploy/` - Deployment guide, nginx and SQL Server scripts
+- `deploy/` - Deployment guide, nginx and SQL Server scripts (git-ignored, exists only locally)
 - `scripts/` - `start.ps1` (run the apps locally), `verify.ps1`, `finalize.ps1`, `reset-db.ps1`
 
 All AI instructions live in the root `.github/` folder and apply to the whole repository. The sections below describe the back-end.

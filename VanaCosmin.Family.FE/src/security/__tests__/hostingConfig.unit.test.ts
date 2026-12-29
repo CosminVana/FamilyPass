@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import nginxSite from '../../../../deploy/nginx/family-vault.conf?raw';
-import nginxHeaders from '../../../../deploy/nginx/family-vault-headers.conf?raw';
 import securityGuide from '../../../../VanaCosmin.Family/VanaCosmin.Family.Documentation/SECURITY-GUIDE.md?raw';
 import npmrc from '../../../.npmrc?raw';
 import { PRODUCTION_CSP, SECURITY_HEADERS } from '../csp';
+
+const nginxFiles = import.meta.glob<string>('../../../../deploy/nginx/*.conf', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+const nginxSite = nginxFiles['../../../../deploy/nginx/family-vault.conf'] ?? '';
+const nginxHeaders = nginxFiles['../../../../deploy/nginx/family-vault-headers.conf'] ?? '';
+const hasNginxConfig = Object.keys(nginxFiles).length > 0;
 
 const headers = (config: string) =>
   new Map(
@@ -14,15 +21,26 @@ const headers = (config: string) =>
     ]),
   );
 
-describe('production hosting config', () => {
-  const sent = headers(nginxHeaders);
-
-  it('sends the documented CSP, which is the one the app is built and tested against', () => {
+describe('production config', () => {
+  it('documents the CSP the app is built and tested against', () => {
     const documented = /Strict \*\*Content Security Policy\*\* \(`([^`]+)`\)/.exec(
       securityGuide,
     )?.[1];
 
     expect(documented).toBe(PRODUCTION_CSP);
+  });
+
+  it('keeps the npm supply-chain delay', () => {
+    const days = Number(/^min-release-age=(\d+)/m.exec(npmrc)?.[1]);
+
+    expect(days).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe.runIf(hasNginxConfig)('nginx hosting config', () => {
+  const sent = headers(nginxHeaders);
+
+  it('sends the CSP the app is built and tested against', () => {
     expect(sent.get('Content-Security-Policy')).toBe(PRODUCTION_CSP);
   });
 
@@ -40,11 +58,5 @@ describe('production hosting config', () => {
     appLocations.forEach(([, , body]) => expect(body).toContain('family-vault-headers.conf'));
     expect(nginxSite).toMatch(/location \/api\/ \{[^}]*proxy_cookie_path \/auth \/api\/auth;/);
     expect(nginxSite).toMatch(/return 301 https:/);
-  });
-
-  it('keeps the npm supply-chain delay', () => {
-    const days = Number(/^min-release-age=(\d+)/m.exec(npmrc)?.[1]);
-
-    expect(days).toBeGreaterThanOrEqual(1);
   });
 });

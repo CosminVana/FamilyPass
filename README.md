@@ -5,7 +5,7 @@ Zero-knowledge family password manager: ASP.NET Core API (`VanaCosmin.Family/`) 
 - How the data is protected: [SECURITY-GUIDE.md](VanaCosmin.Family/VanaCosmin.Family.Documentation/SECURITY-GUIDE.md).
 - How to use the product, feature by feature, and how each feature works behind: [PRODUCT-GUIDE.md](VanaCosmin.Family/VanaCosmin.Family.Documentation/PRODUCT-GUIDE.md).
 - Front-end setup and conventions: [VanaCosmin.Family.FE/README.md](VanaCosmin.Family.FE/README.md).
-- Deploying (SQL Server logins, TDE, backups, nginx, production settings, lost master passwords): [deploy/README.md](deploy/README.md).
+- Deploying (SQL Server logins, TDE, backups, nginx, production settings, lost master passwords): `deploy/README.md` (kept locally, not in git).
 
 > Not ready for real family data until an **independent cryptographic review** has been done (SECURITY-GUIDE.md 10).
 
@@ -43,9 +43,7 @@ Prerequisites (a fresh machine):
 | Production CSP in a real browser | `npm run verify:csp` | Builds and loads the app under the production headers |
 | End-to-end | `npm run e2e` in `VanaCosmin.Family.E2E/` | See below |
 
-CI (`.github/workflows/ci.yml`) runs the back-end tests, front-end lint, unit tests and build, the E2E helper unit
-tests and `npm audit` on every push. The browser and E2E suites run locally before a release
-([deploy/README.md](deploy/README.md#6-release-checks)).
+All checks run locally. The browser and E2E suites run before a release.
 
 ### End-to-end tests
 

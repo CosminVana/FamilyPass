@@ -75,7 +75,7 @@ The following are special-cased as shared infrastructure and may be imported at 
 - **Trusted Types are enforced** (`require-trusted-types-for 'script'`): no `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`dangerouslySetInnerHTML`, `eval`/`new Function`, or string script URLs. React, MUI and Emotion work unchanged (tested in `src/security/__tests__/trustedTypes.test.tsx`). `new Worker(url)` and `navigator.serviceWorker.register(url)` are script-URL sinks: create the URL through a **named** Trusted Types policy that only allows same-origin URLs: `trustedWorkerUrl()` in `src/security/trustedTypes.ts` (policy `family-vault-worker-url`, same origin and scheme, so no `data:`/`blob:`/third-party scripts). Import the worker's URL with `?worker&url` (`import url from './x.worker.ts?worker&url'`) and start it with `new Worker(trustedWorkerUrl(url), { type: 'module' })`. Don't register a `default` policy unless a library truly needs it, and document why next to it.
 - **zod** runs in `jitless` mode (`src/security/zodConfig.ts`, imported first in `main.tsx` and the test setup), so it never probes `new Function`.
 - **No third-party origins:** fonts come from `@fontsource`, nothing from CDNs. `build.assetsInlineLimit = 0` keeps assets out of `data:` URIs, which the CSP doesn't allow. `src/security/__tests__/externalOrigins.unit.test.ts` checks `index.html` and sources.
-- **Supply chain:** `.npmrc` sets `min-release-age=6` (npm only installs versions published at least 6 days ago); CI installs with `npm ci` from the lockfile.
+- **Supply chain:** `.npmrc` sets `min-release-age=6` (npm only installs versions published at least 6 days ago); install with `npm ci` to use exactly the lockfile.
 
 ### App structure
 
@@ -138,7 +138,7 @@ Forms use `react-hook-form` + `zod`. The app is compiled with the **React Compil
 | Lint | `npm run lint` | Runs ESLint across the project |
 | Format | `npm run format` | Formats all `src/**/*.{ts,tsx,json}` files with Prettier |
 | Test | `npm run test` | Runs the unit tests (plain Node) in watch mode |
-| Test (CI) | `npm run test:run` | Runs the unit tests once |
+| Test (once) | `npm run test:run` | Runs the unit tests once |
 | Browser tests | `npm run test:browser` | Runs the browser tests once (headless Chromium via Playwright). Only on request |
 | All tests | `npm run test:all` | Runs both projects once |
 | Coverage | `npm run test:coverage` | Runs both projects once with V8 coverage (text + `coverage/` HTML report) and enforces thresholds |
