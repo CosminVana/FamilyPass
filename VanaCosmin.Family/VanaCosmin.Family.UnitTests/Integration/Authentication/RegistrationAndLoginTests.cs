@@ -69,7 +69,7 @@ public sealed class RegistrationAndLoginTests : IDisposable
             new AuditService(_context, Substitute.For<IRequestInfoService>(), Substitute.For<ICurrentUserService>(), _time),
             _email, new EmailConfirmationService(UserManager(), _email, new FrontendConfig { BaseUrl = "https://app.test" }),
             new UnconfirmedAccountRemover(UserManager(), _context),
-            new RegistrationConfig { AutoConfirmEmail = autoConfirmEmail }, _time);
+            new RegistrationConfig { AutoConfirmEmail = autoConfirmEmail }, TestServerKey.Protector, _time);
 
     private Task<CommandResponse> Register(UserRegistrationCommand command) =>
         Handler().Handle(command, CancellationToken.None);
@@ -119,7 +119,7 @@ public sealed class RegistrationAndLoginTests : IDisposable
         CollectionAssert.AreEqual(bundle.KdfSalt, keys.KdfSalt);
         Assert.AreEqual(bundle.KdfMemoryKiB, keys.KdfMemoryKiB);
         Assert.AreEqual(bundle.KdfIterations, keys.KdfIterations);
-        CollectionAssert.AreEqual(bundle.EncryptedAccountKey, keys.EncryptedAccountKey);
+        CollectionAssert.AreEqual(bundle.EncryptedAccountKey, TestServerKey.Unprotect(bundle.UserId, keys.EncryptedAccountKey));
         CollectionAssert.AreEqual(SHA256.HashData(command.AuthKey), keys.AccountKeyAuthHash);
         Assert.AreEqual(1, keys.AccountKeyVersion);
         Assert.AreEqual(1, keys.MasterPasswordVersion);

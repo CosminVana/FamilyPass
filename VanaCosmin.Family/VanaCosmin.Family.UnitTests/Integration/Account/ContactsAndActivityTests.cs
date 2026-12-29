@@ -44,7 +44,7 @@ public sealed class ContactsAndActivityTests : IDisposable
     {
         var query = new GetAccountKeysQuery();
         query.SetExecutingUser(TestCurrentUser.Create(user));
-        return (await new GetAccountKeysQueryHandler(context ?? _context).Handle(query, CancellationToken.None))!;
+        return (await new GetAccountKeysQueryHandler(context ?? _context, TestServerKey.Protector).Handle(query, CancellationToken.None))!;
     }
 
     private static async Task<CommandResponse<ContactsDto>> SaveAsync(ApplicationDbContext context, Guid user, byte[] blob, byte[] rowVersion)

@@ -33,6 +33,7 @@ describe('assertKdfParamsInRange', () => {
   });
 
   it('built-in defaults sit inside the range', () => {
+    expect(KDF_DEFAULTS).toEqual({ memoryMiB: 128, iterations: 4 });
     expect(KDF_DEFAULTS.memoryMiB).toBeGreaterThanOrEqual(KDF_RANGE.memoryMiB.min);
     expect(KDF_DEFAULTS.iterations).toBeGreaterThanOrEqual(KDF_RANGE.iterations.min);
   });

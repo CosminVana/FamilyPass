@@ -25,12 +25,13 @@ public static class MasterPasswordWraps
         }
     }
 
-    public static void Apply(UserKeys keys, MasterPasswordWrapDto wrap, DateTime now)
+    public static async Task ApplyAsync(
+        UserKeys keys, MasterPasswordWrapDto wrap, AccountKeyProtector accountKeyProtector, DateTime now, CancellationToken cancellationToken)
     {
         keys.KdfSalt = wrap.NewSalt;
         keys.KdfMemoryKiB = wrap.KdfMemoryKiB;
         keys.KdfIterations = wrap.KdfIterations;
-        keys.EncryptedAccountKey = wrap.EncryptedAccountKey;
+        keys.EncryptedAccountKey = await accountKeyProtector.ProtectAsync(keys.UserId, wrap.EncryptedAccountKey, cancellationToken);
         keys.MasterPasswordVersion++;
         keys.UpdatedAt = now;
     }

@@ -46,6 +46,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<FamilyInvitation> FamilyInvitations { get; set; }
 
     private const int WrappedKeyLength = 73;
+    private const int ServerProtectedAccountKeyLength = 102;
 
     private const int SealedVaultKeyLength = 100;
 
@@ -53,7 +54,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     {
         entity.HasKey(e => e.UserId);
         entity.Property(e => e.KdfSalt).HasMaxLength(16);
-        entity.Property(e => e.EncryptedAccountKey).HasMaxLength(WrappedKeyLength);
+        entity.Property(e => e.EncryptedAccountKey).HasMaxLength(ServerProtectedAccountKeyLength);
         entity.Property(e => e.AccountKeyAuthHash).HasMaxLength(32).IsFixedLength();
         entity.Property(e => e.PublicEncryptionKey).HasMaxLength(32);
         entity.Property(e => e.PublicSigningKey).HasMaxLength(32);

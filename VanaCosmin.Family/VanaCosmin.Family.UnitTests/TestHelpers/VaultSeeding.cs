@@ -31,7 +31,7 @@ public static class VaultSeeding
             KdfSalt = RandomNumberGenerator.GetBytes(16),
             KdfMemoryKiB = 64 * 1024,
             KdfIterations = 3,
-            EncryptedAccountKey = CryptoBlobFactory.WrappedKey(),
+            EncryptedAccountKey = TestServerKey.Protect(userId, CryptoBlobFactory.WrappedKey()),
             AccountKeyAuthHash = RandomNumberGenerator.GetBytes(32),
             AccountKeyVersion = 1,
             MasterPasswordVersion = 1,

@@ -21,6 +21,7 @@ import { StrengthMeter } from '~/components/StrengthMeter';
 import {
   canChangeMasterPassword,
   masterPasswordChecks,
+  strengthHint,
   useStrengthEstimate,
 } from '~/features/MasterPassword';
 import { opensAccount } from '~/features/Unlock';
@@ -30,7 +31,7 @@ import {
   useRotationQuestion,
 } from '~/features/VaultRotation';
 import { useStepUp } from '~/hooks/useStepUp';
-import { MIN_MASTER_PASSWORD_SCORE, toStrengthLevel } from '~/security/passwordStrength';
+import { toStrengthLevel } from '~/security/passwordStrength';
 import { useAppDispatch, useLazyAccountKeysQuery, useVaultsQuery } from '~/store';
 
 import { planAccountRotation } from './plan';
@@ -97,8 +98,8 @@ export const RotateKeysDialog = ({ open, onClose }: Props) => {
   const [acknowledged, setAcknowledged] = useState(false);
   const [checking, setChecking] = useState(false);
 
-  const { score, crackTime, failed } = useStrengthEstimate(next, [current]);
-  const input = { current, next, confirm, score };
+  const strength = useStrengthEstimate(next, [current]);
+  const input = { current, next, confirm, score: strength.score };
   const checks = masterPasswordChecks(input);
   const ready = canChangeMasterPassword(input, acknowledged);
   const plan = vaults ? planAccountRotation(vaults) : undefined;
@@ -142,16 +143,6 @@ export const RotateKeysDialog = ({ open, onClose }: Props) => {
       name: outcome.result === 'stopped' ? outcome.name : undefined,
     });
   };
-
-  const strengthHint = !next
-    ? undefined
-    : failed
-      ? t('strengthUnavailable')
-      : score === undefined
-        ? undefined
-        : score >= MIN_MASTER_PASSWORD_SCORE
-          ? t('strengthCrackTime', { time: crackTime })
-          : t('masterPasswordTooWeak');
 
   return (
     <Dialog open={open} onClose={close} maxWidth="sm" fullWidth>
@@ -207,8 +198,8 @@ export const RotateKeysDialog = ({ open, onClose }: Props) => {
                 fullWidth
               />
               <StrengthMeter
-                level={toStrengthLevel(next, score ?? 0)}
-                hint={strengthHint}
+                level={toStrengthLevel(next, strength.score ?? 0)}
+                hint={strengthHint(t, next, strength)}
                 label={t('masterPasswordStrength')}
               />
             </div>

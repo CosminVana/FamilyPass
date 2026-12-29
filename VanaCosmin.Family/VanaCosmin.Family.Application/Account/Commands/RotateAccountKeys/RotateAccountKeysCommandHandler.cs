@@ -3,6 +3,7 @@ using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
 using VanaCosmin.Family.Application.Account.Dto;
+using VanaCosmin.Family.Application.Account.Services;
 using VanaCosmin.Family.Application.Authentication.Services;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Audit;
@@ -21,6 +22,7 @@ public class RotateAccountKeysCommandHandler(
     IAuditService auditService,
     IEmailService emailService,
     SessionValidator sessionValidator,
+    AccountKeyProtector accountKeyProtector,
     TimeProvider timeProvider)
     : ICommandHandler<RotateAccountKeysCommand, CommandResponse<AccountKeyVersionDto>?>
 {
@@ -87,7 +89,7 @@ public class RotateAccountKeysCommandHandler(
         keys.KdfSalt = dto.NewSalt;
         keys.KdfMemoryKiB = dto.KdfMemoryKiB;
         keys.KdfIterations = dto.KdfIterations;
-        keys.EncryptedAccountKey = dto.EncryptedAccountKey;
+        keys.EncryptedAccountKey = await accountKeyProtector.ProtectAsync(userId, dto.EncryptedAccountKey, cancellationToken);
         keys.AccountKeyAuthHash = SHA256.HashData(dto.NewAuthKey);
         keys.AccountKeyVersion = newVersion;
         keys.AccountKeyCreatedAt = now;

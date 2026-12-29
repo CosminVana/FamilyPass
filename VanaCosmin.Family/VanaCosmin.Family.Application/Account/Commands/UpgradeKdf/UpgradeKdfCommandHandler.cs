@@ -10,7 +10,11 @@ using VanaCosmin.Family.Domain.Entities;
 
 namespace VanaCosmin.Family.Application.Account.Commands.UpgradeKdf;
 
-public class UpgradeKdfCommandHandler(IApplicationDbContext applicationDbContext, IAuditService auditService, TimeProvider timeProvider)
+public class UpgradeKdfCommandHandler(
+    IApplicationDbContext applicationDbContext,
+    IAuditService auditService,
+    AccountKeyProtector accountKeyProtector,
+    TimeProvider timeProvider)
     : ICommandHandler<UpgradeKdfCommand, CommandResponse<MasterPasswordVersionDto>?>
 {
     public async Task<CommandResponse<MasterPasswordVersionDto>?> Handle(UpgradeKdfCommand request, CancellationToken cancellationToken)
@@ -29,7 +33,7 @@ public class UpgradeKdfCommandHandler(IApplicationDbContext applicationDbContext
         if (!stronger)
             return CommandResponse<MasterPasswordVersionDto>.Failed([new ValidationFailure(nameof(MasterPasswordWrapDto.KdfMemoryKiB), AccountErrors.WeakerKdf)]);
 
-        MasterPasswordWraps.Apply(keys, wrap, timeProvider.GetUtcNow().UtcDateTime);
+        await MasterPasswordWraps.ApplyAsync(keys, wrap, accountKeyProtector, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
         await auditService.LogAsync(AuditAction.KdfUpgraded, AuditTargetType.User, userId, actorUserId: userId, cancellationToken: cancellationToken);
         try
         {

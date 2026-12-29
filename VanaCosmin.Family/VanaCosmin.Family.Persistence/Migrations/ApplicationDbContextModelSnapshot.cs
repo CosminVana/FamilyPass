@@ -632,8 +632,8 @@ namespace VanaCosmin.Family.Persistence.Migrations
 
                     b.Property<byte[]>("EncryptedAccountKey")
                         .IsRequired()
-                        .HasMaxLength(73)
-                        .HasColumnType("varbinary(73)");
+                        .HasMaxLength(102)
+                        .HasColumnType("varbinary(102)");
 
                     b.Property<byte[]>("EncryptedContacts")
                         .HasColumnType("varbinary(max)");

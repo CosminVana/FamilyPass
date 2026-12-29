@@ -42,7 +42,7 @@ confirmation and invitation links), the API's console output (`api.log`, scanned
 typed (`secrets.json`, `accounts.json`). The folder is ignored by git; delete it when you like.
 
 The API runs as `Development` with test overrides (environment variables, see `support/runEnv.ts`): a random JWT
-secret, emails to the pickup directory, the OWASP-minimum Argon2id cost for **login** passwords (the client still
+secret and server key, emails to the pickup directory, the OWASP-minimum Argon2id cost for **login** passwords (the client still
 uses its built-in KDF defaults for the master password, 5.1), no Have I Been Pwned check and relaxed rate limits.
 
 ## Helpers and their tests

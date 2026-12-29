@@ -1,4 +1,4 @@
-export const KDF_DEFAULTS = { memoryMiB: 64, iterations: 3 } as const;
+export const KDF_DEFAULTS = { memoryMiB: 128, iterations: 4 } as const;
 
 export const KDF_RANGE = {
   memoryMiB: { min: 19, max: 512 },

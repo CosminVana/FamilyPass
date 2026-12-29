@@ -80,7 +80,7 @@ master password or any key that decrypts data.
 
 ```mermaid
 flowchart TD
-    MP["Master password (MP)<br/>only in the user's head"] -->|"Argon2id, 64 MiB, 3 iterations, random salt"| MK["Master key (MK)<br/>never stored, never sent"]
+    MP["Master password (MP)<br/>only in the user's head"] -->|"Argon2id, 128 MiB, 4 iterations, random salt"| MK["Master key (MK)<br/>never stored, never sent"]
     MK -->|wraps| AK["Account key (AK)<br/>random 256-bit, the user's root key"]
     AK -->|wraps| PRIV["X25519 private key + Ed25519 signing seed"]
     AK -->|"derives (crypto_kdf)"| AUTHK["Auth key (AuthK)<br/>server keeps only SHA-256(AuthK)"]
@@ -298,7 +298,7 @@ Nothing to do as a user. This is the encryption library that every later feature
 - **One library, one folder:** all crypto is in `src/crypto/`, on `libsodium-wrappers-sumo` 0.8.4 (pinned). Lint rules forbid importing libsodium anywhere else and ban `Math.random` in `src/`. Constants are built in and never taken from the server.
 - **KDF (MP → MK):**
   - Argon2id (`crypto_pwhash`, `ALG_ARGON2ID13`), 32-byte output.
-  - Defaults for new wraps: 64 MiB, 3 iterations. Parallelism is always 1.
+  - Defaults for new wraps: 128 MiB, 4 iterations. Parallelism is always 1.
   - Accepted range: 19–512 MiB and 2–10 iterations. `assertKdfParamsInRange` refuses values outside it, which could mean a downgrade or a denial-of-service attempt.
   - The password is NFKC-normalized and UTF-8 encoded. Argon2id runs in a Web Worker, so the page stays responsive.
 - **Encryption (AEAD):**
@@ -362,7 +362,7 @@ Nothing to do as a user. This is the encryption library that every later feature
    - Enter **Master password** and **Confirm master password**.
    - A checklist must turn green:
      - at least 14 characters or 4 words;
-     - strength "Good" or "Strong";
+     - strength "Good" or "Strong". If the password is too easy to guess, the app says why (common words, a name, a year);
      - different from your login password, also ignoring letter case and trailing digits or symbols;
      - both entries match.
 4. Tick: "I understand that a forgotten master password cannot be recovered by anyone…".
@@ -373,7 +373,7 @@ Nothing to do as a user. This is the encryption library that every later feature
 #### How it works behind
 - **On your device (7.1):**
   - Generates the user ID, the personal vault ID, a 16-byte salt, AK, an X25519 key pair, an Ed25519 seed and key pair, and the VK.
-  - Derives MK = Argon2id(MP, salt) with the built-in 64 MiB / 3 iterations, never with server-supplied values.
+  - Derives MK = Argon2id(MP, salt) with the built-in 128 MiB / 4 iterations, never with server-supplied values.
   - Encrypts:
     - AK under MK (`fam/v1/ak/{userId}/1/mp`);
     - both private keys under AK (`fam/v1/sk/{userId}/enc|sig/1`);
@@ -383,13 +383,14 @@ Nothing to do as a user. This is the encryption library that every later feature
     - an empty contacts document, version 1 (`fam/v1/contacts/{userId}/1`).
   - Signs `fam/v1/sig/keys/{userId}/1/{hex(encPub)}/{hex(sigPub)}`.
   - Derives AuthK.
-  - The strength meter (zxcvbn-ts) is lazy-loaded. Only Argon2id runs in the worker; the other steps are fast.
+  - The strength meter (zxcvbn-ts, English and Romanian word lists) is lazy-loaded. "Good" starts at an estimated 10^13 guesses, "Strong" at 10^16. The app explains and advises, but never proposes a password. Only Argon2id runs in the worker; the other steps are fast.
 - **One request:** `POST /auth/register` with `{ email, loginPassword, authKey, keyBundle }`. It never contains the master password, MK or AK. Auth-key exempt.
 - **Server checks:**
   - Email; login password (policy plus breach check).
   - AuthK is 32 bytes. Salt is 16 bytes. KDF memory is a whole number of MiB in 19–512 MiB; iterations are 2–10.
   - Wrapped keys are 73 bytes; public keys 32 bytes; the signature 64 bytes. Metadata is at most 4 KiB. The contacts document is required.
   - The Ed25519 self-signature is verified.
+  - `EncryptedAccountKey` is encrypted once more with the server key before it is stored (SECURITY-GUIDE.md 5.7).
   - The client-chosen user and vault IDs must not exist yet.
 - **Stored, in one transaction:**
   - The Identity user (unconfirmed) and `UserKeys`, with `AccountKeyAuthHash` = SHA-256(AuthK) and account key and master password versions 1.
@@ -1153,7 +1154,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 3. Optionally enter your **Login password (optional)**. It is used only on this device, to check that the two passwords differ.
 4. The checklist must be all green:
    - at least 14 characters, or 4 words;
-   - strong enough (Good or Strong);
+   - strong enough (Good or Strong); if not, the app says why;
    - different from your current master password;
    - different from your login password, if you entered it;
    - the two new entries match.
@@ -1168,7 +1169,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   1. Reload `GET /account/keys`. If the stored `accountKeyVersion` differs from the unlocked key ring's version (the keys were rotated on another device), stop with a conflict message.
   2. Check the current password locally: derive MK with the stored parameters and decrypt `EncryptedAccountKey`.
   3. Step-up.
-  4. New 16-byte salt. MK' = Argon2id(new MP, salt, **built-in defaults 64 MiB, 3 passes**). Server parameters are never used for a new wrap.
+  4. New 16-byte salt. MK' = Argon2id(new MP, salt, **built-in defaults 128 MiB, 4 passes**). Server parameters are never used for a new wrap.
   5. AK is re-wrapped inside the key ring (XChaCha20-Poly1305, AAD `fam/v1/ak/{userId}/{accountKeyVersion}/mp`, unchanged), so AK never leaves the ring. MK' is wiped afterwards.
 
   The new password must differ from the current one after NFKC normalization.
@@ -1250,7 +1251,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Everything happens in the browser** (`features/Export`). There is no data endpoint. Items come from the already-decrypted view models.
 - **Re-prompt:** right before the file is built, the master password is checked on the device by decrypting `EncryptedAccountKey` (`opensAccount`). No network call carries it.
 - **Encrypted file:**
-  - Key = Argon2id(file password, NFKC-normalized; new 16-byte salt; built-in defaults 64 MiB, 3 passes; 32 bytes). Computed in the worker.
+  - Key = Argon2id(file password, NFKC-normalized; new 16-byte salt; built-in defaults 128 MiB, 4 passes; 32 bytes). Computed in the worker.
   - Ciphertext = XChaCha20-Poly1305 over the **padded** JSON document, in the 5.2 blob format, with AAD `0x01 ‖ "fam/v1/export/1"`.
   - The file header is self-describing: `format: "family-vault-export-encrypted"`, `version: 1`, `kdf { algorithm, memoryKiB, iterations, salt }`, `cipher`, `data`.
   - `decryptExport` already reads the file. It refuses KDF parameters outside the 5.1 range before deriving.

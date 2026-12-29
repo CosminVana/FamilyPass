@@ -21,6 +21,7 @@ builder.ConfigureDbContext();
 builder.ConfigureCors();
 builder.ConfigureSwagger();
 builder.ConfigureIdentity();
+builder.ConfigureServerKey();
 builder.ConfigureEmailAndAudit();
 builder.ConfigureRateLimiting();
 builder.ConfigureItems();

@@ -3,6 +3,7 @@ using FluentValidation.Results;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
+using VanaCosmin.Family.Application.Account.Services;
 using VanaCosmin.Family.Application.Authentication.Services;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Email;
@@ -21,6 +22,7 @@ public class UserRegistrationCommandHandler(
     EmailConfirmationService emailConfirmationService,
     UnconfirmedAccountRemover unconfirmedAccountRemover,
     RegistrationConfig registrationConfig,
+    AccountKeyProtector accountKeyProtector,
     TimeProvider timeProvider)
     : ICommandHandler<UserRegistrationCommand, CommandResponse>
 {
@@ -86,7 +88,7 @@ public class UserRegistrationCommandHandler(
             KdfSalt = bundle.KdfSalt,
             KdfMemoryKiB = bundle.KdfMemoryKiB,
             KdfIterations = bundle.KdfIterations,
-            EncryptedAccountKey = bundle.EncryptedAccountKey,
+            EncryptedAccountKey = await accountKeyProtector.ProtectAsync(user.Id, bundle.EncryptedAccountKey, cancellationToken),
             AccountKeyAuthHash = SHA256.HashData(request.AuthKey),
             AccountKeyVersion = UserRegistrationCommand.InitialVersion,
             MasterPasswordVersion = UserRegistrationCommand.InitialVersion,

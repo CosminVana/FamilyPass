@@ -15,7 +15,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Trans, useTranslation } from 'react-i18next';
 import { Navigate, useNavigate } from 'react-router';
@@ -25,18 +25,14 @@ import { AppButton } from '~/components/AppButton';
 import { PasswordField } from '~/components/PasswordField';
 import { StrengthMeter } from '~/components/StrengthMeter';
 import { AuthLayout } from '~/features/AuthLayout';
+import { strengthHint, useStrengthEstimate } from '~/features/MasterPassword';
 import {
   type CreateAccountResult,
   useCreateAccount,
   useRegistration,
 } from '~/features/Registration';
 import { isPasswordReuse } from '~/security/passwordReuse';
-import {
-  estimateStrength,
-  MIN_MASTER_PASSWORD_SCORE,
-  type StrengthEstimate,
-  toStrengthLevel,
-} from '~/security/passwordStrength';
+import { MIN_MASTER_PASSWORD_SCORE, toStrengthLevel } from '~/security/passwordStrength';
 
 import { isLongEnough } from './common';
 
@@ -52,8 +48,6 @@ const masterPasswordSchema = z
   });
 
 type MasterPasswordFormData = z.infer<typeof masterPasswordSchema>;
-
-type Estimate = StrengthEstimate & { for: string };
 
 const Requirement = ({ met, children }: { met: boolean; children: string }) => {
   const { t } = useTranslation();
@@ -90,8 +84,6 @@ export const CreateMasterPassword = () => {
   const { account, setLoginPasswordError } = useRegistration();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [estimate, setEstimate] = useState<Estimate>();
-  const [estimatorFailed, setEstimatorFailed] = useState(false);
 
   const { control, handleSubmit, reset } = useForm<MasterPasswordFormData>({
     mode: 'onTouched',
@@ -103,39 +95,18 @@ export const CreateMasterPassword = () => {
     name: ['masterPassword', 'confirmMasterPassword', 'acknowledged'],
   });
 
-  useEffect(() => {
-    if (!masterPassword || !account) return;
-    let current = true;
-    estimateStrength(masterPassword, [account.email, account.loginPassword])
-      .then((result) => {
-        if (current) setEstimate({ ...result, for: masterPassword });
-      })
-      .catch(() => {
-        if (current) setEstimatorFailed(true);
-      });
-    return () => {
-      current = false;
-    };
-  }, [masterPassword, account]);
+  const strength = useStrengthEstimate(
+    masterPassword,
+    account ? [account.email, account.loginPassword] : [],
+  );
 
   if (!account) return <Navigate replace to="/register" />;
 
-  const score = estimate?.for === masterPassword ? estimate.score : undefined;
-  const strongEnough = score !== undefined && score >= MIN_MASTER_PASSWORD_SCORE;
+  const strongEnough = (strength.score ?? 0) >= MIN_MASTER_PASSWORD_SCORE;
   const longEnough = isLongEnough(masterPassword);
   const differs = !!masterPassword && !isPasswordReuse(masterPassword, account.loginPassword);
   const matches = !!masterPassword && masterPassword === confirmMasterPassword;
   const ready = strongEnough && longEnough && differs && matches && acknowledged;
-
-  const strengthHint = !masterPassword
-    ? undefined
-    : estimatorFailed
-      ? t('strengthUnavailable')
-      : score === undefined
-        ? undefined
-        : strongEnough
-          ? t('strengthCrackTime', { time: estimate?.crackTime })
-          : t('masterPasswordTooWeak');
 
   const onSubmit = async (data: MasterPasswordFormData) => {
     setBusy(true);
@@ -228,8 +199,8 @@ export const CreateMasterPassword = () => {
             )}
           />
           <StrengthMeter
-            level={toStrengthLevel(masterPassword, score ?? 0)}
-            hint={strengthHint}
+            level={toStrengthLevel(masterPassword, strength.score ?? 0)}
+            hint={strengthHint(t, masterPassword, strength)}
             label={t('masterPasswordStrength')}
           />
         </div>

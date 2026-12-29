@@ -368,7 +368,7 @@ A user's key material (SECURITY-GUIDE.md 4, 6.2), 1:1 with `AspNetUsers` in its 
 | KdfSalt | `varbinary(16)` | No | Regenerated on every new wrap |
 | KdfMemoryKiB | `int` | No | 19 MiB – 512 MiB, whole MiB (5.1) |
 | KdfIterations | `int` | No | 2 – 10 (5.1) |
-| EncryptedAccountKey | `varbinary(73)` | No | AK under MK. The only copy (no recovery) |
+| EncryptedAccountKey | `varbinary(102)` | No | AK under MK, then under the server key (5.7). The only copy (no recovery) |
 | AccountKeyAuthHash | `binary(32)` | No | SHA-256 of AuthK (7.16) |
 | AccountKeyVersion | `int` | No | Increments on full account key rotation |
 | AccountKeyCreatedAt | `datetime2` | No | When the current account key was created: registration or the last full rotation |

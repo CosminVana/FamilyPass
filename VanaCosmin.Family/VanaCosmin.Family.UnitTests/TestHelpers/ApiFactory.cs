@@ -27,6 +27,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     {
         ["ConnectionStrings:ApplicationDbContext"] = "Server=unused-in-tests",
         ["JwtConfig:Secret"] = "integration-test-secret-integration-test-secret",
+        ["ServerKeyConfig:Key"] = TestConfigs.ServerKey().Key,
         ["JwtConfig:Issuer"] = "https://tests.local",
         ["JwtConfig:Audience"] = "https://tests.local",
         ["CorsConfig:AllowedOrigins:0"] = "https://app.example.test",

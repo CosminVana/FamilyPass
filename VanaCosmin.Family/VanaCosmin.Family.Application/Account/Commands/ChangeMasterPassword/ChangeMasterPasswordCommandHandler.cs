@@ -14,6 +14,7 @@ public class ChangeMasterPasswordCommandHandler(
     IApplicationDbContext applicationDbContext,
     IAuditService auditService,
     IEmailService emailService,
+    AccountKeyProtector accountKeyProtector,
     TimeProvider timeProvider)
     : ICommandHandler<ChangeMasterPasswordCommand, CommandResponse<MasterPasswordVersionDto>?>
 {
@@ -27,7 +28,7 @@ public class ChangeMasterPasswordCommandHandler(
             return MasterPasswordWraps.Conflict();
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        MasterPasswordWraps.Apply(keys, request.Wrap, now);
+        await MasterPasswordWraps.ApplyAsync(keys, request.Wrap, accountKeyProtector, now, cancellationToken);
         await auditService.LogAsync(AuditAction.MasterPasswordChanged, AuditTargetType.User, userId, actorUserId: userId, cancellationToken: cancellationToken);
         try
         {

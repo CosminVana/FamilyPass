@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
-import { estimateStrength, type StrengthEstimate } from '~/security/passwordStrength';
+import { estimateMasterPassword, type MasterPasswordEstimate } from '~/security/passwordStrength';
 
-type Estimate = StrengthEstimate & { for: string };
+type Estimate = MasterPasswordEstimate & { for: string };
 
 export function useStrengthEstimate(password: string, known: string[]) {
   const [estimate, setEstimate] = useState<Estimate>();
@@ -12,7 +12,7 @@ export function useStrengthEstimate(password: string, known: string[]) {
   useEffect(() => {
     if (!password) return;
     let active = true;
-    estimateStrength(password, knownKey ? knownKey.split('\u0000') : [])
+    estimateMasterPassword(password, knownKey ? knownKey.split('\u0000') : [])
       .then((result) => {
         if (active) setEstimate({ ...result, for: password });
       })
@@ -25,5 +25,10 @@ export function useStrengthEstimate(password: string, known: string[]) {
   }, [password, knownKey]);
 
   const current = estimate?.for === password ? estimate : undefined;
-  return { score: current?.score, crackTime: current?.crackTime, failed };
+  return {
+    score: current?.score,
+    crackTime: current?.crackTime,
+    reasons: current?.reasons,
+    failed,
+  };
 }

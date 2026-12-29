@@ -118,7 +118,7 @@ describe('CreateMasterPassword', () => {
     await fill(user, { password: 'password12345678' });
 
     expect(
-      await screen.findByText('Too easy to guess. Add more words or characters.'),
+      await screen.findByText(/^Too easy to guess\. It's built on common words or passwords\./),
     ).toBeInTheDocument();
     expect(screen.getByRole('meter', { name: 'Master password strength' })).toHaveAttribute(
       'aria-valuenow',

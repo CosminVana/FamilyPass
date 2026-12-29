@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   CheckCircleRounded,
+  LightbulbOutlined,
   RadioButtonUncheckedRounded,
   SyncLockRounded,
 } from '@mui/icons-material';
@@ -29,10 +30,11 @@ import {
   canChangeMasterPassword,
   type ChangeMasterPasswordResult,
   masterPasswordChecks,
+  strengthHint,
   useChangeMasterPassword,
   useStrengthEstimate,
 } from '~/features/MasterPassword';
-import { MIN_MASTER_PASSWORD_SCORE, toStrengthLevel } from '~/security/passwordStrength';
+import { toStrengthLevel } from '~/security/passwordStrength';
 
 const schema = z.object({
   current: z.string().min(1, 'currentMasterPasswordRequired'),
@@ -94,24 +96,10 @@ export const ChangeMasterPassword = () => {
     name: ['current', 'next', 'confirm', 'loginPassword', 'acknowledged'],
   });
 
-  const {
-    score,
-    crackTime,
-    failed: estimatorFailed,
-  } = useStrengthEstimate(next, [current, loginPassword]);
-  const input = { current, next, confirm, loginPassword, score };
+  const strength = useStrengthEstimate(next, [current, loginPassword]);
+  const input = { current, next, confirm, loginPassword, score: strength.score };
   const checks = masterPasswordChecks(input);
   const ready = canChangeMasterPassword(input, acknowledged);
-
-  const strengthHint = !next
-    ? undefined
-    : estimatorFailed
-      ? t('strengthUnavailable')
-      : score === undefined
-        ? undefined
-        : score >= MIN_MASTER_PASSWORD_SCORE
-          ? t('strengthCrackTime', { time: crackTime })
-          : t('masterPasswordTooWeak');
 
   const submit = async (data: FormData) => {
     setBusy(true);
@@ -199,8 +187,8 @@ export const ChangeMasterPassword = () => {
             <div>
               {field('next', t('newMasterPassword'), 'new-password')}
               <StrengthMeter
-                level={toStrengthLevel(next, score ?? 0)}
-                hint={strengthHint}
+                level={toStrengthLevel(next, strength.score ?? 0)}
+                hint={strengthHint(t, next, strength)}
                 label={t('masterPasswordStrength')}
               />
             </div>
@@ -228,6 +216,10 @@ export const ChangeMasterPassword = () => {
               )}
               <Requirement met={checks.matches}>{t('requirementMatches')}</Requirement>
             </Stack>
+
+            <Alert severity="info" icon={<LightbulbOutlined />}>
+              <Trans i18nKey="masterPasswordTip" components={{ b: <b /> }} />
+            </Alert>
 
             <Controller
               name="acknowledged"

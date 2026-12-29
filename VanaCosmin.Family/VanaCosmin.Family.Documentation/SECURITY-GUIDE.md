@@ -28,7 +28,7 @@ The goal, in plain words:
 What the goal doesn't cover:
 
 - **The web app's code.** The browser loads it from the server on every visit, so whoever controls the site could ship altered code that records the master password. Encryption can't prevent this. Never claim that the operator "can't possibly" read a vault; say "can't read it without shipping altered code".
-- **Weak master passwords.** A stolen database lets an attacker test guesses offline. Argon2id makes each guess expensive (5.1), but a guessable password can still fall.
+- **Weak master passwords, once the server key is known too.** A stolen database alone gives nothing to test guesses on (5.7). Someone who also has the server key, or a user's login password, can test guesses offline. Argon2id makes each guess expensive (5.1) and easily guessed passwords are refused (7.1), but the estimate isn't a guarantee.
 - **Metadata.** The server sees emails, names, who shares with whom, counts, sizes and times (6.1).
 - **What someone already saw.** Nobody can be made to forget a password. After removing a person, change those passwords on the websites.
 - **An infected device.** It can read whatever its user reads.
@@ -39,9 +39,10 @@ What the goal doesn't cover:
 
 | Attacker | Outcome |
 |---|---|
-| Reads the database or a backup | Sees ciphertext, wrapped keys, salts, public keys, a hash of each auth key and metadata (6.1). Can guess master passwords offline, one user at a time, at Argon2id cost. Login password hashes are Argon2id too (7.11) |
+| Reads the database or a backup | Sees ciphertext, wrapped keys, salts, public keys, a hash of each auth key and metadata (6.1). **Can't test master password guesses**: that needs the server key, which isn't in the database (5.7). Login password hashes are Argon2id too (7.11) |
 | Changes database rows | Can't forge readable data: every ciphertext is authenticated and bound to its place (5.3). Can delete, withhold or roll back data. Clients remember the vault versions they have seen (7.6) |
-| Steals a **login** password (there is no MFA) | Can sign in, download that user's ciphertext and see their metadata. **Can't decrypt** without the master password, and **can't change or delete** vaults, keys or families: every such request needs the auth key (7.16). Can change the login password; the user takes the account back with an email reset |
+| Reads the database **and** the server key, or controls the server | Can guess master passwords offline, one user at a time, at Argon2id cost (5.1) |
+| Steals a **login** password (there is no MFA) | Can sign in, download that user's ciphertext and see their metadata, and guess that user's master password offline. **Can't decrypt** without the master password, and **can't change or delete** vaults, keys or families: every such request needs the auth key (7.16). Can change the login password; the user takes the account back with an email reset |
 | Controls the user's **email** | Can reset the login password: same as above. Can't change the account email, which needs the auth key |
 | Steals a **master** password only | Needs the login password too, to get the ciphertext |
 | User **forgets** the master password | Their copies of all vault keys are lost. Nobody can recover them (7.13) |
@@ -195,7 +196,7 @@ Use **one audited library on the client: `libsodium-wrappers-sumo`** (it include
 
 ### 5.1 Argon2id parameters
 
-- Default for new wraps: **memory 64 MiB, iterations 3** (≈0.5–1 s on a phone browser; tune on your slowest target device).
+- Default for new wraps: **memory 128 MiB, iterations 4** (about 0.4 s on a desktop; phones are slower, so tune on your slowest target device).
 - Parallelism is always **1**: libsodium's `crypto_pwhash` does not let you set it. `KdfAlgorithm = 1` implies it, so it is not stored.
 - Allowed range: memory **19 MiB – 512 MiB**, iterations **2 – 10**. The lower bound is the OWASP minimum.
 - **Both sides enforce the range.** The API rejects registration, master password changes and upgrades outside it, so a buggy client can't silently weaken a user. The client has the defaults and the range **built into `src/crypto/`**:
@@ -298,6 +299,18 @@ Both are JSON documents, padded and encrypted under the vault key:
 - `proof` is the signature (5.5) of the manager who saved this roster. Everyone with the vault key can encrypt a roster, so the encryption alone doesn't show that a manager wrote it. The signature covers the vault, both versions, the whole content and the hash of the roster before it, so signed rosters form a chain.
 - `steps` holds the last 20 signed rosters at which the managers changed, without their member lists. A device that was away can follow them from the roster it accepted last to the current one.
 
+### 5.7 Server key
+
+`EncryptedAccountKey` is the only stored value a master password guess can be tested against. Before the API stores it, `AccountKeyProtector` encrypts it once more with the **server key**, which is never in the database. A copied database or backup is therefore not enough to start guessing. Users notice nothing.
+
+- **Cipher:** AES-256-GCM with a random 12-byte nonce. Format: `0x01` + nonce + 73-byte ciphertext + 16-byte tag (102 bytes). The associated data holds the purpose and the user ID, so a value can't be moved to another user.
+- **Where it applies:** registration, master password change, KDF upgrade and account key rotation encrypt it. `GET /account/keys` decrypts it for its owner. The client's formats don't change.
+- **Where the key comes from** (`IServerKeyProvider`): if `ServerKeyConfig:KeyVaultUri` is set, always from Azure Key Vault, whatever else is configured. Otherwise from `ServerKeyConfig:Key`. If the vault can't be read, the API doesn't start; it never falls back to the other key.
+- **Start-up check:** the API refuses to start without a key, or with a key that doesn't open the most recently stored account key. If the database can't be reached at that moment, it logs a warning and starts.
+- **Losing the key locks everyone out for good.** Back it up apart from the database backups: together they undo the protection.
+- **The key must not change** while there are accounts. Moving it to Key Vault means storing the same value there.
+- **What it doesn't stop:** whoever controls the server has both parts, and someone with a user's login password gets that user's value without the outer layer. Against them, the master password's strength counts (5.1, 7.1).
+
 ---
 
 ## 6. Storage in SQL Server
@@ -328,7 +341,7 @@ All IDs are `uniqueidentifier`. All crypto values are `varbinary` in the format 
 | KdfAlgorithm | tinyint | `1 = Argon2id` (libsodium, parallelism 1) |
 | KdfSalt | varbinary(16) | Regenerated on every new wrap |
 | KdfMemoryKiB / KdfIterations | int / int | Range enforced by both server and client (5.1) |
-| EncryptedAccountKey | varbinary(73) | AK under MK. The only copy of AK (no recovery) |
+| EncryptedAccountKey | varbinary(102) | AK under MK, encrypted once more with the server key (5.7). The only copy of AK (no recovery) |
 | AccountKeyAuthHash | binary(32) | SHA-256 of AuthK (7.16) |
 | AccountKeyVersion | int | Increments only on full account-key rotation |
 | MasterPasswordVersion | int | Increments on every master password change (audit and concurrency) |
@@ -447,7 +460,7 @@ Conventions: "client" = React app, "API" = ASP.NET Core. Steps marked 🔒 happe
 ### 7.1 Registration
 
 1. User enters email, **login password** and **master password** (+ confirmation of each).
-2. 🔒 Client checks the master password's strength (e.g. `zxcvbn` score ≥ 3, recommended passphrase ≥ 4 words / 14+ chars) and that **master password ≠ login password** (checked again at every unlock, 7.2).
+2. 🔒 Client checks the master password's strength (at least 14 characters or 4 words, and an estimated 10^13 guesses or more by `zxcvbn-ts` with English and Romanian word lists; Romanian words count with or without diacritics). A refused password comes with the reasons, such as a name or a year. The client gives advice but never proposes a password. It also checks that **master password ≠ login password** (checked again at every unlock, 7.2).
 3. Client states plainly that **a forgotten master password cannot be recovered by anyone, and the vaults are then lost**, and the user must explicitly acknowledge it (for example by ticking a box with that sentence).
 4. 🔒 Client generates: salt, AK, X25519 key pair, Ed25519 seed + key pair, Personal vault ID + VK.
 5. 🔒 Client derives MK = Argon2id(MP, salt) with its built-in defaults (5.1) and AuthK from AK (7.16), and builds `EncryptedAccountKey`, encrypted private keys, the public-key self-signature, its own `VaultMember` row for the personal vault (VK under AK) + encrypted vault metadata and roster (only the user, `Manage`), and an empty contacts document (7.6).
@@ -480,7 +493,7 @@ sequenceDiagram
 - Logging in (authentication) and unlocking (decryption) are two separate steps. A user can be logged in but locked, for example after an idle auto-lock.
 - `GET /account/keys` requires authentication. This keeps salts and wrapped keys away from unauthenticated users.
 - Before deriving, the client checks the KDF parameters against its built-in range (5.1).
-- A wrong master password = AEAD failure on `EncryptedAccountKey`. The server never learns whether the unlock succeeded. Limit unlock attempts **client-side** as UX only. Offline guessing is bounded by Argon2id, not by the server.
+- A wrong master password = AEAD failure on `EncryptedAccountKey`. The server never learns whether the unlock succeeded. Limit unlock attempts **client-side** as UX only. Offline guessing needs the value this endpoint returns, and is then bounded by Argon2id, not by the server.
 - **Login doesn't reveal accounts:** an unknown email gets the same answers as a real account. The API runs a dummy Argon2id verification at the same cost, and after 5 failures locks the address out for 15 minutes like Identity does (`UnknownAccountLockout`, in memory). A wrong password and an unknown email both get "Invalid username or password"; only the correct password reveals "Confirm your email first".
 - **Unlock opens own copies only** (`WrapType = AccountKey`). Only someone holding AK can make such a copy, while anyone who knows the user's public key, the server included, can make a sealed one. A `SealedBox` copy is skipped at unlock and goes through the checks of 7.6 afterwards; until then the vault stays closed. A **personal** vault never has a sealed copy: one that does stops the unlock as an integrity failure.
 - **Known vaults:** the versions recorded in the encrypted contacts (7.6) are loaded at unlock, so a rolled-back vault, or one with another key for a known version, is refused from the start.
@@ -756,6 +769,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 | Area | Setting |
 |---|---|
 | Login password | At least 12 characters, checked against breached passwords (Have I Been Pwned, only the first five characters of the hash leave the API) |
+| Server key | 32 random bytes, from Azure Key Vault if one is configured, else from the configuration. Backed up apart from the database (5.7) |
 | Lockout | 5 wrong attempts lock sign-in for 15 minutes. Email confirmation is required, with the login password. Unconfirmed accounts are deleted after 3 days |
 | Login password hash | Argon2id (7.11) |
 | Secrets | User-secrets locally, environment variables or a key vault when deployed. Never in `appsettings.json`. New ones for every environment |
@@ -773,7 +787,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 |---|---|
 | Passwords | Two: one to sign in, one for the vault (7.11) |
 | Comparing fingerprints | Required before adding anyone to a vault, whatever the permission. Not required to change a key (7.6, 7.7) |
-| Secret Key on each device, needed with the master password | Not for now. Until then, protection of a stolen database depends on the master password's strength |
+| Secret Key on each device, needed with the master password | No: people would have to keep it safe, and could lose it. The server key protects a stolen database instead (5.7) |
 | Clients | A website now, a mobile app later. No desktop app or browser extension |
 | Lost master password | No recovery of any kind (7.13). Such an account can't be deleted in the app; the operator can remove it with `deploy/sql/04-delete-locked-account.sql`, a dry run by default |
 | MFA | None. The login password only gives read access to ciphertext; every change needs the auth key (7.16) |

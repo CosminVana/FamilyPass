@@ -1,8 +1,10 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using VanaCosmin.Family.Application.Authentication.Commands.UserRegistration;
+using VanaCosmin.Family.Persistence;
 using VanaCosmin.Family.UnitTests.TestHelpers;
 
 namespace VanaCosmin.Family.UnitTests.Integration.Api;
@@ -54,6 +56,17 @@ public sealed class AccountEndpointsTests : IDisposable
         Assert.AreEqual(Convert.ToBase64String(command.KeyBundle.EncryptedAccountKey), json.GetProperty("encryptedAccountKey").GetString());
         Assert.AreEqual(Convert.ToBase64String(command.KeyBundle.KdfSalt), json.GetProperty("kdfSalt").GetString());
         Assert.IsFalse(json.TryGetProperty("accountKeyAuthHash", out _));
+    }
+
+    [TestMethod]
+    public async Task The_database_never_holds_the_account_key_as_the_client_sent_it()
+    {
+        var (_, command) = await RegisterAndSignInAsync("ana@example.com");
+
+        using var scope = _factory.Services.CreateScope();
+        var stored = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().UserKeys.Single().EncryptedAccountKey;
+
+        Assert.AreEqual(-1, stored.AsSpan().IndexOf(command.KeyBundle.EncryptedAccountKey.AsSpan(1, 16)));
     }
 
     [TestMethod]

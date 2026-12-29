@@ -176,7 +176,7 @@ public sealed class AccountKeyRotationTests : IDisposable
     {
         var command = new RotateAccountKeysCommand { Rotation = dto };
         command.SetExecutingUser(TestCurrentUser.Create(_ana, extraClaims: new Claim(TokenService.SessionIdClaimType, _currentSession.ToString())));
-        return new RotateAccountKeysCommandHandler(_context, Audit(_context), _email, new SessionValidator(_context, _cache, _time), _time)
+        return new RotateAccountKeysCommandHandler(_context, Audit(_context), _email, new SessionValidator(_context, _cache, _time), TestServerKey.Protector, _time)
             .Handle(command, CancellationToken.None);
     }
 
@@ -233,7 +233,7 @@ public sealed class AccountKeyRotationTests : IDisposable
         Assert.AreEqual(2, keys.MasterPasswordVersion);
         Assert.AreEqual(_time.GetUtcNow().UtcDateTime, keys.AccountKeyCreatedAt);
         CollectionAssert.AreEqual(SHA256.HashData(_newAuthKey), keys.AccountKeyAuthHash);
-        CollectionAssert.AreEqual(dto.EncryptedAccountKey, keys.EncryptedAccountKey);
+        CollectionAssert.AreEqual(dto.EncryptedAccountKey, TestServerKey.Unprotect(_ana, keys.EncryptedAccountKey));
         CollectionAssert.AreEqual(dto.PublicEncryptionKey, keys.PublicEncryptionKey);
         CollectionAssert.AreEqual(dto.PublicSigningKey, keys.PublicSigningKey);
         CollectionAssert.AreEqual(dto.PublicKeySignature, keys.PublicKeySignature);

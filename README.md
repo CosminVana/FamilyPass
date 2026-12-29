@@ -60,6 +60,7 @@ Secrets are **never** committed to `appsettings*.json`. The API refuses to start
 | Setting | Purpose | Requirement |
 |---|---|---|
 | `JwtConfig:Secret` | Signs access tokens (HS256, 10-minute lifetime) | ≥ 32 bytes, random |
+| `ServerKeyConfig:Key` | Second encryption of every user's account key, so a copied database can't be used to guess master passwords (SECURITY-GUIDE.md 5.7). Not needed when a key vault is configured. | exactly 32 random bytes in base64 |
 | `EmailConfig:Password` | SMTP password / Brevo SMTP key (deployed environments, or Development with `DeliveryMethod=Smtp`; Development writes `.eml` files by default). See *Email* below. | as issued by the mail provider |
 
 Refresh tokens are opaque random values stored hashed in the database, so they need no secret.
@@ -72,7 +73,24 @@ dotnet user-secrets set "JwtConfig:Secret" "<at least 32 random bytes, e.g. 64 b
 
 One way to produce a value (PowerShell 7 / .NET): `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))`.
 
-**Deployed environments** use environment variables (`JwtConfig__Secret`, `EmailConfig__Password`) or Azure Key Vault. Never reuse development values.
+**Deployed environments** use environment variables (`JwtConfig__Secret`, `ServerKeyConfig__Key`, `EmailConfig__Password`) or Azure Key Vault. Never reuse development values.
+
+### Server key
+
+The API takes the server key from one of two places:
+
+| Configured | Source |
+|---|---|
+| `ServerKeyConfig:KeyVaultUri` is empty | `ServerKeyConfig:Key` (user-secrets, environment variable, or any other configuration source) |
+| `ServerKeyConfig:KeyVaultUri` is set, e.g. `https://my-vault.vault.azure.net/` | Always the Key Vault secret named in `ServerKeyConfig:KeyVaultSecretName` (default `FamilyPassServerKey`). A configured `Key` is ignored |
+
+```powershell
+dotnet user-secrets set "ServerKeyConfig:Key" ([Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)))
+```
+
+- **Back the key up, apart from the database backups.** Without it nobody can unlock their vaults, and it can't be recreated.
+- **Never change it while there are accounts.** The API refuses to start with a key that doesn't match the database.
+- **To move to Key Vault,** store the *same* base64 value as the secret, give the API's identity the "Key Vault Secrets User" role, then set `ServerKeyConfig:KeyVaultUri`. The API signs in to Azure with `DefaultAzureCredential` (managed identity when deployed, `az login` locally). It reads the secret once, at start-up, and doesn't start if it can't.
 
 ## Other security-relevant configuration
 

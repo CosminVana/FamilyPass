@@ -4,6 +4,8 @@ namespace VanaCosmin.Family.UnitTests.TestHelpers;
 
 public static class TestConfigs
 {
+    public static ServerKeyConfig ServerKey() => new() { Key = Convert.ToBase64String(new byte[ServerKeyConfig.KeyLength]) };
+
     public static JwtConfig Jwt() => new()
     {
         Issuer = "https://tests.local",

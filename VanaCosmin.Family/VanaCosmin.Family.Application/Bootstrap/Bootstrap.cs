@@ -2,6 +2,7 @@ using Cortex.Mediator.Commands;
 using Cortex.Mediator.Queries;
 using Microsoft.Extensions.DependencyInjection;
 using System.Reflection;
+using VanaCosmin.Family.Application.Account.Services;
 using VanaCosmin.Family.Application.Authentication.Maintenance;
 using VanaCosmin.Family.Application.Authentication.Services;
 using VanaCosmin.Family.Application.Items.Maintenance;
@@ -31,6 +32,8 @@ public static class ServiceBuilderExtensions
         services.AddTransient(typeof(IQueryPipelineBehavior<,>), typeof(QueryCurrentUserBehavior<,>));
         services.AddTransient(typeof(IQueryPipelineBehavior<,>), typeof(QueryValidationBehavior<,>));
 
+        services.AddSingleton<AccountKeyProtector>();
+        services.AddScoped<ServerKeyCheck>();
         services.AddSingleton<TokenService>();
         services.AddSingleton<UnknownAccountLockout>();
         services.AddScoped<RefreshTokenService>();

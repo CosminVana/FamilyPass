@@ -32,6 +32,8 @@ export function apiEnvironment(): Record<string, string> {
     ASPNETCORE_URLS: API_URL,
     ConnectionStrings__ApplicationDbContext: CONNECTION_STRING,
     JwtConfig__Secret: process.env.E2E_JWT_SECRET ?? randomBytes(48).toString('base64'),
+    ServerKeyConfig__Key: process.env.E2E_SERVER_KEY ?? randomBytes(32).toString('base64'),
+    ServerKeyConfig__KeyVaultUri: '',
     EmailConfig__DeliveryMethod: 'PickupDirectory',
     EmailConfig__PickupDirectory: EMAIL_DIR,
     EmailConfig__SenderAddress: 'no-reply@family-vault.e2e',

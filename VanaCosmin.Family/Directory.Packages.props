@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
+    <PackageVersion Include="Azure.Security.KeyVault.Secrets" Version="4.12.0" />
     <PackageVersion Include="Cortex.Mediator" Version="3.1.2" />
     <PackageVersion Include="Cortex.Mediator.Behaviors.FluentValidation" Version="3.1.2" />
     <PackageVersion Include="FluentValidation" Version="12.2.0" />

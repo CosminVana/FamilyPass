@@ -160,7 +160,7 @@ Table UserKeys {
   KdfSalt                        varbinary(16)     [not null]
   KdfMemoryKiB                   int               [not null, note: '19456-524288, whole MiB']
   KdfIterations                  int               [not null, note: '2-10']
-  EncryptedAccountKey            varbinary(73)     [not null, note: 'AK under MK; the only copy']
+  EncryptedAccountKey            varbinary(102)    [not null, note: 'AK under MK, then under the server key; the only copy']
   AccountKeyAuthHash             binary(32)        [not null, note: 'SHA-256 of AuthK']
   AccountKeyVersion              int               [not null]
   AccountKeyCreatedAt            datetime2         [not null, note: 'Registration or last rotation (7.12)']

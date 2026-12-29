@@ -28,10 +28,10 @@ import {
   toExportEntries,
   useExport,
 } from '~/features/Export';
-import { useStrengthEstimate } from '~/features/MasterPassword';
+import { strengthHint, useStrengthEstimate } from '~/features/MasterPassword';
 import { useAllDecryptedItems } from '~/features/VaultData';
 import { useFolders } from '~/hooks/useFolders';
-import { MIN_MASTER_PASSWORD_SCORE, toStrengthLevel } from '~/security/passwordStrength';
+import { toStrengthLevel } from '~/security/passwordStrength';
 
 const FORMATS: { value: ExportFormat; label: string; text: string }[] = [
   { value: 'encryptedJson', label: 'exportFormatEncrypted', text: 'exportFormatEncryptedText' },
@@ -60,10 +60,9 @@ export const Export = () => {
     severity: 'success' | 'warning' | 'error';
     key: string;
   }>();
-  const { score, crackTime, failed } = useStrengthEstimate(
-    format === 'encryptedJson' ? filePassword : '',
-    [masterPassword],
-  );
+  const strength = useStrengthEstimate(format === 'encryptedJson' ? filePassword : '', [
+    masterPassword,
+  ]);
 
   const problem = exportProblem({
     format,
@@ -71,7 +70,7 @@ export const Export = () => {
     plainAcknowledged,
     filePassword,
     confirmPassword,
-    score,
+    score: strength.score,
   });
   const sharedSelected = vaults.some((vault) => vault.shared && selected.has(vault.id));
 
@@ -111,16 +110,6 @@ export const Export = () => {
         : { severity: 'warning', key: 'exportDoneNotReported' },
     );
   };
-
-  const strengthHint = !filePassword
-    ? undefined
-    : failed
-      ? t('strengthUnavailable')
-      : score === undefined
-        ? undefined
-        : score >= MIN_MASTER_PASSWORD_SCORE
-          ? t('strengthCrackTime', { time: crackTime })
-          : t('exportFilePasswordWeak');
 
   const body = () => {
     if (isLoading)
@@ -207,8 +196,8 @@ export const Export = () => {
                   fullWidth
                 />
                 <StrengthMeter
-                  level={toStrengthLevel(filePassword, score ?? 0)}
-                  hint={strengthHint}
+                  level={toStrengthLevel(filePassword, strength.score ?? 0)}
+                  hint={strengthHint(t, filePassword, strength)}
                   label={t('exportFilePasswordStrength')}
                 />
               </div>

@@ -43,7 +43,7 @@ public sealed class AccountQueriesTests : IDisposable
             KdfSalt = new byte[16],
             KdfMemoryKiB = 64 * 1024,
             KdfIterations = 3,
-            EncryptedAccountKey = CryptoBlobFactory.WrappedKey(),
+            EncryptedAccountKey = TestServerKey.Protect(id, CryptoBlobFactory.WrappedKey()),
             AccountKeyAuthHash = new byte[32],
             AccountKeyVersion = 1,
             MasterPasswordVersion = 1,
@@ -91,7 +91,7 @@ public sealed class AccountQueriesTests : IDisposable
         var query = new GetAccountKeysQuery();
         if (user is not null)
             query.SetExecutingUser(TestCurrentUser.Create(user));
-        return await new GetAccountKeysQueryHandler(_context).Handle(query, CancellationToken.None);
+        return await new GetAccountKeysQueryHandler(_context, TestServerKey.Protector).Handle(query, CancellationToken.None);
     }
 
     private async Task<VaultDto[]> VaultsOf(Guid? user)
@@ -114,7 +114,7 @@ public sealed class AccountQueriesTests : IDisposable
         Assert.AreEqual(KdfAlgorithm.Argon2id, keys.KdfAlgorithm);
         Assert.AreEqual(64 * 1024, keys.KdfMemoryKiB);
         Assert.AreEqual(3, keys.KdfIterations);
-        CollectionAssert.AreEqual(stored.EncryptedAccountKey, keys.EncryptedAccountKey);
+        CollectionAssert.AreEqual(TestServerKey.Unprotect(_ana, stored.EncryptedAccountKey), keys.EncryptedAccountKey);
         CollectionAssert.AreEqual(stored.EncryptedPrivateSigningKey, keys.EncryptedPrivateSigningKey);
         Assert.AreEqual(1, keys.AccountKeyVersion);
         Assert.IsNull(keys.EncryptedContacts);

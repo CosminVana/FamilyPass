@@ -61,12 +61,12 @@ public sealed class MasterPasswordChangeTests : IDisposable
     private Task<CommandResponse<MasterPasswordVersionDto>?> ChangeAsync(MasterPasswordWrapDto wrap, ApplicationDbContext? context = null)
     {
         context ??= _context;
-        return new ChangeMasterPasswordCommandHandler(context, Audit(context), _email, _time)
+        return new ChangeMasterPasswordCommandHandler(context, Audit(context), _email, TestServerKey.Protector, _time)
             .Handle(As(new ChangeMasterPasswordCommand { Wrap = wrap }), CancellationToken.None);
     }
 
     private Task<CommandResponse<MasterPasswordVersionDto>?> UpgradeAsync(MasterPasswordWrapDto wrap) =>
-        new UpgradeKdfCommandHandler(_context, Audit(_context), _time)
+        new UpgradeKdfCommandHandler(_context, Audit(_context), TestServerKey.Protector, _time)
             .Handle(As(new UpgradeKdfCommand { Wrap = wrap }), CancellationToken.None);
 
     private async Task<UserKeys> KeysAsync()
@@ -104,7 +104,7 @@ public sealed class MasterPasswordChangeTests : IDisposable
         Assert.AreEqual(2, response.Result!.MasterPasswordVersion);
         var after = await KeysAsync();
         CollectionAssert.AreEqual(wrap.NewSalt, after.KdfSalt);
-        CollectionAssert.AreEqual(wrap.EncryptedAccountKey, after.EncryptedAccountKey);
+        CollectionAssert.AreEqual(wrap.EncryptedAccountKey, TestServerKey.Unprotect(_ana, after.EncryptedAccountKey));
         Assert.AreEqual(128 * MiB, after.KdfMemoryKiB);
         Assert.AreEqual(2, after.MasterPasswordVersion);
         Assert.AreEqual(before.AccountKeyVersion, after.AccountKeyVersion, "AK did not change");
