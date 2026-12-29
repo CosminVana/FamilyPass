@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using VanaCosmin.Family.Application.Authentication.Commands.UserRegistration;
 using VanaCosmin.Family.Application.Authentication.Dto;
+using VanaCosmin.Family.Common.Crypto;
 using VanaCosmin.Family.UnitTests.TestHelpers;
 
 namespace VanaCosmin.Family.UnitTests.Authentication.Commands.UserRegistration;
@@ -127,6 +128,18 @@ public class UserRegistrationCommandValidatorTests
         CollectionAssert.Contains(await ErrorsFor(WithBundle(b => set(b, CryptoBlobFactory.WrappedKey(version: 0x02)))), property);
         CollectionAssert.Contains(await ErrorsFor(WithBundle(b => set(b, null!))), property);
         CollectionAssert.DoesNotContain(await ErrorsFor(WithBundle(b => set(b, CryptoBlobFactory.WrappedKey()))), property);
+    }
+
+    [TestMethod]
+    public async Task Contacts_must_be_an_encrypted_blob()
+    {
+        const string property = "KeyBundle.EncryptedContacts";
+        CollectionAssert.Contains(await ErrorsFor(WithBundle(b => b with { EncryptedContacts = null! })), property);
+        CollectionAssert.Contains(await ErrorsFor(WithBundle(b => b with { EncryptedContacts = [] })), property);
+        CollectionAssert.Contains(
+            await ErrorsFor(WithBundle(b => b with { EncryptedContacts = CryptoBlobFactory.OfTotalLength(CryptoBlob.DefaultMaxPayloadLength + 1) })),
+            property);
+        CollectionAssert.DoesNotContain(await ErrorsFor(WithBundle(b => b with { EncryptedContacts = CryptoBlobFactory.Create(256) })), property);
     }
 
     [TestMethod]

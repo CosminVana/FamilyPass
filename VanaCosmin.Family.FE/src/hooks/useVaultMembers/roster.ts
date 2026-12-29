@@ -1,5 +1,5 @@
 import { aadVaultRoster, keyRing, normalizeGuid, toBase64, type VaultRoster } from '~/crypto';
-import type { RosterMember } from '~/hooks/useVaultSummaries';
+import type { RemovedMember, RosterMember } from '~/hooks/useVaultSummaries';
 import type { VaultPermissionName, VaultRosterInput } from '~/store';
 
 export interface RosterTarget {
@@ -7,7 +7,10 @@ export interface RosterTarget {
   currentKeyVersion: number;
   rosterVersion: number;
   roster: readonly RosterMember[];
+  removed: readonly RemovedMember[];
 }
+
+export const MAX_REMOVED_MEMBERS = 200;
 
 export const toRosterPermission = (permission: VaultPermissionName): RosterMember['permission'] =>
   permission.toLowerCase() as RosterMember['permission'];
@@ -22,18 +25,40 @@ export function withMember(roster: readonly RosterMember[], entry: RosterMember)
 export const withoutMember = (roster: readonly RosterMember[], userId: string): RosterMember[] =>
   roster.filter((member) => !sameUser(member.userId, userId));
 
+export const withoutRemoved = (
+  removed: readonly RemovedMember[],
+  userId: string,
+): RemovedMember[] => removed.filter((entry) => !sameUser(entry.userId, userId));
+
+export const withRemoved = (
+  removed: readonly RemovedMember[],
+  userId: string,
+  keyVersion: number,
+): RemovedMember[] =>
+  [...withoutRemoved(removed, userId), { userId: normalizeGuid(userId), keyVersion }].slice(
+    -MAX_REMOVED_MEMBERS,
+  );
+
+export const rosterDocument = (
+  members: readonly RosterMember[],
+  removed: readonly RemovedMember[],
+): VaultRoster => ({
+  members: [...members],
+  ...(removed.length > 0 ? { removed: [...removed] } : {}),
+});
+
 export function encryptNextRoster(
   target: Pick<RosterTarget, 'id' | 'currentKeyVersion' | 'rosterVersion'>,
   members: readonly RosterMember[],
+  removed: readonly RemovedMember[],
 ): VaultRosterInput {
   const rosterVersion = target.rosterVersion + 1;
-  const roster: VaultRoster = { members: [...members] };
   return {
     encryptedRoster: toBase64(
       keyRing.encryptJsonWithVaultKey(
         target.id,
         target.currentKeyVersion,
-        roster,
+        rosterDocument(members, removed),
         aadVaultRoster(target.id, target.currentKeyVersion, rosterVersion),
       ),
     ),

@@ -141,7 +141,10 @@ public sealed class UserAndContactsEndpointsTests : IDisposable
         Assert.AreEqual(HttpStatusCode.Forbidden, without.StatusCode);
         Assert.AreEqual(HttpStatusCode.Forbidden, wrong.StatusCode);
         var keys = await (await ana.GetAsync("/account/keys")).Content.ReadFromJsonAsync<JsonElement>();
-        Assert.AreEqual(JsonValueKind.Null, keys.GetProperty("encryptedContacts").ValueKind, "nothing was saved");
+        Assert.AreEqual(
+            Convert.ToBase64String(command.KeyBundle.EncryptedContacts),
+            keys.GetProperty("encryptedContacts").GetString(),
+            "nothing was saved");
 
         var saved = await ana.SendAsync(WithAuthKey(HttpMethod.Put, "/account/contacts", body, command.AuthKey));
 

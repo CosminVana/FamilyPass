@@ -60,12 +60,14 @@ export const authHandlers = [
     },
   ),
   http.get(`${MOCK_BASE_URL}/auth/current-user-details`, () => HttpResponse.json(mockAuthUser())),
-  http.post<never, { userId: string; token: string }>(
+  http.post<never, { userId: string; token: string; loginPassword: string }>(
     `${MOCK_BASE_URL}/auth/confirm-email`,
     async ({ request }) => {
-      const { userId, token } = await request.json();
+      const { userId, token, loginPassword } = await request.json();
 
-      return !userId || !token ? badRequest() : new HttpResponse(null, { status: 204 });
+      return !userId || !token || !loginPassword
+        ? badRequest()
+        : new HttpResponse(null, { status: 204 });
     },
   ),
   http.post<never, { email: string }>(

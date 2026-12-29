@@ -5,7 +5,7 @@ import { TEST_OTHER_USER_ID, TEST_VAULT_ID, unlockTestKeyRing } from '~/test/cry
 import { makeTestVault } from '~/test/items';
 import { HUES } from '~/theme';
 
-import { summarizeVault } from '../common';
+import { ensureVaultKey, summarizeVault } from '../common';
 
 const OTHER_VAULT_ID = '99887766-5544-4332-8110-ffeeddccbbaa';
 
@@ -38,6 +38,17 @@ describe('summarizeVault', () => {
     expect(summary.roster).toEqual([
       expect.objectContaining({ userId: keyRing.userId, permission: 'edit' }),
     ]);
+  });
+
+  it('reports an unfinished removal when someone on the roster left, although the server says nothing', () => {
+    const self = { userId: keyRing.userId, permission: 'manage' as const, fingerprint: 'f1' };
+    const left = { userId: TEST_OTHER_USER_ID, permission: 'edit' as const, fingerprint: 'f2' };
+
+    const summary = summarizeVault(makeTestVault({ roster: [self, left], memberCount: 1 }).vault);
+    const complete = summarizeVault(makeTestVault({ roster: [self, left], memberCount: 2 }).vault);
+
+    expect(summary.rotationPending).toBe(true);
+    expect(complete.rotationPending).toBe(false);
   });
 
   it('falls back to the type icon and has no name for an unnamed vault', () => {
@@ -89,6 +100,28 @@ describe('summarizeVault', () => {
     expect(summarizeVault(makeTestVault({ keyVersion: 2 }).vault).problem).toBeUndefined();
 
     expect(summarizeVault(makeTestVault({ keyVersion: 1 }).vault).problem).toBe('rollback');
+  });
+
+  it('drops the earlier key once the vault opens with a newer one, and does not take it back', () => {
+    const { vault: before } = makeTestVault();
+    expect(summarizeVault(before).problem).toBeUndefined();
+
+    expect(summarizeVault(makeTestVault({ keyVersion: 2 }).vault).problem).toBeUndefined();
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 1)).toBe(false);
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 2)).toBe(true);
+
+    expect(summarizeVault(before).problem).toBe('rollback');
+    expect(() => ensureVaultKey(before, 1)).toThrow();
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 1)).toBe(false);
+  });
+
+  it('keeps the earlier key when a vault claiming a newer version does not open', () => {
+    const { vault } = makeTestVault();
+    expect(summarizeVault(vault).problem).toBeUndefined();
+
+    expect(summarizeVault({ ...vault, currentKeyVersion: 2 }).problem).toBe('noKey');
+
+    expect(summarizeVault(vault).problem).toBeUndefined();
   });
 
   it('opens its own copy of a key the key ring does not hold yet (a vault created on another device)', async () => {

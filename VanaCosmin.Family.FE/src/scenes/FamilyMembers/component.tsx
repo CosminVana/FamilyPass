@@ -31,6 +31,7 @@ import { AppPage } from '~/features/AppShell';
 import { FamilyHeader } from '~/features/FamilyHeader';
 import {
   RotationProgressDialog,
+  rotationStopText,
   saveRemovalReport,
   useVaultRotation,
 } from '~/features/VaultRotation';
@@ -42,10 +43,12 @@ import {
   vaultsToRotate,
 } from '~/hooks/useFamilies';
 import { useKeyRingUnlocked } from '~/hooks/useKeyRingUnlocked';
+import { recordDepartures } from '~/hooks/useVaultMembers';
 import { useVaultSummaries } from '~/hooks/useVaultSummaries';
 import {
   type FamilyInvitationResponse,
   type FamilyMemberResponse,
+  useAppDispatch,
   useCreateFamilyInvitationMutation,
   useFamilyInvitationsQuery,
   useFamilyMembersQuery,
@@ -61,6 +64,7 @@ const ROLES = ['Owner', 'Admin', 'Member'] as const;
 
 export const FamilyMembers = () => {
   const { t } = useTranslation();
+  const dispatch = useAppDispatch();
   const { familyId = '' } = useParams();
   const { data: family, isLoading: familyLoading, isError: familyError } = useFamilyQuery(familyId);
   const isAdmin = family?.myRole === 'Owner' || family?.myRole === 'Admin';
@@ -77,7 +81,11 @@ export const FamilyMembers = () => {
   const [menu, setMenu] = useState<{ anchor: HTMLElement; member: FamilyMemberResponse }>();
   const [removing, setRemoving] = useState<FamilyMemberResponse>();
   const [adding, setAdding] = useState<FamilyMemberResponse>();
-  const [notice, setNotice] = useState<{ key: string; severity: 'success' | 'warning' }>();
+  const [notice, setNotice] = useState<{
+    key: string;
+    severity: 'success' | 'warning';
+    name?: string;
+  }>();
   const [reports, setReports] = useState<{ vaultId: string; name: string; userId: string }[]>([]);
 
   const vaultName = (vaultId: string) =>
@@ -106,8 +114,10 @@ export const FamilyMembers = () => {
     }
     const done: typeof reports = [];
     let stopped = 0;
+    let stillListed = false;
     for (const vault of vaultsToRotate(vaultIds, vaults)) {
-      const outcome = await rotate(vault.id);
+      await dispatch(recordDepartures(vault.id, [member.userId]));
+      const outcome = await rotate(vault.id, { removed: [member.userId] });
       if (outcome.result === 'done') {
         saveRemovalReport(vault.id, member.userId, {
           name: memberName(member),
@@ -120,9 +130,18 @@ export const FamilyMembers = () => {
         });
       } else {
         stopped += 1;
+        stillListed ||= outcome.result === 'stopped' && outcome.reason === 'stillListed';
       }
     }
     setReports(done);
+    if (stillListed) {
+      setNotice({
+        key: rotationStopText('stillListed'),
+        severity: 'warning',
+        name: memberName(member),
+      });
+      return;
+    }
     const waiting = vaultIds.length - done.length;
     setNotice({
       key: stopped > 0 || waiting > 0 ? 'familyMemberRemovedPending' : 'familyMemberRemoved',
@@ -399,7 +418,7 @@ export const FamilyMembers = () => {
         severity={notice?.severity ?? 'success'}
         onClose={() => setNotice(undefined)}
       >
-        {notice && t(notice.key)}
+        {notice && t(notice.key, { name: notice.name })}
       </AppSnackbar>
     </AppPage>
   );

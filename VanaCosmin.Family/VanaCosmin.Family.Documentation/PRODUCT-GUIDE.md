@@ -162,7 +162,7 @@ Nothing to do as a user. This only adds developer tooling.
 - **Storage guard (8.2):** the client must never persist secrets in the browser. Two checks enforce it:
   - an ESLint rule bans `localStorage`, `sessionStorage` and `indexedDB` in `src/` (tests excepted);
   - a source-scan test fails if any of them appears.
-  The one existing violation (the old access token in `sessionStorage`) was allow-listed until the in-memory access tokens removed it. The allow-list is now empty.
+  The one existing violation (the old access token in `sessionStorage`) was allow-listed until the in-memory access tokens removed it. The allow-list now has one entry: the version number of the contacts document (`seenContacts.ts`), which isn't secret.
 - **Crypto fixtures:** tests use a low-cost Argon2id override (a test-only module mock, never production config) and deterministic keys, so they don't spend real KDF time.
 - **Test split:** fast unit tests run in plain Node. Browser tests (Chromium through Playwright) are kept but only run on request.
 
@@ -379,7 +379,8 @@ Nothing to do as a user. This is the encryption library that every later feature
     - both private keys under AK (`fam/v1/sk/{userId}/enc|sig/1`);
     - VK under AK (`fam/v1/vk/{vaultId}/1/{userId}`);
     - the padded metadata `{name: "My vault", colour, type: "personal", owner}`;
-    - the roster with you as `manage` and your fingerprint.
+    - the roster with you as `manage` and your fingerprint;
+    - an empty contacts document, version 1 (`fam/v1/contacts/{userId}/1`).
   - Signs `fam/v1/sig/keys/{userId}/1/{hex(encPub)}/{hex(sigPub)}`.
   - Derives AuthK.
   - The strength meter (zxcvbn-ts) is lazy-loaded. Only Argon2id runs in the worker; the other steps are fast.
@@ -387,7 +388,7 @@ Nothing to do as a user. This is the encryption library that every later feature
 - **Server checks:**
   - Email; login password (policy plus breach check).
   - AuthK is 32 bytes. Salt is 16 bytes. KDF memory is a whole number of MiB in 19–512 MiB; iterations are 2–10.
-  - Wrapped keys are 73 bytes; public keys 32 bytes; the signature 64 bytes. Metadata is at most 4 KiB.
+  - Wrapped keys are 73 bytes; public keys 32 bytes; the signature 64 bytes. Metadata is at most 4 KiB. The contacts document is required.
   - The Ed25519 self-signature is verified.
   - The client-chosen user and vault IDs must not exist yet.
 - **Stored, in one transaction:**
@@ -396,7 +397,8 @@ Nothing to do as a user. This is the encryption library that every later feature
   - Your `VaultMember` row: `Manage`, `Active`, `AccountKey` wrap.
   - The audit entry `UserRegistered`.
   - Any failure rolls everything back.
-- **No account enumeration:** an email that is already registered gets the same 200 after the same password checks and the same Argon2id work. The real owner receives an "already registered" email instead.
+- **No account enumeration:** an email that already has a confirmed account gets the same 200 after the same password checks and the same Argon2id work. The real owner receives an "already registered" email instead.
+- **Unconfirmed registration for the same email:** the new one replaces it in the same transaction. If the new one is refused, the old one stays.
 - **Afterwards:** the confirmation email is sent. The client wipes all generated keys and shows A4. It doesn't try to sign in: the email isn't confirmed yet, and an email that already has an account gets the same 200, so a sign-in attempt would only fail. The first sign-in and unlock re-derive the keys from the master password. After any failure, keys are wiped too and a retry generates new ones.
 
 ### Email confirmation
@@ -404,20 +406,25 @@ Nothing to do as a user. This is the encryption library that every later feature
 
 #### How to use
 1. After registering you see **Check your inbox**: "We sent a confirmation link to … The link works for 24 hours."
-2. Open the email and click the link. The page shows "Confirming your email…", then **Email confirmed**. Click **Continue**: you go to your items if this browser is already signed in and unlocked, otherwise to sign-in.
-3. Opening the link a second time also shows success.
-4. If the link is broken or expired you see **This link doesn't work**. Enter your email to get a new one.
+2. Open the email and click the link. Enter the **login password** you chose when you registered (not the master password) and click **Confirm email**. The page shows **Email confirmed**. Click **Continue**: you go to your items if this browser is already signed in and unlocked, otherwise to sign-in.
+3. Confirming a second time also shows success.
+4. If the link is broken or expired you see **This link doesn't work**. Enter your email to get a new one. If no email arrives, register again.
+   - Registered more than once? Only the latest registration counts, so use the link in the latest email.
+   - Forgot the login password before confirming, or didn't register yourself? Click **Register again**: a new registration replaces the unconfirmed one.
+   - An account that isn't confirmed within 3 days is deleted. You can then register again.
 5. No email? Click **Resend confirmation email**. The button then waits 60 seconds ("You can resend the email in … seconds").
 6. If you try to sign in before confirming, the sign-in page says "Confirm your email first…" and offers the same resend button.
 
 #### How it works behind
-- **`POST /auth/confirm-email { userId, token }`:**
-  - Uses Identity's `ConfirmEmailAsync`. The token is Identity's default data-protection token, valid for one day.
+- **`POST /auth/confirm-email { userId, token, loginPassword }`:**
+  - Checks the token first, then the lockout and the login password, so only someone with a valid link learns whether the password is right. A wrong password gets the error key `LoginPassword`, counts towards the lockout (`LockedOut`) and is audited as `SignInFailed`. The link stays usable.
+  - Then uses Identity's `ConfirmEmailAsync`. The token is Identity's default data-protection token, valid for one day.
   - Answers 204 on success. An unknown user, a bad token or an expired token all get the same 400 message.
-  - An account that is already confirmed answers 204 without checking the token. Confirming changes the security stamp, so a used link would no longer verify.
+  - An account that is already confirmed answers 204 without checking the token or the password. Confirming changes the security stamp, so a used link would no longer verify.
   - Audits `EmailConfirmed`.
 - **`POST /auth/confirm-email/resend { email }`:** always answers 202. It sends a new link only if the account exists and is unconfirmed, so it can't be used to discover accounts.
   - Rate limit: 1 request per email per 60 s (`RateLimitConfig:ConfirmationResendSeconds`), plus the `auth` limits per IP and per email. Faster calls get 429.
+- **Clean-up:** `UnconfirmedAccountCleanupJob`, a daily `IMaintenanceJob`, deletes accounts that are still unconfirmed after 3 days, with their keys, personal vault and memberships. It uses `UnconfirmedAccountRemover`, like a registration that replaces an unconfirmed one. The removal only succeeds while the account is unconfirmed, and it removes IP address, browser, device name and email from the audit entries.
 - **Auth key:** both endpoints are on the auth-key allow-list (`[AuthKeyExempt]`), pinned by `AuthKeyCoverageTests`.
 - **The link:** built from `FrontendConfig` as `/confirm-email?userId=…&token=…`. The email contains only this one-time link.
 - **Sign-in:** an unconfirmed account gets the `EmailNotConfirmed` error key **only after** the correct password. Someone without the password can't learn that the account exists this way.
@@ -464,6 +471,7 @@ Nothing to do as a user. This is the encryption library that every later feature
   - Opens your **own** copy of each vault key (wrapped under AK) and checks the vault metadata's `type` and `owner` against the database columns. A personal vault that fails these checks, or that comes with a key sealed by someone else, stops the unlock as an integrity failure. Other vaults that fail are skipped.
   - A key **sealed by someone else** is never opened at this point: anyone who knows your public key, including the server, can make one. It is checked right after the unlock ([invite, accept and confirm](#invite-accept-and-confirm-vault-members)); until then the vault shows "Checking the key…".
   - Reads the vault versions your devices recorded in the encrypted contacts, so an older version of a vault is refused from the start.
+  - If the contacts are missing, older than this device has seen or don't open, a red banner says so on every page. Passwords stay usable, but sharing is paused until you choose **Start a new list** or **Use the older list**.
   - If no personal vault is listed at all, the unlock is refused too, with its own message: the server may be withholding it, or an account deletion didn't finish. The screen offers **Finish deleting my account**, which needs only the login password (step-up) and `DELETE /account`, no keys.
   - Runs the reuse check **before** loading the key ring, then forgets the login password.
 - **What the server learns:** it gets nothing derived from the master password during unlock, and it doesn't learn whether an unlock succeeded. The unlock throttle is UX only; offline guessing is limited by Argon2id.
@@ -581,11 +589,11 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Endpoints** (all under `/vaults/{vaultId}/items`):
   - `GET` (`?deleted=false` by default) and `GET /{id}`: View permission. Return ciphertext only: id, folderId, encryptedItemKey, itemKeyVaultKeyVersion, encryptedPayload, revision, updatedAt, updatedByUserId, deletedAt, rowVersion.
   - `POST`: Edit. Checks: wrapped key exactly 73 bytes with version byte 0x01; payload ≤ 64 KiB with a valid header; `itemKeyVaultKeyVersion == Vault.CurrentKeyVersion` (else 400); folder in the same vault; ID new (else 409 `Conflict`). Stores `Revision = 1`. 201 + Location.
-  - `PUT /{id}` `{ folderId, encryptedPayload, revision, rowVersion }`: Edit. A different row version → 409 with the current item in `result`. `revision` must be current + 1 (400). A trashed item can't be edited. A concurrent save that wins the race is detected and also answered 409.
+  - `PUT /{id}` `{ folderId, encryptedPayload, revision, rowVersion }`: Edit. A different row version → 409 with the current item in `result`. `revision` must be current + 1 (400). An item that isn't under the vault's current key version can't be edited (400 on `ItemKeyVaultKeyVersion`). A trashed item can't be edited. A concurrent save that wins the race is detected and also answered 409.
 - **Authorization:** every handler goes through `IVaultAccessService`. A non-member, a pending/invited member or an expired membership → 404 (the vault's existence is not revealed). A View member writing → 403 (error key `Permission`).
 - **Stored:** `Items` (ciphertext columns `EncryptedItemKey` varbinary(73), `EncryptedPayload`; plaintext `VaultId`, `FolderId`, `Revision`, created/updated by and at, `DeletedAt`, `RowVersion`). On edit, the previous payload moves to `ItemRevisions` (PK `ItemId, Revision`, with its original author and time). Only the last `ItemsConfig:MaxRevisions` = 10 earlier versions are kept. User ID columns have no foreign key, so items outlive former members.
 - **Server sees:** item count per vault, padded sizes, timestamps, who edited, revision numbers. Never titles, usernames, passwords or URLs.
-- **Client:** decrypts VK → IK → payload in the module-scoped key ring, validates the JSON with `zod`, and isolates failures per item. Decryption runs in chunks of 25 that yield to the browser (deviation: no Web Worker, so keys aren't copied into a second context). Decrypted data is never put in Redux.
+- **Client:** decrypts VK → IK → payload in the module-scoped key ring, only for items under the vault's current key version (another version is shown as damaged), validates the JSON with `zod`, and isolates failures per item. Decryption runs in chunks of 25 that yield to the browser (deviation: no Web Worker, so keys aren't copied into a second context). Decrypted data is never put in Redux.
 - **Audit:** `ItemCreated`, `ItemUpdated` (vault ID and revision only).
 
 ### Items list, search and details
@@ -626,7 +634,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 
 #### How it works behind
 - **Create:** the client validates the payload with `zod`, generates a UUID v4 item ID and a random IK, encrypts the padded payload for revision 1 (AAD `fam/v1/item/{itemId}/1`), wraps IK under the vault's current VK and sends `POST /vaults/{vaultId}/items` with `X-Auth-Key`. If the vault key was rotated meanwhile (400 on `ItemKeyVaultKeyVersion`), it reloads `/vaults` and retries once.
-- **Edit:** same IK, `revision + 1`, new AAD `fam/v1/item/{itemId}/{revision+1}`, `PUT` with the `rowVersion` the edit started from. The edit is a full update, including `folderId`.
+- **Edit:** same IK, `revision + 1`, new AAD `fam/v1/item/{itemId}/{revision+1}`, `PUT` with the `rowVersion` the edit started from. If the vault got a new key while the form was open, the client fetches the item again first: unchanged content is saved on top of it, a newer revision opens the conflict dialog. The edit is a full update, including `folderId`.
 - **Limits (client schema):** title 200, username 500, password 1,000, up to 20 URLs of 2,048, notes 10,000, up to 50 custom fields (label 100, value 2,000). Encrypted payload ≤ 64 KiB on both sides ("This item is too large to store").
 - **Conflict (409):** the response contains the server's current item. The client decrypts it, lists only the fields that differ, and saves the merge on top of the server's revision with the server's row version. Closing the dialog overwrites nothing. Nothing is silently lost: the overwritten version also goes to history.
 - **Permissions:** the vault picker hides View-only vaults; the API returns 403 anyway if a View member tries.
@@ -750,16 +758,17 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 4. If the groups differ, tap **They don't match**. Nothing is shared with those keys, the mismatch goes into your security activity, and the person gets a red **Doesn't match** chip.
 5. If you skip the comparison, the person's keys are pinned as **Not compared** (trust on first use) when **you** choose them: you look them up to share something, or you accept a vault key from them. Just seeing someone in a vault's list, or opening S6, pins nothing.
 6. **If their keys change (S7, "Fingerprint changed"):** a red warning explains why it can happen. Choose **Compare fingerprints** (goes to S6) or **Not now**. S7 appears once per session for each person. After that a red **Changed** chip shows wherever the person appears. Until you compare again, your device gives them no vault key.
+7. **If a known email leads to another account**, or a person you know uses another email, the same warning appears with its own explanation. It happens when someone registers again or changes their email address. Compare fingerprints to continue.
 
 #### How it works behind
 - **Fingerprint:** BLAKE2b-256 of `fam/v1/fp/{userId}/{hex(encPub)}/{hex(sigPub)}`. The 32-byte hash is split into 8 big-endian 4-byte numbers, each taken modulo 100000 and shown as 5 digits (about 132 bits).
 - **API:**
   - `GET /users/lookup?email=` matches the exact email, only for **confirmed** accounts. Without that, anyone could register someone else's address and be trusted on first use. Rate limit `lookup`: 10 per user per minute (appsettings). Found and not found run the same query and write the same `UserLookup` audit entry. The entry records only whether the person was found, never the email.
   - `GET /users/{userId}/keys` answers for yourself, for someone who shares a vault with you (your own row not expired), or for an accepted member of the same family. Anyone else gets 404.
-  - `PUT /account/contacts { encryptedContacts, expectedRowVersion }` needs the auth key. The blob is at most 256 KiB. It uses the `UserKeys` row version for concurrency: on 409 the server returns its blob so the client can merge.
+  - `PUT /account/contacts { encryptedContacts, expectedRowVersion }` needs the auth key. The blob is at most 256 KiB. It uses the `UserKeys` row version for concurrency: on 409 the server returns its blob and the client merges both (`mergeContacts`), without losing a pin, rejection or vault record it has in memory.
   - `POST /account/activity { action: "fingerprintMismatch", targetUserId }` needs the auth key. It accepts an allow-list of actions only and writes a `FingerprintMismatch` audit entry.
-- **Client:** `lookupPerson` checks the Ed25519 self-signature over `fam/v1/sig/keys/{userId}/{akVersion}/{hex(encPub)}/{hex(sigPub)}`, computes the fingerprint and compares it with the pin. The result is one of five states: `new`, `match`, `verifiedMatch`, `changed`, `rejected`. A bad signature, or keys for the wrong user, is treated as an attack: nothing is pinned. `canShareWith` allows only `new`, `match` and `verifiedMatch`. `lookupPerson` only reads. `resolvePerson` also pins a `new` person and is used only for people the user picked. People named by the server (vault members, granters, accepted invitations) are only looked up, or the server could get a stranger pinned.
-- **Stored:** pins live in `UserKeys.EncryptedContacts`: XChaCha20-Poly1305 under AK, AAD `fam/v1/contacts/{userId}/{akVersion}`, padded. The server cannot read or forge them. Decrypted pins stay in a module store that is cleared on lock and unlock, never in Redux. If the blob does not decrypt, the client **fails closed**: it trusts nobody and shares nothing.
+- **Client:** `lookupPerson` checks the Ed25519 self-signature over `fam/v1/sig/keys/{userId}/{akVersion}/{hex(encPub)}/{hex(sigPub)}`, computes the fingerprint and compares it with the pins, by user ID and by email (`comparePerson`). The result is one of five states: `new`, `match`, `verifiedMatch`, `changed`, `rejected`. A bad signature, or keys for the wrong user, is treated as an attack: nothing is pinned. `canShareWith` allows only `new`, `match` and `verifiedMatch`. `lookupPerson` only reads. `resolvePerson` also pins a `new` person and is used only for people the user picked. People named by the server (vault members, granters, accepted invitations) are only looked up, or the server could get a stranger pinned.
+- **Stored:** pins live in `UserKeys.EncryptedContacts`: XChaCha20-Poly1305 under AK, AAD `fam/v1/contacts/{userId}/{akVersion}`, padded. The server cannot read or forge them. Decrypted pins stay in a module store that is cleared on lock and unlock, never in Redux. The document has a version that rises with every save, and each device keeps the highest one it has seen in `localStorage`. If the blob is missing, older than that or does not decrypt, the client **fails closed**: it trusts nobody and shares nothing until the user repairs it (`ContactsRepair`, `repairContacts`). A new device can't tell that a document is old.
 - **"They don't match"** saves the fingerprint as `rejected` instead of saving nothing. The block then follows the user to every device, and a later lookup cannot silently trust the same key again.
 - **Your own keys** are never pinned. They are compared with the unlocked key ring.
 
@@ -769,7 +778,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 #### How to use
 1. On **Vaults** (S1), tap **New shared vault**.
 2. On S3, enter the **Vault name** ("Only people in the vault can see its name"), and pick a **Colour** and an **Icon**. Optionally add people. Tap **Create vault**.
-3. S1 groups your vaults: **Personal** (marked "Can't be shared."), **Shared vaults**, and one section per family. Each row shows the colour, item count, number of people, and your permission. Managers also see **Removal not finished** when a key change is pending.
+3. S1 groups your vaults: **Personal** (marked "Can't be shared."), **Shared vaults**, and one section per family. Each row shows the colour, item count, number of people, and your permission. Managers also see **Removal not finished** when a key change is pending, or when the member list still has someone the server no longer counts.
 4. Open a vault (S2) to see its **Items** and **People**. On large screens they are side by side.
 5. Managers can rename the vault from **Vault actions → Rename**. They can delete it with **Delete vault**, which asks you to type the vault's name (or "delete" if it has no name). The app then returns to S1 with "Vault deleted.".
 6. If a vault fails its security checks, S1 lists it as **Vault that can't be opened**. S2 then shows only the warning (for example "The server sent an older version of this vault…").
@@ -786,7 +795,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Integrity checks on every load** (`hooks/useVaultSummaries`), applied the same way in the drawer, item list, S1 and S2:
   - The decrypted `type`/`owner` must match the plaintext columns. Otherwise the server could present a shared vault as your personal one.
   - The server's member list is compared with the roster. Extra users or different permissions are flagged in red.
-  - The highest `RosterVersion` and `CurrentKeyVersion` seen are remembered, and a lower one is rejected as a rollback. They are also saved in the encrypted contacts (`vaults` section, `rememberKnownVaults`) with a hash of the vault key and the managers' fingerprints, so this works across sessions and devices. The server can still return an older contacts document or none, which loses that memory.
+  - The highest `RosterVersion` and `CurrentKeyVersion` seen are remembered, and a lower one is rejected as a rollback. They are also saved in the encrypted contacts (`vaults` section, `rememberKnownVaults`) with a hash of the vault key and the managers' fingerprints, so this works across sessions and devices. A missing or older contacts document is refused (see [pinned contacts](#public-keys-fingerprints-and-pinned-contacts)); only a new device can't tell that it is older.
 - **Item counts** are counted on the client from the ciphertext list. The server provides none.
 - **Audit:** `VaultCreated`, `VaultUpdated`, `VaultDeleted`. The details hold only the vault type.
 
@@ -803,14 +812,15 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 4. **Any manager's device**, at its next unlock or vault reload, delivers the key automatically. The invitee gets an email "You now have access to a shared vault" and sees the vault.
 5. **The first time someone shares with you**, the vault shows "Were you expecting this vault?" with the person's name and email. Choose **Compare fingerprints** (safest: the name and email come from the server), **Accept** if you expected it, or **Not now** to leave it closed. You are asked again only if a vault you already use gets a new key from someone who wasn't one of its managers.
 6. If the person's keys changed since you last saw them, the vault stays closed until you compare fingerprints again.
-7. A person the server lists but no manager added shows in red: "Not added by a manager. They won't get the key."
+7. A person the server lists but no manager added shows in red: "Not added by a manager. They won't get the key." Someone a manager removed, but the server lists again, shows "A manager removed them, but the server still lists them. They won't get the key."
 
 #### How it works behind
-- **Invite (client):** looks up the person and adds `{userId, permission, fingerprint}` to the roster. It re-encrypts the roster with `rosterVersion + 1` (AAD `fam/v1/roster/{vaultId}/{vkVersion}/{rosterVersion}`).
+- **Invite (client):** looks up the person and adds `{userId, permission, fingerprint, expiresAt?}` to the roster and takes them off its `removed` list. It re-encrypts the roster with `rosterVersion + 1` (AAD `fam/v1/roster/{vaultId}/{vkVersion}/{rosterVersion}`).
 - **API:**
   - `POST /vaults/{id}/members { userId, permission, expiresAt?, encryptedRoster, rosterVersion }` needs Manage. The roster version must be exactly current + 1, otherwise 409. A personal vault, an unknown user, an existing member, or an access end in the past returns 400. The new row has status `Invited`.
   - `POST …/members/me/accept` moves `Invited` to `PendingKey`. `DELETE …/members/me` while invited is a decline.
-  - `DELETE …/members/{userId}` while invited cancels the invitation and requires the roster without the person.
+  - `DELETE …/members/{userId}` while invited cancels the invitation and requires the roster without the person, who moves to its `removed` list. The client then changes the vault key, as after a removal.
+  - `PUT /vaults/{id}/roster { encryptedRoster, rosterVersion }` needs Manage and saves only the roster. The version must be exactly current + 1, otherwise 409. A personal vault returns 400. Audit `VaultRosterUpdated`.
   - `GET …/members?status=PendingKey` is Manage-only and includes each member's public keys and self-signature.
 - **Confirm (manager's client, `useVaultKeyDelivery` in AppShell):** for each `PendingKey` member, it looks up their keys (self-signature, pins; nobody is pinned here) and requires the roster to list them **with the same fingerprint**. It then seals `vaultId(16, RFC 4122) ‖ version(4, BE) ‖ VK(32)` with `crypto_box_seal` (100 bytes). It signs `fam/v1/sig/grant/{vaultId}/{version}/{recipientId}/{hex(recipientEncPub)}/{hex(BLAKE2b-256(sealed))}` with Ed25519.
 - **Confirm (API):** `PUT …/members/{userId}/key` needs Manage. The member must be `PendingKey` and `keyVersion` must equal `CurrentKeyVersion`. The server verifies the grant signature with the caller's signing key and the recipient's encryption key, then stores `SealedBox`, `GrantedByUserId` and `GrantSignature`, and sets the member `Active`.
@@ -823,7 +833,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 
   Only then does the key enter the key ring. The client re-wraps VK under its own AK and sends `PUT …/members/me/key` (73 bytes). The server stores `AccountKey` and clears the grant fields. If saving that copy fails, all checks run again at the next vault load. A key that fails any check is wiped and the vault stays closed, with the reason (`grantOutcomes`).
 - **Why the roster matters:** the server cannot write the roster (it has no VK). A row the server injects for a real, pinned user is therefore never confirmed. Server-side signature checks are only a sanity check. Clients never rely on them.
-- **Emails and audit:** "You were invited to a shared vault" and "You now have access to a shared vault". Audit `VaultMemberInvited`, `VaultInvitationAccepted`, `VaultInvitationDeclined`, `VaultInvitationCancelled`, `VaultMemberConfirmed`. A decline leaves the person in the roster. The next rotation drops them.
+- **Emails and audit:** "You were invited to a shared vault" and "You now have access to a shared vault". Audit `VaultMemberInvited`, `VaultInvitationAccepted`, `VaultInvitationDeclined`, `VaultInvitationCancelled`, `VaultMemberConfirmed`. After a decline, the next manager's app that loads the vault moves the person to `removed` (`recordDepartures`) and shows **Finish removing**.
 
 ### Vault permissions and access expiry
 *Screens: S2, S5 · SECURITY-GUIDE.md: 3.3, 3.4, 7.6, 7.8, 8.1*
@@ -837,7 +847,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 6. When an end date passes, the person loses access at once. The managers get an email ("Someone's access to a shared vault ended") and then finish the key change.
 
 #### How it works behind
-- **API:** `PUT /vaults/{id}/members/{userId} { permission, expiresAt?, encryptedRoster, rosterVersion }` needs Manage and the auth key. The permission, the access end and the new roster (which records the new permission) are saved together. The roster version must be exactly +1, otherwise 409. An end date in the past returns 400. A personal vault's owner cannot be changed.
+- **API:** `PUT /vaults/{id}/members/{userId} { permission, expiresAt?, encryptedRoster, rosterVersion }` needs Manage and the auth key. The permission, the access end and the new roster (which records the new permission and access end) are saved together. The roster version must be exactly +1, otherwise 409. An end date in the past returns 400. A personal vault's owner cannot be changed.
 - **Last-manager rule** (`VaultRosters.WouldLoseLastManagerAsync`): a vault with other unexpired people must keep at least one **enduring manager**: `Manage`, `Active` and no end date. For family vaults this applies even when nobody else is in the vault. The client mirrors the rule (`accessChangeProblem`) to explain it before sending.
 - **Expiry on every request:** `IVaultAccessService` treats a row with `ExpiresAt <= now` as absent. The person gets 404 on the next request, even before any clean-up.
 - **Background job:** `VaultAccessExpiryJob`, run every 5 minutes by `VaultAccessExpiryHostedService`, with no user and no auth key (allowed by 7.16). For each expired row it:
@@ -858,24 +868,25 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 2. A dialog that can't be closed shows "Changing the vault key", "Re-encrypting N items".
 3. S8 ("After removing someone") then says "{name} had access to these N items. Change these passwords at the actual services." It lists the items (with **Open website** and an **In the trash** marker). Tap **Done**. The list exists only in memory. After a reload or lock it says "This list is no longer available".
 4. **Member leaves:** in the **Vault** section of S2 tap **Leave** and confirm. The last enduring manager is refused: "You can't leave yet. Make someone else a manager first."
-5. If the key change didn't happen yet (someone left, expired, or a non-manager action), S2 shows a banner. Managers see **Finish removing**. Members read "The vault gets a new key as soon as a manager opens it." S1 shows **Removal not finished** to managers.
-6. If the rotation finds a problem it stops. Examples: "Stopped: {name} is listed by the server but wasn't added by a manager…", or a changed fingerprint.
+5. If the key change didn't happen yet (someone left, expired, declined an invitation, or a removal stopped halfway), S2 shows a banner. Managers see **Finish removing**. It first shows "Will get the new key: …" and "Will lose access: …", and starts after **Change the key**. Members read "The vault gets a new key as soon as a manager finishes it." S1 shows **Removal not finished** to managers.
+6. If the rotation finds a problem it stops. Examples: "Stopped: {name} is listed by the server but wasn't added by a manager…", "Stopped: the server still lists {name}, although they were removed or their access ended…", or a changed fingerprint. No new key is sent.
 
 #### How it works behind
-- **Removal API:** `DELETE /vaults/{id}/members/{userId}` needs Manage. The roster is optional, because the rotation brings it. `DELETE /vaults/{id}/members/me` is leave. Both use `VaultMemberRemoval`:
+- **Removal API:** `DELETE /vaults/{id}/members/{userId}` needs Manage. The client sends the roster with the person moved to `removed` (`removeFromVault`). The roster is optional: after a 409 the client repeats the removal without it, and the rotation brings it. `DELETE /vaults/{id}/members/me` is leave. Both use `VaultMemberRemoval`:
   - the row is deleted at once;
   - the person's favorites in the vault are deleted;
   - an audit entry is written: `VaultMemberRemoved` or `VaultLeft`;
   - the other active managers get an email ("Someone left a shared vault");
-  - `RotationPending` is set only if the person was `Active`.
+  - `RotationPending` is set only if the person was `Active`. The client changes the key after every removal, whatever the status.
+- **Unfinished removals (client):** `hasUnfinishedRemoval` and `peopleLosingAccess` compare the roster with the server's list, so the banner shows even when `RotationPending` is false. `previewRemoval` prepares the names for the confirmation. `recordDepartures` moves people the server no longer lists to `removed`, from `useVaultKeyDelivery` and S2.
 - **Removal rules:** a manager can't remove themselves (use leave). Nobody can leave a personal vault. A shared vault's `OwnerUserId` stays when its owner leaves.
 - **Rotation (client, `features/VaultRotation`, main thread):**
   1. `GET /vaults/{id}/rotation` (Manage) returns every item (trash included) with all revisions, the folders, metadata, roster and members in one read.
   2. The client generates VK n+1. Every item gets a **new IK**. The payload and every revision are re-encrypted with AAD `fam/v1/item/{itemId}/{revision}`. Each IK is wrapped with `fam/v1/ik/{vaultId}/{itemId}/{n+1}`.
-  3. Folder names, metadata and the roster (without removed people) are re-encrypted.
+  3. Folder names, metadata and the roster (removed people move to its `removed` list) are re-encrypted.
   4. The new VK is wrapped for each `Active` member: your own copy under AK, the others sealed and signed as in the vault invite flow.
-  5. The client stops if the server lists someone the roster lacks, or if a key holder's fingerprint doesn't match the roster or your pins.
-  6. A blob that doesn't open (already damaged) is kept as it was.
+  5. The client stops if the server lists someone the roster lacks, someone who was removed or whose access end passed, or key holders other than the ones confirmed in **Finish removing** (`memberListStop`). It also stops if a key holder's fingerprint doesn't match the roster or your pins.
+  6. A blob that doesn't open (already damaged, or not under the current key version) is kept as it was.
 - **`POST /vaults/{id}/rotate`** (Manage). This endpoint alone accepts up to 20 MiB. In one transaction it checks that:
   - `expectedKeyVersion` is current and `newKeyVersion` is current + 1;
   - the roster version is exactly +1;
@@ -884,6 +895,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - every folder appears exactly once.
   
   Expired rows are dropped in the same transaction. Members still waiting for the key get `KeyVersion = n+1`. The server bumps `CurrentKeyVersion` and clears `RotationPending`. A completeness or concurrency failure returns 409, and the client re-reads and rebuilds, up to 3 tries. A bad signature returns 400.
+- **Old keys:** every client wipes the earlier vault key and item keys once it has the new version, and loads the vault's items and folders again.
 - **Why a new IK per item:** a removed person may have cached old IKs. Re-wrapping the old IKs would leave those IKs valid.
 - **Limit:** crypto cannot make someone forget a password. S8 exists for that reason. Until the rotation, data is only as safe as the old key.
 - **Audit:** `VaultKeyRotated` (new version, item count, member count).
@@ -994,7 +1006,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - `PUT /families/{id}/members/{userId} { role }` needs Owner/Admin. Only Admin or Member can be assigned. The Owner's row is refused.
   - `DELETE /families/{id}/members/{userId}` needs Owner/Admin. It refuses the Owner and yourself (leaving is in *Family settings, leave and delete*).
   - `POST /families/{id}/transfer-ownership { newOwnerId }` is Owner-only, with `[RequiresStepUp]` and the auth key. The new owner must be an accepted member.
-- **Removal is one transaction.** For every vault of that family the person is in, `VaultMemberRemoval` runs: the row is deleted, the vault is flagged `RotationPending` if they held the key, their favorites in it are deleted, and the managers are audited and emailed. Then the `FamilyMember` row is deleted. Shared vaults are untouched, because they are not family property (7.7). The removal is refused if it would leave a family vault without an enduring manager. The response lists the affected vault IDs, and the client rotates those it manages (`vaultsToRotate`).
+- **Removal is one transaction.** For every vault of that family the person is in, `VaultMemberRemoval` runs: the row is deleted, the vault is flagged `RotationPending` if they held the key, their favorites in it are deleted, and the managers are audited and emailed. Then the `FamilyMember` row is deleted. Shared vaults are untouched, because they are not family property (7.7). The removal is refused if it would leave a family vault without an enduring manager. The response lists the affected vault IDs, and the client rotates those it manages (`vaultsToRotate`), after recording the removal in each roster, and passes the removed person's ID so the rotation stops if the server still lists them.
 - **Transfer:** the old owner becomes Admin and the new one Owner, in one transaction with two saves, because the filtered unique index allows only one Owner at a time. Step-up means the login password was re-entered within the configured window (the dialog says 5 minutes), on top of the auth key.
 - **Roles are administrative only.** Changing a role never grants or removes vault access.
 - **Emails:** `RemovedFromFamily` to the removed person; `FamilyOwnershipGiven` and `FamilyOwnershipReceived`.
@@ -1197,12 +1209,12 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - Re-encrypts the pinned contacts and the recorded vaults under AK', with the new versions of the vaults it rotates.
   - Re-wraps the user's own copy of the VK of every vault they don't manage under AK'. This happens inside the key ring, so VKs never leave it.
   - Fully rotates every vault the user **manages** with the vault key rotation engine: new VK and new IKs, and the own roster entry gets the new fingerprint.
-- **Client stops before sending (nothing sent)** if a vault key can't be opened on this device, or if a member of a managed vault fails the 7.6 key checks.
+- **Client stops before sending (nothing sent)** if a vault key can't be opened on this device, if a member of a managed vault fails the 7.6 key checks, or if the contacts are missing, older than this device has seen or don't open.
 - **API:** `POST /account/keys/rotate`.
   - Needs `[RequiresStepUp]`, the **current** AuthK in `X-Auth-Key`, and the new AuthK' in the body. Request limit 64 MiB.
   - **Shape checks:** 32-byte keys, 73-byte wraps, KDF range.
   - The new self-signature is verified with the new signing key at `accountKeyVersion + 1`.
-  - Contacts must be included if the account has any.
+  - The re-encrypted contacts must be included.
 - **Completeness:** the user's active, unexpired memberships must be split exactly as follows, or the answer is 409 and nothing is saved:
   - every managed vault appears in `vaultRotations`;
   - every other vault appears in both `ownVaultKeys` (at its current key version) and `rotationPendingVaultIds`.

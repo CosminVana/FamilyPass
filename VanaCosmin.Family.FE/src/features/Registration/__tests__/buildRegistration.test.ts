@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   aadAccountKey,
+  aadContacts,
   aadOwnVaultKey,
   aadPrivateKey,
   aadVaultMetadata,
@@ -101,6 +102,15 @@ describe('buildRegistration', () => {
     expect(sigSeed).toHaveLength(32);
     expect(toBase64(encryptionPublicKey(encPrivate))).toBe(bundle.publicEncryptionKey);
     expect(toBase64(signingKeyPairFromSeed(sigSeed).publicKey)).toBe(bundle.publicSigningKey);
+  });
+
+  it('creates an empty contacts document under AK', async () => {
+    const { request, secrets } = await buildRegistration(values);
+    const { userId, encryptedContacts } = request.keyBundle;
+
+    expect(
+      decryptJson(secrets.accountKey, fromBase64(encryptedContacts), aadContacts(userId, 1)),
+    ).toEqual({ version: 1, contacts: {} });
   });
 
   it('self-signs the public keys', async () => {

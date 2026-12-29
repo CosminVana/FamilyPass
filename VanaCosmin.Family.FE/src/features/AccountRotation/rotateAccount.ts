@@ -6,6 +6,11 @@ import {
   RotationStop,
   type RotationStopReason,
 } from '~/features/VaultRotation';
+import {
+  ContactsError,
+  expectedContactsVersion,
+  rememberContactsVersion,
+} from '~/hooks/useContacts';
 import { ensureVaultKey } from '~/hooks/useVaultSummaries';
 import { api, type ThunkResult } from '~/store';
 
@@ -41,6 +46,7 @@ export const rotateAccount =
       let built: BuiltAccountRotation;
       try {
         onStep?.('reading');
+        const expectedContacts = expectedContactsVersion();
         const [keys, vaults] = await Promise.all([
           dispatch(
             api.endpoints.accountKeys.initiate(undefined, { subscribe: false, forceRefetch: true }),
@@ -69,12 +75,14 @@ export const rotateAccount =
         onStep?.('encrypting');
         await yieldToBrowser();
         built = await buildAccountRotation(
-          { newMasterPassword, keys, plan, managed },
+          { newMasterPassword, keys, plan, managed, expectedContacts },
           deriveMasterKey,
         );
       } catch (error) {
         if (error instanceof RotationStop)
           return { result: 'stopped', reason: error.reason, name: error.personName };
+        if (error instanceof ContactsError)
+          return { result: 'stopped', reason: 'contactsUnavailable', name: '' };
         if (error instanceof AccountRotationStop)
           return error.reason === 'keysChanged'
             ? { result: 'conflict' }
@@ -92,6 +100,7 @@ export const rotateAccount =
         built.wipe();
       }
 
+      rememberContactsVersion(keyRing.userId, built.contactsVersion);
       noteAccountRotated();
       keyRing.lock();
       return { result: 'done' };

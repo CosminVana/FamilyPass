@@ -175,7 +175,7 @@ describe('useUnlock', () => {
 
     expect(await setup()(account.masterPassword)).toEqual({
       status: 'refused',
-      reason: 'integrity',
+      reason: 'personalVaultMissing',
     });
   });
 

@@ -6,6 +6,7 @@ using VanaCosmin.Family.Application.Account;
 using VanaCosmin.Family.Application.Account.Commands.DeleteAccount;
 using VanaCosmin.Family.Application.Account.Dto;
 using VanaCosmin.Family.Application.Account.Queries.GetAccountDeletionBlockers;
+using VanaCosmin.Family.Application.Account.Services;
 using VanaCosmin.Family.Application.Authentication.Services;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Email;
@@ -207,9 +208,9 @@ public sealed class AccountDeletionTests : IDisposable
     [TestMethod]
     public void Personal_detail_properties_are_dropped_and_others_kept()
     {
-        Assert.AreEqual("""{"sessionId":"s"}""", DeleteAccountCommandHandler.WithoutPersonalData("""{"sessionId":"s","deviceName":"Laptop"}"""));
-        Assert.AreEqual("""{"found":true}""", DeleteAccountCommandHandler.WithoutPersonalData("""{"found":true}"""));
-        Assert.AreEqual("[1]", DeleteAccountCommandHandler.WithoutPersonalData("[1]"));
+        Assert.AreEqual("""{"sessionId":"s"}""", AccountAuditTrail.WithoutPersonalData("""{"sessionId":"s","deviceName":"Laptop"}"""));
+        Assert.AreEqual("""{"found":true}""", AccountAuditTrail.WithoutPersonalData("""{"found":true}"""));
+        Assert.AreEqual("[1]", AccountAuditTrail.WithoutPersonalData("[1]"));
     }
 
     private Task<AccountDeletionBlockersDto> BlockersAsync()

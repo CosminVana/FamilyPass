@@ -280,11 +280,15 @@ Both are JSON documents, padded and encrypted under the vault key:
 { "name": "Parents only", "icon": "lock", "colour": "#3366cc", "type": "family", "owner": "<familyId or userId>" }
 
 // EncryptedRoster
-{ "members": [ { "userId": "…", "permission": "manage", "fingerprint": "…" } ] }
+{
+  "members": [ { "userId": "…", "permission": "manage", "fingerprint": "…", "expiresAt": "2027-01-01T00:00:00.000Z" } ],
+  "removed": [ { "userId": "…", "keyVersion": 3 } ]
+}
 ```
 
 - `type` and `owner` repeat the plaintext columns of `Vaults`. The client checks that they match, so the server cannot present a shared vault as the user's personal one.
-- The **roster** is the authoritative member list of the vault (7.6). The API lets only `Manage` members upload it, and the server cannot produce one because it has no vault key. `fingerprint` is the recipient's fingerprint as verified by the manager who invited them.
+- The **roster** is the authoritative member list of the vault (7.6). The API lets only `Manage` members upload it, and the server cannot produce one because it has no vault key. `fingerprint` is the recipient's fingerprint as verified by the manager who invited them. `expiresAt` is the access end a manager set, and is left out when there is none.
+- `removed` lists people a manager removed, with the vault's key version at that moment. They may hold that key, whatever status the server gave them. It is left out when empty and keeps the latest 200 people. Inviting someone again takes them off it.
 
 ---
 
@@ -325,7 +329,7 @@ All IDs are `uniqueidentifier`. All crypto values are `varbinary` in the format 
 | PublicKeySignature | varbinary(64) | Ed25519 self-signature over the `keys` string (5.5) |
 | EncryptedPrivateEncryptionKey | varbinary(73) | Under AK |
 | EncryptedPrivateSigningKey | varbinary(73) | 32-byte Ed25519 seed under AK |
-| EncryptedContacts | varbinary(max) null | User's pinned fingerprints of other users and the known vaults, under AK (see 7.6) |
+| EncryptedContacts | varbinary(max) null | User's pinned fingerprints of other users and the known vaults, under AK (see 7.6). Created at registration; clients refuse a missing one |
 | UpdatedAt, RowVersion | | |
 
 **Families**
@@ -438,10 +442,12 @@ Conventions: "client" = React app, "API" = ASP.NET Core. Steps marked 🔒 happe
 2. 🔒 Client checks the master password's strength (e.g. `zxcvbn` score ≥ 3, recommended passphrase ≥ 4 words / 14+ chars) and that **master password ≠ login password** (checked again at every unlock, 7.2).
 3. Client states plainly that **a forgotten master password cannot be recovered by anyone, and the vaults are then lost**, and the user must explicitly acknowledge it (for example by ticking a box with that sentence).
 4. 🔒 Client generates: salt, AK, X25519 key pair, Ed25519 seed + key pair, Personal vault ID + VK.
-5. 🔒 Client derives MK = Argon2id(MP, salt) with its built-in defaults (5.1) and AuthK from AK (7.16), and builds `EncryptedAccountKey`, encrypted private keys, the public-key self-signature, and its own `VaultMember` row for the personal vault (VK under AK) + encrypted vault metadata and roster (only the user, `Manage`).
+5. 🔒 Client derives MK = Argon2id(MP, salt) with its built-in defaults (5.1) and AuthK from AK (7.16), and builds `EncryptedAccountKey`, encrypted private keys, the public-key self-signature, its own `VaultMember` row for the personal vault (VK under AK) + encrypted vault metadata and roster (only the user, `Manage`), and an empty contacts document (7.6).
 6. Client sends **one request**: `POST /auth/register` with email, login password, AuthK and the key bundle. The master password, MK and AK are never sent.
 7. API creates the Identity user, `UserKeys` (storing SHA-256 of AuthK), the Personal vault and the `VaultMember` row in **one transaction**. It validates the KDF range, blob sizes and the self-signature. The account starts **unconfirmed** and a confirmation link is emailed (8.1).
-   - **Email that already has an account:** the API changes nothing, emails the owner "Someone tried to create an account with your email", and answers the same `200` after the same password checks and Argon2id work. The form doesn't reveal which emails have accounts.
+   - **Confirming needs the mailbox and the login password:** the link alone confirms nothing. The page asks for the login password of that registration, so the owner of the mailbox can't activate an account somebody else created, and that person can't activate it without the mailbox. Wrong passwords count towards the lockout (8.1).
+   - **Email with an unconfirmed registration:** the new registration replaces the old one, in the same transaction, and older links stop working. An account that is still unconfirmed after 3 days is deleted by a daily job. Nobody can reserve an address they don't own.
+   - **Email that already has a confirmed account:** the API changes nothing, emails the owner "Someone tried to create an account with your email", and answers the same `200` after the same password checks and Argon2id work. The form doesn't reveal which emails have accounts.
 8. 🔒 Client wipes **every** generated secret (MP, MK, AK, private keys, VK) and shows "Check your inbox". It does **not** sign in: the email must be confirmed first, and an email that already had an account gets the same answer, so a sign-in attempt could only fail or mislead. The first login and unlock (7.2) derive the keys again from the master password.
 
 ### 7.2 Login and unlock (any device)
@@ -485,6 +491,7 @@ Wiping is **best effort** in a browser: key buffers (`Uint8Array`) can be zeroed
 2. `POST /vaults/{vaultId}/items` with `{ id, folderId, encryptedItemKey, itemKeyVaultKeyVersion, encryptedPayload }`. The client generates the item ID because it is part of the AAD.
 3. API checks: caller has `Edit` or `Manage` on the vault, `itemKeyVaultKeyVersion == CurrentKeyVersion`, blob sizes within limits, the folder is in the same vault, the ID is new.
 4. Edit: 🔒 re-encrypt the payload with the **same IK** and `revision + 1`. `PUT` with `RowVersion`, and the API copies the old payload into `ItemRevisions`. On a concurrency conflict, the client reloads, shows the conflict and merges.
+5. **Only the vault's current key version counts.** A rotation replaces every item and folder in one transaction, so 🔒 the client opens, edits and re-encrypts only those at `CurrentKeyVersion`. Any other item is shown as damaged, with its history, and any other folder has no name. The API refuses to edit an item whose `ItemKeyVaultKeyVersion` isn't the current one. When the key changes while an item is being edited, the client fetches the item again before saving.
 
 Changing a shared password (for example, the Wi-Fi password) is just an item edit. History lets family members see the previous value.
 
@@ -523,11 +530,15 @@ sequenceDiagram
 Two separate things are checked: that the public keys really belong to that person (**fingerprints**), and that a manager really added that person (the **roster**).
 
 - **Fingerprints:** computed as in 5.5, shown as 8 groups of 5 digits or a short word list. Family members can compare them in person once. After that, the client **pins** them in the user's `EncryptedContacts` blob, so pins follow the user across devices. The server cannot read or edit them.
+- **Known email, other account:** pins are stored by user ID, but the client also compares the email. If a known email leads to another user ID, or to another person the user already knows, the person counts as **changed**: sharing is blocked, the old pin stays, and the user must compare. This also covers an account that was deleted and registered again, and a contact who changed their email. After a comparison the email belongs to the compared account.
+- **Contacts can't be taken away silently:** the contacts document contains a version that rises with every save. It is authenticated with the rest of the document, so the server can't change it. Each device remembers the highest version it has seen and refuses an older document. It also refuses a missing document (registration creates the first one) and one that doesn't open. While the document is refused, nobody is trusted and nothing is shared. The app says so after unlock, and only the user can start a new list or accept the older one. When a save conflicts with another device, both lists are **merged**: a pin, rejection or vault record in memory is never dropped because the other list lacks it, and a decision always wins over trust on first use. A removed pin is recorded as removed, so a merge doesn't bring it back. **A new device, or one whose browser data was cleared, has no remembered version, so it can't tell that a document is old.** It still refuses a missing one.
 - **Trust on first use:** a person whose fingerprint wasn't compared can be pinned, but **only if the user chose them**: someone they look up or pick to share with, or whose vault key they accept. People the **server** names (vault members, granters, accepted family invitations) are looked up and compared, never pinned by that. Otherwise the server could get a stranger pinned and skip the approval below. A **changed** fingerprint for a known contact must show a prominent warning and block automatic confirmation.
 - **Roster:** the vault's encrypted member list (5.6) is the authority on who should hold the key.
   - A manager's client wraps the VK **only** for users in the roster whose current fingerprint matches their roster entry. A user the server lists but the roster doesn't is never confirmed, and the client shows a warning. Without this, a malicious server could create a pending membership for a real, pinned user nobody invited (for example a child in "Parents only") and have it confirmed automatically.
-  - Every member's client compares the server's `VaultMember` rows (users and permissions) with the roster when it opens the vault, and warns about any user or permission the roster doesn't have. Users the roster lists but the server no longer does are normal: they were removed and the next rotation drops them (7.7).
-  - Permission changes update the roster and the `VaultMember` row in one request.
+  - Every member's client compares the server's `VaultMember` rows (users and permissions) with the roster when it opens the vault, and warns about any user or permission the roster doesn't have. A user on the `removed` list whom the server lists again is flagged as removed. Users the roster lists but the server no longer does left, expired or declined: that is an unfinished removal, and the next rotation drops them (7.7).
+  - Permission and access end changes update the roster and the `VaultMember` row in one request. A person whose `expiresAt` has passed gets no key, even if the server still lists them.
+  - Removing one person from a vault moves them to `removed` in the same request, so from then on no manager's client gives them a key. If the roster changed on another device meanwhile, the client repeats the removal without a roster, because ending the access comes first, and the rotation records it.
+  - When a manager's client sees that the server no longer lists someone on the roster (they left, declined or expired, or were removed from the family), it moves them to `removed` right away with `PUT /vaults/{id}/roster`, before it delivers any key. Coming back needs a new invitation from a manager.
 - **Auto-confirm:** for convenience, a manager's client confirms pending members automatically on unlock when the roster check passes. The roster records the fingerprint verified at invite time, so any manager can confirm, not only the one who invited.
 - **Checking a sealed key (recipient):** there is one way for a sealed key to enter the key ring, and it runs every check every time, whatever the key ring already holds:
   1. The vault isn't personal, and the granter's fingerprint isn't changed or rejected.
@@ -552,13 +563,19 @@ Two separate things are checked: that the public keys really belong to that pers
 2. A `Manage` member's client performs the **rotation**: **immediately** if the remover is a manager (it is part of the same UI action), otherwise at the next unlock of any `Manage` member:
    1. 🔒 Generate VK version `n+1`.
    2. 🔒 For every item, **trashed items included**: **generate a new IK and re-encrypt the payload and its revisions**. Family vaults hold tens or hundreds of items, so this is cheap, and it means the removed user's cached IKs become useless.
-   3. 🔒 Re-encrypt folder names, vault metadata and the **roster without the removed user**.
+   3. 🔒 Re-encrypt folder names, vault metadata and the **roster without the removed user**, who moves to its `removed` list.
    4. 🔒 Wrap VK `n+1` for every remaining member that is both on the server's list and in the roster (own copy under AK; others as sealed + signed grants). If the server lists a member the roster doesn't have, stop and warn (7.6).
+      The removed user's ID is passed to the rotation. If the server **still lists** them, or anyone on the `removed` list or past their access end, the client stops, sends no key and names the person. This check runs again on every retry.
    5. One request: `POST /vaults/{id}/rotate` with `expectedKeyVersion = n` and all of the above. This request can be large, so give this one endpoint a higher request size limit.
 3. API validates **in one transaction**: caller is `Manage`; `expectedKeyVersion` matches; the request contains exactly one envelope per current member and exactly one re-encrypted entry per current item (trashed included), revision and folder; `RosterVersion` increases by exactly 1. Otherwise it rejects with 409 and the client retries. Then it bumps `CurrentKeyVersion` and clears `RotationPending`.
+   🔒 Each client wipes the older vault keys and the item keys under them as soon as it has the new version: the rotating client right after the request, the others when the vault passes its checks (7.6) with the new key. It doesn't load an older version again in that session.
 4. 🔒 The client then shows "**Ana had access to these 23 items. Change these passwords at the actual services.**" Crypto cannot make someone forget a password they saw.
 
-While `RotationPending` is set, clients still read and write with the old key (the removed user has no server access anyway). They show a banner on the vault, and managers see a "Finish removing Ana" action. Rotation is a defence against a removed user who later gets a database copy, so secrets saved before it completes are only as safe as the old key. That is why the remover's client rotates immediately when it can.
+**Every removal changes the key**, also for someone the server calls invited or waiting for the key: the client doesn't rely on that status.
+
+**Unfinished removals are worked out on the device.** `RotationPending` is only a hint: a removal also counts as unfinished when the roster lists someone the server doesn't, when someone's access end has passed, or when a person on the `removed` list may still hold the current key. A cleared flag therefore hides nothing from the managers.
+
+Until the rotation, clients still read and write with the old key (the removed user has no server access anyway). They show a banner on the vault, and managers see a "Finish removing" action. It first shows **who will get the new key and who loses access**, and asks. The rotation then stops if the key holders differ from the people confirmed. Rotation is a defence against a removed user who later gets a database copy, so secrets saved before it completes are only as safe as the old key. That is why the remover's client rotates immediately when it can.
 
 **Family-level removal** = remove the user from every vault of that family (each becomes `RotationPending`) + delete the `FamilyMember` row. Shared vaults owned by the removed user are unaffected; they are not family property.
 
@@ -622,7 +639,7 @@ Pure Identity, **no vault crypto involved**:
 
 1. 🔒 Decrypt everything needed with the current keys.
 2. 🔒 Generate new AK and new key pairs. Wrap AK under MK' (new master password, built-in KDF defaults). Derive the new AuthK'.
-3. 🔒 Re-wrap the user's own copy of every VK under the new AK. Re-encrypt `EncryptedContacts` under it too, keeping the pins and the known vaults (7.6), with the new versions, key hashes and managers of the vaults rotated in step 4.
+3. 🔒 Re-wrap the user's own copy of every VK under the new AK. Re-encrypt `EncryptedContacts` under it too, keeping the pins and the known vaults (7.6), with the next document version and the new versions, key hashes and managers of the vaults rotated in step 4.
 4. 🔒 For every vault the user **manages**, perform a vault rotation (7.7), updating the user's own roster entry with the new fingerprint. Vaults they don't manage are flagged `RotationPending` so their managers rotate them.
 5. `POST /account/keys/rotate` with the **current** auth key, the new AuthK' and `expectedAccountKeyVersion`. API checks the self-signature, swaps everything in one transaction and bumps `AccountKeyVersion`.
 6. Revoke all other sessions.
@@ -676,7 +693,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - **Signing out other devices** (`DELETE /account/sessions/{id}`, `DELETE /account/sessions?except=current`) is **not** exempt: it needs the auth key like any other change. Someone who only has the login password can still sign out every other session by changing the login password, which is exempt and revokes all other refresh tokens (7.11).
 - Implement it as **one check in the command pipeline**, with the allow-list next to it, not in each handler. That way a new endpoint can't forget it. A missing or wrong auth key returns 403.
 - A wrong auth key on a valid session means someone has the login password but not the master password: audit it and email the user.
-- Background jobs (access expiry 7.8, trash purge after 30 days) run without it: they only carry out what a user set up earlier with their auth key.
+- Background jobs (access expiry 7.8, trash purge after 30 days) run without it: they only carry out what a user set up earlier with their auth key. The clean-up of unconfirmed accounts (7.1) also runs without it: nobody ever signed in to them.
 - `GET` requests don't need it: they return only ciphertext and metadata.
 - AuthK is a long-lived secret: HTTPS only, never logged (exclude the header from request logging, 8.1), never persisted on the client. It changes only when AK changes (7.12), so after a suspected leak, rotate the account key.
 - It is not a login factor: these endpoints still require the access token, and step-up authentication where 8.1 lists it.
@@ -693,7 +710,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - Refuse account deletion while the user owns any vault or has any vault membership (7.15). Refuse family deletion while the family has vaults.
 - Validate the **shape** of crypto blobs (version byte, exact lengths for wrapped keys, maximum size for payloads, e.g. 64 KiB), but never try to interpret them.
 - Enforce the **KDF range** (5.1).
-- Validate **key versions** on every write (`itemKeyVaultKeyVersion == CurrentKeyVersion`), that `RosterVersion` increases by exactly 1, and the **completeness** of rotation requests (members, items including trashed ones, revisions, folders).
+- Validate **key versions** on every write (`itemKeyVaultKeyVersion == CurrentKeyVersion`), also of the stored item on an edit, that `RosterVersion` increases by exactly 1, and the **completeness** of rotation requests (members, items including trashed ones, revisions, folders).
 - Validate **references**: an item's folder and a folder's parent belong to the same vault, folders have no cycles, client-generated IDs are new (409 otherwise).
 - **Verify the Ed25519 signatures** it can (self-signatures at registration and key rotation, grant signatures when a member is confirmed) and reject invalid ones. This is a sanity check against buggy clients; clients do their own verification.
 - Use **optimistic concurrency** (`rowversion`) for items, vaults and user keys.
@@ -711,8 +728,8 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - Keep all crypto in one module (`src/crypto/`) on top of `libsodium-wrappers-sumo`. The **KDF defaults and range, AAD strings and signed-message formats are constants in that module**; never take them from the server.
 - Run Argon2id in a Web Worker. Pad every plaintext before encryption (5.4).
 - Keep keys and decrypted items **out of Redux / any store that devtools or persistence can see**. Hold keys in a module-scoped key ring object; components get decrypted view models only.
-- **Never persist** the master password, MK, AK, AuthK, private keys, VKs, IKs or plaintext items: no `localStorage`, `sessionStorage`, `IndexedDB`, cookies or URL. If offline mode comes later, cache **ciphertext only**.
-- On every vault open: compare the server's member list with the roster, and the vault's type and owner with its encrypted metadata. Reject a `RosterVersion` or key version lower than one already seen, in this session or recorded in the known vaults. Warn about any difference (7.6).
+- **Never persist** the master password, MK, AK, AuthK, private keys, VKs, IKs or plaintext items: no `localStorage`, `sessionStorage`, `IndexedDB`, cookies or URL. The only value kept in browser storage is the highest version of the contacts document seen for each user ID (7.6), which isn't secret. If offline mode comes later, cache **ciphertext only**.
+- On every vault open: compare the server's member list with the roster, and the vault's type and owner with its encrypted metadata. Reject a `RosterVersion` or key version lower than one already seen, in this session or recorded in the known vaults. Warn about any difference (7.6), and offer to finish a removal whenever the comparison shows one, whatever `RotationPending` says (7.7).
 - Open only own copies of vault keys at unlock (7.2). Use a sealed vault key only after every check of 7.6, and never pin a person only because the server named them.
 - Auto-lock and wipe keys (7.3). Clear the clipboard ~30 s after copying a password (best effort: browsers only allow it while the page has focus).
 - Strict **Content Security Policy** (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'`), no third-party scripts/analytics/fonts from CDNs, keep `minimumReleaseAge` and `npm ci` with the lockfile. `'unsafe-inline'` is for styles only, because CSS-in-JS libraries inject `<style>` tags; it does not allow inline scripts. Trusted Types makes the browser block raw HTML strings written into the page (`innerHTML` and similar), the usual XSS entry point.
@@ -725,7 +742,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 | Area | Setting |
 |---|---|
 | Login password | At least 12 characters, checked against breached passwords (Have I Been Pwned, only the first five characters of the hash leave the API) |
-| Lockout | 5 wrong attempts lock sign-in for 15 minutes. Email confirmation is required |
+| Lockout | 5 wrong attempts lock sign-in for 15 minutes. Email confirmation is required, with the login password. Unconfirmed accounts are deleted after 3 days |
 | Login password hash | Argon2id (7.11) |
 | Secrets | User-secrets locally, environment variables or a key vault when deployed. Never in `appsettings.json`. New ones for every environment |
 | CORS | Exact front-end origins, `https` outside Development |

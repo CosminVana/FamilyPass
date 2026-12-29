@@ -6,11 +6,16 @@ export {
   type VaultSummary,
 } from './common';
 export {
+  accessEnded,
   hasSealedGrant,
+  hasUnfinishedRemoval,
   isRollback,
   type MemberIssue,
   metadataMatches,
+  missingFromServer,
+  peopleLosingAccess,
   rememberVersions,
+  type RemovedMember,
   rosterIssues,
   type RosterMember,
   rosterSchema,

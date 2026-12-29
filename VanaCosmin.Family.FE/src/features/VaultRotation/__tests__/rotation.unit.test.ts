@@ -34,7 +34,7 @@ import {
 import { makeTestVault } from '~/test/items';
 
 import { RETRY, retryOnConflict } from '../rotateVault';
-import { buildRotation, type RotationRecipient, RotationStop } from '../rotation';
+import { buildRotation, memberListStop, type RotationRecipient, RotationStop } from '../rotation';
 
 const CAROL = '33333333-4444-4555-8666-777777777777';
 const FOLDER = '01234567-89ab-4def-8123-456789abcdef';
@@ -187,6 +187,7 @@ describe('buildRotation', () => {
       aadVaultRoster(TEST_VAULT_ID, 2, 5),
     );
     expect(roster.members.map((entry) => entry.userId)).toEqual([TEST_USER_ID, TEST_OTHER_USER_ID]);
+    expect(roster.removed).toEqual([{ userId: CAROL, keyVersion: 1 }]);
     expect(built.report).toEqual([
       {
         id: TEST_ITEM_ID,
@@ -293,6 +294,34 @@ describe('buildRotation', () => {
     );
   });
 
+  it('does not carry items and folders of an earlier key version into the new key', () => {
+    const { snapshot, recipients } = setup();
+    const roster: VaultRoster['members'] = [
+      { userId: TEST_USER_ID, permission: 'manage', fingerprint: 'fp-alice' },
+      { userId: TEST_OTHER_USER_ID, permission: 'edit', fingerprint: bobFingerprint() },
+    ];
+    const { vault } = makeTestVault({ keyVersion: 2, rosterVersion: 5, roster });
+
+    const built = buildRotation(
+      TEST_VAULT_ID,
+      {
+        ...snapshot,
+        currentKeyVersion: 2,
+        rosterVersion: 5,
+        encryptedMetadata: vault.encryptedMetadata,
+        encryptedRoster: vault.encryptedRoster,
+      },
+      recipients,
+    );
+
+    const [item] = snapshot.items;
+    expect(built.report).toEqual([]);
+    expect(built.unreadable).toBe(3);
+    expect(built.request.items[0].encryptedPayload).toBe(item.encryptedPayload);
+    expect(built.request.items[0].revisions).toEqual(item.revisions);
+    expect(built.request.folders[0].encryptedName).toBe(snapshot.folders[0].encryptedName);
+  });
+
   it('keeps blobs that were already unreadable as they are', () => {
     const { snapshot, recipients } = setup();
     const damaged = { revision: 1, encryptedPayload: toBase64(new Uint8Array(80).fill(1)) };
@@ -305,6 +334,52 @@ describe('buildRotation', () => {
 
     expect(built.unreadable).toBe(1);
     expect(built.request.items[0].revisions[0].encryptedPayload).toBe(damaged.encryptedPayload);
+  });
+});
+
+describe('memberListStop', () => {
+  const self = { userId: TEST_USER_ID, permission: 'manage' as const, fingerprint: 'fp-alice' };
+  const other = { userId: TEST_OTHER_USER_ID, permission: 'edit' as const, fingerprint: 'fp-bob' };
+  const roster = { members: [self, other], removed: [] };
+  const listed = [member(TEST_USER_ID), member(TEST_OTHER_USER_ID)];
+  const now = new Date('2027-01-01T12:00:00Z');
+
+  it('accepts exactly the people that were confirmed', () => {
+    expect(memberListStop(roster, listed)).toBeUndefined();
+    expect(
+      memberListStop(roster, listed, {
+        confirmed: [TEST_USER_ID, TEST_OTHER_USER_ID.toUpperCase()],
+      }),
+    ).toBeUndefined();
+  });
+
+  it('stops when someone would get the key, or miss it, without having been confirmed', () => {
+    expect(memberListStop(roster, listed, { confirmed: [TEST_USER_ID] })?.reason).toBe(
+      'listChanged',
+    );
+    expect(
+      memberListStop(roster, [listed[0]], { confirmed: [TEST_USER_ID, TEST_OTHER_USER_ID] })
+        ?.reason,
+    ).toBe('listChanged');
+  });
+
+  it('stops for a removed person in any status, on every device that reads the roster', () => {
+    const removed = { members: [self], removed: [{ userId: CAROL, keyVersion: 1 }] };
+
+    for (const status of ['Active', 'PendingKey', 'Invited'] as const)
+      expect(memberListStop(removed, [listed[0], member(CAROL, status)])).toMatchObject({
+        reason: 'stillListed',
+        personName: 'Carol',
+      });
+  });
+
+  it('stops for someone the server keeps listing after their access end', () => {
+    const until = (expiresAt: string) => ({ ...roster, members: [self, { ...other, expiresAt }] });
+
+    expect(memberListStop(until('2027-01-01T00:00:00Z'), listed, {}, now)?.reason).toBe(
+      'stillListed',
+    );
+    expect(memberListStop(until('2027-01-02T00:00:00Z'), listed, {}, now)).toBeUndefined();
   });
 });
 

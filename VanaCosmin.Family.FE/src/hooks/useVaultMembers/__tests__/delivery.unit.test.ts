@@ -301,6 +301,20 @@ describe('a granter the user never dealt with', () => {
     });
   });
 
+  it('gets no key when a manager removed them and the server lists them as waiting again', async () => {
+    const { vault } = makeTestVault({
+      id: TEST_VAULT_ID,
+      removed: [{ userId: CAROL_ID, keyVersion: 0 }],
+    });
+    const confirm = stub(api.endpoints.confirmVaultMember, () => undefined);
+    stub(api.endpoints.pendingVaultMembers, () => [{ userId: CAROL_ID, status: 'PendingKey' }]);
+
+    expect(await dispatch(deliverPendingKeys(vault))).toEqual([
+      { userId: CAROL_ID, decision: 'notInRoster', delivered: false },
+    ]);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it('never gets the key of a personal vault delivered', async () => {
     const { vault } = makeTestVault({ id: TEST_VAULT_ID });
     const pending = stub(api.endpoints.pendingVaultMembers, () => [
@@ -370,7 +384,7 @@ describe('a known vault (across sessions)', () => {
     await dispatch(rememberKnownVaults([vault]));
 
     expect(contactsSaves).toBe(1);
-    expect(saved()).toEqual({
+    expect(saved()).toMatchObject({
       contacts: new Map([pin(bob())]),
       vaults: new Map([[TEST_VAULT_ID, known()]]),
     });

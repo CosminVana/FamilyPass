@@ -5,7 +5,7 @@ import { useVaultSummaries, type VaultSummary } from '~/hooks/useVaultSummaries'
 import { type ItemResponse, useAllItemsQuery, useVaultsQuery } from '~/store';
 
 import { type DecryptedItem, decryptItems } from './itemCrypto';
-import { rebindEntry } from './rebind';
+import { isBehind, keyVersionsOf, rebindEntry } from './rebind';
 import { useVaultDataStore } from './useVaultDataStore';
 
 export interface AllDecryptedItems {
@@ -27,6 +27,7 @@ export function useAllDecryptedItems({ deleted = false } = {}): AllDecryptedItem
   const vaultsQuery = useVaultsQuery();
   const { vaults: summaries, usable: active } = useVaultSummaries();
   const vaultIds = useMemo(() => active.map((vault) => vault.id), [active]);
+  const keyVersions = useMemo(() => keyVersionsOf(active), [active]);
   const hasVaults = vaultIds.length > 0;
 
   const itemsQuery = useAllItemsQuery({ vaultIds, deleted }, { skip: !hasVaults });
@@ -34,13 +35,18 @@ export function useAllDecryptedItems({ deleted = false } = {}): AllDecryptedItem
 
   const storeKey = deleted ? TRASH_STORE_KEY : STORE_KEY;
   const entry = useSyncExternalStore(store.subscribe, () => store.get(storeKey));
-  const current = useMemo(() => rebindEntry(entry, source), [entry, source]);
+  const current = useMemo(
+    () => rebindEntry(entry, source, keyVersions),
+    [entry, source, keyVersions],
+  );
   useEffect(() => {
     if (!unlocked || !source) return;
 
     const previous = store.get(storeKey);
     const rebound =
-      previous && previous.source !== source ? rebindEntry(previous, source) : undefined;
+      previous && previous.source !== source
+        ? rebindEntry(previous, source, keyVersions)
+        : undefined;
     if (rebound) {
       store.set(storeKey, rebound);
       return;
@@ -55,14 +61,16 @@ export function useAllDecryptedItems({ deleted = false } = {}): AllDecryptedItem
         ),
       ),
     ).then((decrypted) => {
-      if (!cancelled) store.set(storeKey, { source, items: decrypted.flat() });
+      if (!cancelled) store.set(storeKey, { source, keyVersions, items: decrypted.flat() });
     });
     return () => {
       cancelled = true;
     };
-  }, [unlocked, active, source, store, storeKey]);
+  }, [unlocked, active, keyVersions, source, store, storeKey]);
 
-  const isFresh = !!current;
+  const isCatchingUp =
+    !!source && (itemsQuery.isFetching || vaultsQuery.isFetching) && isBehind(source, keyVersions);
+  const isFresh = !!current && !isCatchingUp;
 
   return {
     items: hasVaults && current ? current.items : [],

@@ -7,7 +7,13 @@ export interface VaultMetadata {
 }
 
 export interface VaultRoster {
-  members: { userId: string; permission: 'view' | 'edit' | 'manage'; fingerprint: string }[];
+  members: {
+    userId: string;
+    permission: 'view' | 'edit' | 'manage';
+    fingerprint: string;
+    expiresAt?: string | null;
+  }[];
+  removed?: { userId: string; keyVersion: number }[];
 }
 
 export interface FolderName {
@@ -22,6 +28,7 @@ export interface PinnedContact {
   pinnedAt: string;
   verifiedAt?: string;
   email?: string;
+  formerEmail?: string;
 }
 
 export interface KnownVault {
@@ -32,6 +39,8 @@ export interface KnownVault {
 }
 
 export interface ContactsDocument {
+  version?: number;
   contacts: Record<string, PinnedContact>;
   vaults?: Record<string, KnownVault>;
+  forgotten?: Record<string, string>;
 }

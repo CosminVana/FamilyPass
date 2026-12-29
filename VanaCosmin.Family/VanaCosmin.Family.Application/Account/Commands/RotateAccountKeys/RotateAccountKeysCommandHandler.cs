@@ -43,8 +43,6 @@ public class RotateAccountKeysCommandHandler(
                 SignedMessages.PublicKeys(userId, newVersion, dto.PublicEncryptionKey, dto.PublicSigningKey),
                 dto.PublicKeySignature))
             return Failed(nameof(AccountKeyRotationDto.PublicKeySignature), AccountErrors.RotationSignature);
-        if (keys.EncryptedContacts is not null && dto.EncryptedContacts is null)
-            return Failed(nameof(AccountKeyRotationDto.EncryptedContacts), AccountErrors.RotationContacts);
 
         var memberships = await applicationDbContext.VaultMembers
             .Where(m => m.UserId == userId && m.Status == VaultMemberStatus.Active && (m.ExpiresAt == null || m.ExpiresAt > now))

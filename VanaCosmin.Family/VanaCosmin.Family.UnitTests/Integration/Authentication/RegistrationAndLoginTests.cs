@@ -68,6 +68,7 @@ public sealed class RegistrationAndLoginTests : IDisposable
         new(UserManager(), _context,
             new AuditService(_context, Substitute.For<IRequestInfoService>(), Substitute.For<ICurrentUserService>(), _time),
             _email, new EmailConfirmationService(UserManager(), _email, new FrontendConfig { BaseUrl = "https://app.test" }),
+            new UnconfirmedAccountRemover(UserManager(), _context),
             new RegistrationConfig { AutoConfirmEmail = autoConfirmEmail }, _time);
 
     private Task<CommandResponse> Register(UserRegistrationCommand command) =>
@@ -127,7 +128,7 @@ public sealed class RegistrationAndLoginTests : IDisposable
         CollectionAssert.AreEqual(bundle.PublicKeySignature, keys.PublicKeySignature);
         CollectionAssert.AreEqual(bundle.EncryptedPrivateEncryptionKey, keys.EncryptedPrivateEncryptionKey);
         CollectionAssert.AreEqual(bundle.EncryptedPrivateSigningKey, keys.EncryptedPrivateSigningKey);
-        Assert.IsNull(keys.EncryptedContacts);
+        CollectionAssert.AreEqual(bundle.EncryptedContacts, keys.EncryptedContacts);
         Assert.AreEqual(_time.GetUtcNow().UtcDateTime, keys.UpdatedAt);
         Assert.IsNotEmpty(keys.RowVersion);
 
@@ -387,5 +388,60 @@ public sealed class RegistrationAndLoginTests : IDisposable
         Assert.IsTrue((await Login(Password)).IsValid);
 
         StringAssert.StartsWith((await _context.Users.AsNoTracking().SingleAsync()).PasswordHash, "$argon2id$");
+    }
+
+    private Task<CommandResponse> RegisterUnconfirmed(UserRegistrationCommand command) =>
+        Handler(autoConfirmEmail: false).Handle(command, CancellationToken.None);
+
+    [TestMethod]
+    public async Task A_new_registration_replaces_an_unconfirmed_one_completely()
+    {
+        var first = TestRegistration.Command(loginPassword: "another long passphrase");
+        var second = TestRegistration.Command(email: "ANA@example.com");
+        await RegisterUnconfirmed(first);
+        _context.ChangeTracker.Clear();
+
+        var response = await RegisterUnconfirmed(second);
+
+        Assert.IsTrue(response.IsValid);
+        await using var fresh = _factory.CreateContext();
+        Assert.AreEqual(second.KeyBundle.UserId, (await fresh.Users.SingleAsync()).Id);
+        Assert.AreEqual(second.KeyBundle.UserId, (await fresh.UserKeys.SingleAsync()).UserId);
+        Assert.AreEqual(second.KeyBundle.UserId, (await fresh.UserRoles.SingleAsync()).UserId);
+        Assert.AreEqual(second.KeyBundle.PersonalVault.Id, (await fresh.Vaults.SingleAsync()).Id);
+        Assert.AreEqual(second.KeyBundle.UserId, (await fresh.VaultMembers.SingleAsync()).UserId);
+        var confirmation = EmailTemplates.ConfirmEmail(Email, new Uri("https://app.test"));
+        _email.Received(2).Enqueue(Arg.Is<EmailMessage>(m => m.Subject == confirmation.Subject));
+    }
+
+    [TestMethod]
+    public async Task A_repeated_registration_with_the_same_ids_replaces_the_unconfirmed_one()
+    {
+        var command = TestRegistration.Command();
+        await RegisterUnconfirmed(command);
+        _context.ChangeTracker.Clear();
+
+        Assert.IsTrue((await RegisterUnconfirmed(command)).IsValid);
+
+        await using var fresh = _factory.CreateContext();
+        Assert.AreEqual(command.KeyBundle.UserId, (await fresh.Users.SingleAsync()).Id);
+    }
+
+    [TestMethod]
+    public async Task A_refused_registration_leaves_the_unconfirmed_one_in_place()
+    {
+        var first = TestRegistration.Command();
+        await RegisterUnconfirmed(first);
+        _context.ChangeTracker.Clear();
+        UseBreachedPassword("password1234");
+
+        var response = await RegisterUnconfirmed(TestRegistration.Command(loginPassword: "password1234"));
+
+        Assert.IsFalse(response.IsValid);
+        await using var fresh = _factory.CreateContext();
+        Assert.AreEqual(first.KeyBundle.UserId, (await fresh.Users.SingleAsync()).Id);
+        Assert.AreEqual(1, await fresh.Vaults.CountAsync());
+        Assert.AreEqual(1, await fresh.VaultMembers.CountAsync());
+        Assert.AreEqual(1, await fresh.UserKeys.CountAsync());
     }
 }

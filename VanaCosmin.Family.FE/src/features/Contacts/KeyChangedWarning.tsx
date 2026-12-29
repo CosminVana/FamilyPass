@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { Fingerprint } from '~/components/Fingerprint';
 import type { ResolvedPerson } from '~/hooks/useContacts';
 
+import { changeText } from './changeText';
 import { formatPinDate, personName } from './common';
 
 type Props = {
@@ -18,6 +19,10 @@ export const KeyChangedWarning = ({ person, compareTo, notNowTo }: Props) => {
   const { t } = useTranslation();
   const name = personName(person, t('personUnknown'));
   const pin = person.previousPin;
+  const text = changeText(person.change);
+  const fingerprintLabel =
+    (person.change ?? 'keys') === 'keys' ? 'keyChangedNewFingerprint' : 'verifyKeyFingerprintLabel';
+  const details = { name, email: person.email ?? name, before: pin?.email ?? name };
   const previousDate = formatPinDate(pin?.trust === 'verified' ? pin.verifiedAt : pin?.pinnedAt);
 
   return (
@@ -36,11 +41,11 @@ export const KeyChangedWarning = ({ person, compareTo, notNowTo }: Props) => {
         >
           <GppBadRounded aria-hidden="true" sx={{ fontSize: 48 }} />
           <Typography component="h2" variant="h6" color="inherit">
-            {t('keyChangedTitle', { name })}
+            {t(text.title, details)}
           </Typography>
         </Stack>
 
-        <Typography>{t('keyChangedExplanation', { name })}</Typography>
+        <Typography>{t(text.explanation, details)}</Typography>
 
         <Stack direction="row" gap={1.5} alignItems="flex-start">
           <BlockRounded aria-hidden="true" sx={{ color: 'textSafe.error', mt: 0.25 }} />
@@ -49,9 +54,9 @@ export const KeyChangedWarning = ({ person, compareTo, notNowTo }: Props) => {
 
         <Box>
           <Typography variant="subtitle2" component="p" sx={{ mb: 1 }}>
-            {t('keyChangedNewFingerprint', { name })}
+            {t(fingerprintLabel, { name })}
           </Typography>
-          <Fingerprint value={person.fingerprint} label={t('keyChangedNewFingerprint', { name })} />
+          <Fingerprint value={person.fingerprint} label={t(fingerprintLabel, { name })} />
           {previousDate && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
               {pin?.trust === 'verified'
@@ -62,7 +67,7 @@ export const KeyChangedWarning = ({ person, compareTo, notNowTo }: Props) => {
         </Box>
 
         <Typography variant="body2" color="text.secondary">
-          {t('keyChangedAdvice', { name })}
+          {t(text.advice, details)}
         </Typography>
 
         <Stack direction={{ xs: 'column-reverse', sm: 'row' }} justifyContent="flex-end" gap={1.5}>

@@ -1,6 +1,6 @@
 import {
   canShareWith,
-  compareWithPin,
+  comparePerson,
   loadContacts,
   pinOnFirstUse,
   type ResolvedPerson,
@@ -25,8 +25,7 @@ export const sendPlannedInvites =
         ? updateContacts((draft) => pinOnFirstUse(draft, person))
         : loadContacts(),
     );
-    if (!canShareWith(compareWithPin(pins.get(person.userId), person.fingerprint)))
-      return 'blocked';
+    if (!canShareWith(comparePerson(pins, person, { byEmail: true }).state)) return 'blocked';
 
     let failed = 0;
     for (const { userId, vault, permission } of invites) {

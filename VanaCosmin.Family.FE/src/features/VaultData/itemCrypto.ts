@@ -65,6 +65,14 @@ function openPayload(
   return parsed.success ? { payload: parsed.data } : { failure: 'format' };
 }
 
+function openItemKey(vault: VaultResponse, item: ItemResponse) {
+  const version = item.itemKeyVaultKeyVersion;
+  if (version !== vault.currentKeyVersion)
+    throw new CryptoError('The item is not under the current vault key.');
+  ensureVaultKey(vault, version);
+  keyRing.loadItemKey(item.vaultId, version, item.id, fromBase64(item.encryptedItemKey));
+}
+
 function decryptOne(vault: VaultResponse, item: ItemResponse): DecryptedItem {
   const broken = (reason: ItemFailure): BrokenItem => ({
     status: 'failed',
@@ -75,13 +83,7 @@ function decryptOne(vault: VaultResponse, item: ItemResponse): DecryptedItem {
   });
 
   try {
-    ensureVaultKey(vault, item.itemKeyVaultKeyVersion);
-    keyRing.loadItemKey(
-      item.vaultId,
-      item.itemKeyVaultKeyVersion,
-      item.id,
-      fromBase64(item.encryptedItemKey),
-    );
+    openItemKey(vault, item);
   } catch {
     return broken('key');
   }
@@ -145,13 +147,7 @@ export function decryptRevisions(
 ): DecryptedRevision[] {
   let keyOpened = true;
   try {
-    ensureVaultKey(vault, item.itemKeyVaultKeyVersion);
-    keyRing.loadItemKey(
-      item.vaultId,
-      item.itemKeyVaultKeyVersion,
-      item.id,
-      fromBase64(item.encryptedItemKey),
-    );
+    openItemKey(vault, item);
   } catch {
     keyOpened = false;
   }
@@ -192,7 +188,7 @@ export function encryptNewItem(
   ensureVaultKey(vault, keyVersion);
 
   const id = uuidv4();
-  keyRing.addItemKey(id, generateItemKey());
+  keyRing.addItemKey(vault.id, keyVersion, id, generateItemKey());
 
   return {
     id,
@@ -208,17 +204,13 @@ export function encryptNewItem(
 }
 
 export function encryptItemEdit(
+  vault: VaultResponse,
   item: ItemResponse,
   input: ItemPayloadInput,
   folderId: string | null = item.folderId,
 ): UpdateItemInput {
   const payload = itemPayloadSchema.parse(input);
-  keyRing.loadItemKey(
-    item.vaultId,
-    item.itemKeyVaultKeyVersion,
-    item.id,
-    fromBase64(item.encryptedItemKey),
-  );
+  openItemKey(vault, item);
 
   const revision = item.revision + 1;
   return {
@@ -239,7 +231,7 @@ export function encryptItemMove(
 ): MoveItemInput {
   const keyVersion = target.currentKeyVersion;
   ensureVaultKey(target, keyVersion);
-  keyRing.addItemKey(item.id, generateItemKey());
+  keyRing.addItemKey(target.id, keyVersion, item.id, generateItemKey());
 
   return {
     id: item.id,

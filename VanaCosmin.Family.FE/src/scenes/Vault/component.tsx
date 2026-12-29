@@ -49,8 +49,13 @@ import { DeleteVaultDialog, RenameVaultDialog } from '~/features/VaultForm';
 import { isPendingProblem, SealedKeyActions, VaultProblemAlert } from '~/features/VaultIntegrity';
 import { VaultPeople } from '~/features/VaultPeople';
 import {
+  FinishRemovalDialog,
+  previewRemoval,
+  type RemovalPreview,
+  type RotationLimits,
   type RotationOutcome,
   RotationProgressDialog,
+  rotationStopText,
   saveRemovalReport,
   useVaultRotation,
 } from '~/features/VaultRotation';
@@ -61,10 +66,17 @@ import { useVaultActions } from '~/hooks/useVaultActions';
 import {
   isOnlyManager,
   type MemberActionResult,
+  recordDepartures,
   useVaultMemberActions,
 } from '~/hooks/useVaultMembers';
-import { useVaultSummaries, type VaultSummary } from '~/hooks/useVaultSummaries';
 import {
+  missingFromServer,
+  peopleLosingAccess,
+  useVaultSummaries,
+  type VaultSummary,
+} from '~/hooks/useVaultSummaries';
+import {
+  useAppDispatch,
   useFamilyMembersQuery,
   useFamilyQuery,
   useVaultMembersQuery,
@@ -109,13 +121,7 @@ const LEAVE_RESULT: Record<MemberActionResult, string> = {
 
 const rotationNotice = (outcome: Exclude<RotationOutcome, { result: 'done' }>) =>
   outcome.result === 'stopped'
-    ? {
-        key:
-          outcome.reason === 'notInRoster'
-            ? 'rotationStoppedNotInRoster'
-            : 'rotationStoppedKeyChanged',
-        name: outcome.name,
-      }
+    ? { key: rotationStopText(outcome.reason), name: outcome.name }
     : { key: MEMBER_RESULT[outcome.result] };
 
 const SUCCESS_NOTICES = new Set([
@@ -137,6 +143,7 @@ export const Vault = () => {
   const theme = useTheme();
   const wide = useMediaQuery(theme.breakpoints.up('lg'));
   const navigate = useNavigate();
+  const dispatch = useAppDispatch();
   const { vaultId = '' } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const unlocked = useKeyRingUnlocked();
@@ -144,10 +151,12 @@ export const Vault = () => {
   const { vaults, blocked, isLoading } = useVaultSummaries();
   const data = useAllDecryptedItems();
   const { rename, remove } = useVaultActions();
-  const { cancelInvitation, changeAccess, removeMember, leave } = useVaultMemberActions();
+  const { changeAccess, removeMember, leave } = useVaultMemberActions();
   const { rotate, progress } = useVaultRotation();
   const [removing, setRemoving] = useState<VaultMemberResponse>();
   const [leaving, setLeaving] = useState(false);
+  const [finishing, setFinishing] = useState<RemovalPreview>();
+  const [preparing, setPreparing] = useState(false);
   const [noticeName, setNoticeName] = useState<string>();
   const location = useLocation();
   const [notice, setNotice] = useState(() => noticeKey(location.state as unknown));
@@ -173,9 +182,25 @@ export const Vault = () => {
   const { data: familyMembers } = useFamilyMembersQuery(familyId ?? '', {
     skip: !familyId || vault?.permission !== 'Manage',
   });
-  const { data: vaultMembers } = useVaultMembersQuery(vault?.id ?? '', {
-    skip: !familyId,
-  });
+  const { data: vaultMembers, isFetching: membersFetching } = useVaultMembersQuery(
+    vault?.id ?? '',
+    {
+      skip: !vault || !!vault.problem || vault.type === 'Personal',
+      refetchOnMountOrArgChange: true,
+    },
+  );
+  const departedVaultId =
+    vault &&
+    !vault.problem &&
+    vault.permission === 'Manage' &&
+    vaultMembers &&
+    !membersFetching &&
+    missingFromServer(vault.roster, vaultMembers).length > 0
+      ? vault.id
+      : undefined;
+  useEffect(() => {
+    if (departedVaultId) void dispatch(recordDepartures(departedVaultId));
+  }, [dispatch, departedVaultId]);
   const folderFilter = folders.find((folder) => folder.id === searchParams.get('folder'))?.id;
   const setFolderFilter = (folderId: string | undefined) =>
     setSearchParams(
@@ -274,35 +299,69 @@ export const Vault = () => {
         )
       : [];
 
-  const finishRemoval = async (removed?: VaultMemberResponse) => {
-    const outcome = await rotate(vault.id);
+  const removalPending =
+    vault.rotationPending ||
+    (!!vaultMembers &&
+      !membersFetching &&
+      peopleLosingAccess(vault, vaultMembers, new Date()).length > 0);
+
+  const showStop = (outcome: Exclude<RotationOutcome, { result: 'done' }>) => {
+    const message = rotationNotice(outcome);
+    setNoticeName(message.name);
+    setNotice(message.key);
+  };
+
+  const askToFinish = async () => {
+    setPreparing(true);
+    const preview = await dispatch(previewRemoval(vault));
+    setPreparing(false);
+    if (preview.result === 'ready') setFinishing(preview.preview);
+    else showStop(preview);
+  };
+
+  const finishRemoval = async (limits: RotationLimits, removed?: VaultMemberResponse) => {
+    const outcome = await rotate(vault.id, limits);
     if (outcome.result === 'done') {
-      if (removed) {
+      if (removed?.status === 'Active') {
         saveRemovalReport(vault.id, removed.userId, {
           name: nameOf(removed),
           items: outcome.report,
         });
         void navigate(`/vaults/${vault.id}/removed/${removed.userId}`);
       } else {
-        setNotice('vaultRotated');
+        setNotice(
+          removed
+            ? removed.status === 'Invited'
+              ? 'invitationCancelled'
+              : 'vaultMemberRemoved'
+            : 'vaultRotated',
+        );
       }
       return;
     }
-    const message = rotationNotice(outcome);
-    setNoticeName(message.name);
-    setNotice(message.key);
+    showStop(outcome);
+  };
+
+  const confirmFinish = () => {
+    const preview = finishing;
+    setFinishing(undefined);
+    if (!preview) return;
+    void finishRemoval({
+      removed: preview.losing.map((person) => person.userId),
+      confirmed: preview.receiving.map((person) => person.userId),
+    });
+  };
+
+  const removePerson = async (member: VaultMemberResponse) => {
+    const result = await removeMember(vault, member);
+    if (result === 'done') await finishRemoval({ removed: [member.userId] }, member);
+    else setNotice(REMOVE_RESULT[result]);
   };
 
   const confirmRemove = async () => {
     const member = removing;
     setRemoving(undefined);
-    if (!member) return;
-    const result = await removeMember(vault.id, member.userId);
-    if (result !== 'done' || member.status !== 'Active') {
-      setNotice(REMOVE_RESULT[result]);
-      return;
-    }
-    await finishRemoval(member);
+    if (member) await removePerson(member);
   };
 
   const confirmLeave = async () => {
@@ -346,14 +405,7 @@ export const Vault = () => {
       <VaultPeople
         vault={vault}
         currentUserId={currentUserId}
-        onCancelInvitation={
-          canManage
-            ? (member) =>
-                void cancelInvitation(vault, member.userId).then((result) =>
-                  setNotice(MEMBER_RESULT[result]),
-                )
-            : undefined
-        }
+        onCancelInvitation={canManage ? (member) => void removePerson(member) : undefined}
         onRemove={canManage && shareable ? (member) => setRemoving(member) : undefined}
         onChangeAccess={
           canManage && shareable
@@ -473,13 +525,18 @@ export const Vault = () => {
       }
     >
       <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
-        {vault.rotationPending && (
+        {removalPending && (
           <Alert
             severity="warning"
             sx={{ mb: 2 }}
             action={
               canManage ? (
-                <Button color="inherit" size="small" onClick={() => void finishRemoval()}>
+                <Button
+                  color="inherit"
+                  size="small"
+                  disabled={preparing}
+                  onClick={() => void askToFinish()}
+                >
                   {t('rotationFinish')}
                 </Button>
               ) : undefined
@@ -609,6 +666,13 @@ export const Vault = () => {
         {notice && t(notice, { name: noticeName })}
       </AppSnackbar>
       {progress && <RotationProgressDialog itemCount={progress.itemCount} />}
+      {finishing && (
+        <FinishRemovalDialog
+          preview={finishing}
+          onCancel={() => setFinishing(undefined)}
+          onConfirm={confirmFinish}
+        />
+      )}
       {removing && (
         <ConfirmationDialog
           open

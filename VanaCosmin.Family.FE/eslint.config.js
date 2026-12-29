@@ -74,6 +74,10 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/hooks/useContacts/seenContacts.ts'],
+    rules: { 'no-restricted-globals': 'off' },
+  },
+  {
     files: ['src/test/**', 'src/**/__tests__/**'],
     rules: {
       'no-restricted-globals': 'off',

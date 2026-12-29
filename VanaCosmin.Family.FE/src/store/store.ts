@@ -20,6 +20,7 @@ import {
   itemEndpoints,
   userEndpoints,
   vaultEndpoints,
+  vaultsWithAnotherKey,
 } from './api';
 import { authMiddleware, authSlice, resetAuth, setAccessToken, settleStepUp } from './auth';
 import { baseQueryWithReauth } from './baseQuery';
@@ -63,6 +64,23 @@ authMiddleware.startListening({
 const rootReducer = combineReducers({
   [api.reducerPath]: api.reducer,
   auth: authSlice.reducer,
+});
+
+authMiddleware.startListening({
+  matcher: api.endpoints.vaults.matchFulfilled,
+  effect: ({ payload }, listenerApi) => {
+    const before = api.endpoints.vaults.select()(listenerApi.getOriginalState() as RootState).data;
+    const changed = vaultsWithAnotherKey(before, payload);
+    if (changed.length > 0)
+      listenerApi.dispatch(
+        api.util.invalidateTags(
+          changed.flatMap((id) => [
+            { type: 'Items' as const, id },
+            { type: 'Folders' as const, id },
+          ]),
+        ),
+      );
+  },
 });
 
 export const setupStore = (preloadedState?: Partial<RootState>) =>

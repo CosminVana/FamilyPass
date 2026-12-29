@@ -77,6 +77,14 @@ describe('folder name encryption', () => {
     expect(decryptFolder(vault, stored).name).toBe('Banking');
   });
 
+  it('leaves a folder put back to an earlier vault key version unnamed', () => {
+    const stored = serverFolder(makeTestVault().vault, TEST_FOLDER_ID, 'Banking');
+    const { vault } = makeTestVault({ keyVersion: 2 });
+    expect(keyRing.hasVaultKey(vault.id, 1)).toBe(true);
+
+    expect(decryptFolder(vault, stored).name).toBeUndefined();
+  });
+
   it('refuses to encrypt or decrypt while the key ring is locked', () => {
     const { vault } = makeTestVault();
     const stored = serverFolder(vault, TEST_FOLDER_ID, 'Banking');

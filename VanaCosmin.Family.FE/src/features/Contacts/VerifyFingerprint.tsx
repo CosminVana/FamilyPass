@@ -8,6 +8,7 @@ import { Fingerprint } from '~/components/Fingerprint';
 import { markVerified, rejectFingerprint, type ResolvedPerson } from '~/hooks/useContacts';
 import { useAppDispatch } from '~/store';
 
+import { changeText } from './changeText';
 import { formatPinDate, personName } from './common';
 import { PersonHeader } from './PersonHeader';
 
@@ -28,6 +29,7 @@ export const VerifyFingerprint = ({ person, onChange, doneTo }: Props) => {
   const previousDate = formatPinDate(
     person.previousPin?.verifiedAt ?? person.previousPin?.pinnedAt,
   );
+  const change = changeText(person.change);
 
   const verify = async () => {
     setOutcome('saving');
@@ -92,9 +94,12 @@ export const VerifyFingerprint = ({ person, onChange, doneTo }: Props) => {
           <>
             {person.state === 'changed' && (
               <Alert severity="warning">
-                {previousDate
-                  ? t('verifyKeyChangedDated', { name, date: previousDate })
-                  : t('verifyKeyChanged', { name })}
+                {t(previousDate ? change.compareDated : change.compare, {
+                  name,
+                  date: previousDate,
+                  email: person.email ?? name,
+                  before: person.previousPin?.email ?? name,
+                })}
               </Alert>
             )}
             {person.state === 'rejected' && (

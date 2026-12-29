@@ -572,8 +572,8 @@ describe('EditItem: existing item', () => {
 });
 
 describe('EditItem: conflicts', () => {
-  const saveElsewhere = (record: ItemResponse, payload: ItemPayloadInput) => {
-    const edit = encryptItemEdit(record, payload);
+  const saveElsewhere = ({ vault }: TestVault, record: ItemResponse, payload: ItemPayloadInput) => {
+    const edit = encryptItemEdit(vault, record, payload);
     const theirs: ItemResponse = {
       ...record,
       encryptedPayload: edit.encryptedPayload,
@@ -591,7 +591,7 @@ describe('EditItem: conflicts', () => {
     await screen.findByLabelText(/^Title/);
     await view.user.clear(title());
     await view.user.type(title(), 'Netflix (mine)');
-    saveElsewhere(setup.records[0], {
+    saveElsewhere(setup.mine, setup.records[0], {
       ...netflix,
       title: 'Netflix (theirs)',
       password: 'their-password',
@@ -683,10 +683,10 @@ describe('EditItem: conflicts', () => {
   });
 
   it('saves again by itself when the other change touched nothing the form shows', async () => {
-    const { records } = serve([netflix]);
+    const { mine, records } = serve([netflix]);
     const { user } = renderEditor(`/items/${records[0].id}/edit`);
     await user.type(await screen.findByLabelText('Notes'), ' Mine.');
-    saveElsewhere(records[0], { ...netflix, notes: 'Family plan Mine.' });
+    saveElsewhere(mine, records[0], { ...netflix, notes: 'Family plan Mine.' });
 
     await user.click(saveButton());
 

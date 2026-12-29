@@ -30,8 +30,10 @@ describe('useConfirmEmail', () => {
       }),
     );
 
-    expect(await setup()('user-1', 'a+b/c==')).toEqual({ status: 'confirmed' });
-    expect(body).toEqual({ userId: 'user-1', token: 'a+b/c==' });
+    expect(await setup()({ userId: 'user-1', token: 'a+b/c==', loginPassword: 'secret' })).toEqual({
+      status: 'confirmed',
+    });
+    expect(body).toEqual({ userId: 'user-1', token: 'a+b/c==', loginPassword: 'secret' });
   });
 
   it('reports an invalid or expired link', async () => {
@@ -44,13 +46,17 @@ describe('useConfirmEmail', () => {
       ),
     );
 
-    expect(await setup()('user-1', 'token')).toEqual({ status: 'invalidLink' });
+    expect(await setup()({ userId: 'user-1', token: 'token', loginPassword: 'secret' })).toEqual({
+      status: 'invalidLink',
+    });
   });
 
   it('reports rate limiting', async () => {
     server.use(http.post(CONFIRM_URL, () => new HttpResponse(null, { status: 429 })));
 
-    expect(await setup()('user-1', 'token')).toEqual({ status: 'tooManyRequests' });
+    expect(await setup()({ userId: 'user-1', token: 'token', loginPassword: 'secret' })).toEqual({
+      status: 'tooManyRequests',
+    });
   });
 
   it.each([
@@ -59,7 +65,9 @@ describe('useConfirmEmail', () => {
   ])('reports a failure on %s', async (_, resolver) => {
     server.use(http.post(CONFIRM_URL, resolver));
 
-    expect(await setup()('user-1', 'token')).toEqual({ status: 'failed' });
+    expect(await setup()({ userId: 'user-1', token: 'token', loginPassword: 'secret' })).toEqual({
+      status: 'failed',
+    });
   });
 });
 

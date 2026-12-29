@@ -28,6 +28,8 @@ import {
   type VaultResponse,
 } from '~/store';
 
+import { editBase } from './editBase';
+
 const hasStatus = (error: unknown, status: number) =>
   !!error && typeof error === 'object' && 'status' in error && error.status === status;
 
@@ -72,6 +74,29 @@ export function useSaveItem() {
     }
   };
 
+  const vaultFor = async (item: ItemResponse) => {
+    const known = vaults.data?.find((vault) => vault.id === item.vaultId);
+    if (!known || known.currentKeyVersion >= item.itemKeyVaultKeyVersion) return known;
+    return (await vaults.refetch()).data?.find((vault) => vault.id === item.vaultId);
+  };
+
+  const conflictWith = async (theirs: ItemResponse): Promise<SaveResult> => {
+    const vault = await vaultFor(theirs);
+    const [decrypted] = vault ? await decryptItems(vault, [theirs]) : [];
+    if (decrypted?.status !== 'ok') return { status: 'error', reason: 'failed' };
+
+    base.current = theirs;
+    return {
+      status: 'conflict',
+      theirs: valuesFromPayload(
+        decrypted.payload,
+        theirs.vaultId,
+        theirs.folderId,
+        theirs.isFavorite,
+      ),
+    };
+  };
+
   const createItem = async (values: ItemFormValues): Promise<SaveResult> => {
     const send = (vault: VaultResponse) =>
       createItemRequest(
@@ -100,29 +125,27 @@ export function useSaveItem() {
   const editItem = async (source: ItemResponse, values: ItemFormValues): Promise<SaveResult> => {
     base.current ??= source;
     try {
+      const vault = await vaultFor(base.current);
+      if (!vault) return { status: 'error', reason: 'forbidden' };
+      const onto = await editBase(vault, base.current, () =>
+        dispatch(
+          api.endpoints.item.initiate(
+            { vaultId: source.vaultId, id: source.id },
+            { subscribe: false, forceRefetch: true },
+          ),
+        ).unwrap(),
+      );
+      if (onto.status === 'changed') return await conflictWith(onto.item);
+      base.current = onto.item;
+
       const updated = await updateItemRequest(
-        encryptItemEdit(base.current, toPayload(values), values.folderId || null),
+        encryptItemEdit(vault, base.current, toPayload(values), values.folderId || null),
       ).unwrap();
       base.current = updated;
       return await saved(updated, values);
     } catch (error) {
       const theirs = itemConflict(error);
-      const vault = vaults.data?.find((candidate) => candidate.id === source.vaultId);
-      if (!theirs || !vault) return { status: 'error', reason: classify(error) };
-
-      const [decrypted] = await decryptItems(vault, [theirs]);
-      if (decrypted?.status !== 'ok') return { status: 'error', reason: 'failed' };
-
-      base.current = theirs;
-      return {
-        status: 'conflict',
-        theirs: valuesFromPayload(
-          decrypted.payload,
-          theirs.vaultId,
-          theirs.folderId,
-          theirs.isFavorite,
-        ),
-      };
+      return theirs ? await conflictWith(theirs) : { status: 'error', reason: classify(error) };
     }
   };
 

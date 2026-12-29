@@ -21,7 +21,7 @@ import { makeTestVault } from '~/test/items';
 import type { PlannedInvite } from '../invitations';
 import { sendPlannedInvites } from '../plannedInvites';
 
-let contactsBlob: string | null;
+let contactsBlob: string;
 let sent: { vaultId: string; userId: string; permission: string; encryptedRoster: string }[];
 let inviteFails: boolean;
 
@@ -36,6 +36,8 @@ const stub = (endpoint: { initiate: unknown }, answer: (input: never) => unknown
     .mockImplementation((input) => () => ({
       unwrap: () => new Promise((resolve) => resolve(answer(input))),
     }));
+
+const noContacts = () => encryptContactsData({ contacts: new Map(), vaults: new Map() });
 
 const bob = (state: PersonState = 'new'): ResolvedPerson => {
   const account = makeTestAccount('bob', TEST_OTHER_USER_ID);
@@ -56,7 +58,14 @@ const planned = (
   type: VaultSummary['type'] = 'Family',
 ): { invite: PlannedInvite; vaultKey: Uint8Array } => {
   const { vault, vaultKey } = makeTestVault();
-  const summary = { id: vault.id, type, currentKeyVersion: 1, rosterVersion: 1, roster: [] };
+  const summary = {
+    id: vault.id,
+    type,
+    currentKeyVersion: 1,
+    rosterVersion: 1,
+    roster: [],
+    removed: [],
+  };
   return {
     vaultKey,
     invite: {
@@ -69,7 +78,7 @@ const planned = (
 
 beforeEach(async () => {
   await unlockTestKeyRing();
-  contactsBlob = null;
+  contactsBlob = noContacts();
   sent = [];
   inviteFails = false;
   stub(api.endpoints.accountKeys, () => ({
@@ -118,7 +127,7 @@ describe('sendPlannedInvites', () => {
     async (state) => {
       expect(await dispatch(sendPlannedInvites(bob(state), [planned().invite]))).toBe('blocked');
       expect(sent).toEqual([]);
-      expect(contactsBlob).toBeNull();
+      expect(decryptContactsData(contactsBlob).contacts.size).toBe(0);
     },
   );
 
@@ -131,6 +140,26 @@ describe('sendPlannedInvites', () => {
             fingerprint: fingerprintOf(makeTestAccount('mallory', TEST_OTHER_USER_ID)),
             trust: 'verified',
             pinnedAt: '2026-12-01T10:00:00Z',
+          },
+        ],
+      ]),
+      vaults: new Map(),
+    });
+
+    expect(await dispatch(sendPlannedInvites(bob(), [planned().invite]))).toBe('blocked');
+    expect(sent).toEqual([]);
+  });
+
+  it('sends nothing when the email belongs to another known account meanwhile', async () => {
+    contactsBlob = encryptContactsData({
+      contacts: new Map([
+        [
+          '7a7a7a7a-0000-4000-8000-000000000002',
+          {
+            fingerprint: fingerprintOf(makeTestAccount('carol')),
+            trust: 'verified',
+            pinnedAt: '2026-12-01T10:00:00Z',
+            email: 'bob@example.com',
           },
         ],
       ]),

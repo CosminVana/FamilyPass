@@ -168,7 +168,7 @@ describe('VerifyKey', () => {
 
     expect(await screen.findByText('These keys failed the security check')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mark as verified' })).not.toBeInTheDocument();
-    expect(getMockServerAccount()!.keys.encryptedContacts).toBeNull();
+    expect(pins().size).toBe(0);
   });
 
   it('says so for someone who is not available (404 or not a user ID)', async () => {

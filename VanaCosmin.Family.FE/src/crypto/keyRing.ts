@@ -27,6 +27,12 @@ export interface CandidateVaultKey {
   readonly hash: string;
 }
 
+interface HeldItemKey {
+  key: Uint8Array;
+  vaultId: string;
+  vaultKeyVersion: number;
+}
+
 interface Session extends AccountSecrets {
   encPublicKey: Uint8Array;
   sigSecretKey: Uint8Array;
@@ -34,12 +40,13 @@ interface Session extends AccountSecrets {
 }
 
 let session: Session | undefined;
-const vaultKeys = new Map<string, Uint8Array>();
-const itemKeys = new Map<string, Uint8Array>();
+const vaultKeys = new Map<string, Map<number, Uint8Array>>();
+const itemKeys = new Map<string, HeldItemKey>();
 const lockListeners = new Set<() => void>();
 const unlockListeners = new Set<() => void>();
 
-const vkId = (vaultId: string, version: number) => `${normalizeGuid(vaultId)}/${version}`;
+const heldVaultKey = (vaultId: string, version: number) =>
+  vaultKeys.get(normalizeGuid(vaultId))?.get(version);
 
 function requireSession(): Session {
   if (!session) throw new CryptoError('The key ring is locked.');
@@ -47,22 +54,24 @@ function requireSession(): Session {
 }
 
 function requireVaultKey(vaultId: string, version: number): Uint8Array {
-  const key = vaultKeys.get(vkId(vaultId, version));
+  const key = heldVaultKey(vaultId, version);
   if (!key) throw new CryptoError('Vault key not available.');
   return key;
 }
 
 function requireItemKey(itemId: string): Uint8Array {
-  const key = itemKeys.get(normalizeGuid(itemId));
-  if (!key) throw new CryptoError('Item key not available.');
-  return key;
+  const held = itemKeys.get(normalizeGuid(itemId));
+  if (!held) throw new CryptoError('Item key not available.');
+  return held.key;
 }
 
-function zeroAndForget(map: Map<string, Uint8Array>) {
-  if (map.size === 0) return;
+function forgetEveryKey() {
+  if (vaultKeys.size === 0 && itemKeys.size === 0) return;
   const sodium = getSodium();
-  map.forEach((key) => sodium.memzero(key));
-  map.clear();
+  vaultKeys.forEach((versions) => versions.forEach((key) => sodium.memzero(key)));
+  itemKeys.forEach(({ key }) => sodium.memzero(key));
+  vaultKeys.clear();
+  itemKeys.clear();
 }
 
 export const keyRing = {
@@ -91,8 +100,7 @@ export const keyRing = {
       sodium.memzero(session.authKey);
       session = undefined;
     }
-    zeroAndForget(vaultKeys);
-    zeroAndForget(itemKeys);
+    forgetEveryKey();
     if (notify) lockListeners.forEach((listener) => listener());
   },
 
@@ -146,14 +154,16 @@ export const keyRing = {
 
   sign: (message: string) => signMessage(message, requireSession().sigSecretKey),
 
-  hasVaultKey: (vaultId: string, version: number) => vaultKeys.has(vkId(vaultId, version)),
+  hasVaultKey: (vaultId: string, version: number) => !!heldVaultKey(vaultId, version),
 
   addVaultKey(vaultId: string, version: number, vaultKey: Uint8Array): void {
     requireSession();
-    const id = vkId(vaultId, version);
-    const previous = vaultKeys.get(id);
+    const id = normalizeGuid(vaultId);
+    const versions = vaultKeys.get(id) ?? new Map<number, Uint8Array>();
+    const previous = versions.get(version);
     if (previous) getSodium().memzero(previous);
-    vaultKeys.set(id, vaultKey);
+    versions.set(version, vaultKey);
+    vaultKeys.set(id, versions);
   },
 
   loadOwnVaultKey(vaultId: string, version: number, wrapped: Uint8Array): void {
@@ -172,7 +182,7 @@ export const keyRing = {
     const vaultKey = openVaultKey(sealed, s.encPublicKey, s.encPrivateKey, vaultId, version);
     let kept = false;
     try {
-      const held = vaultKeys.get(vkId(vaultId, version));
+      const held = heldVaultKey(vaultId, version);
       if (held && !getSodium().memcmp(held, vaultKey)) return 'conflict';
       const passed = check({
         decryptJson: (blob, aad) => decryptJson(vaultKey, blob, aad),
@@ -197,11 +207,18 @@ export const keyRing = {
     return sealVaultKey(vaultId, version, requireVaultKey(vaultId, version), recipientEncPublicKey);
   },
 
-  forgetVaultKey(vaultId: string, version: number): void {
-    const id = vkId(vaultId, version);
-    const key = vaultKeys.get(id);
-    if (key) getSodium().memzero(key);
-    vaultKeys.delete(id);
+  forgetKeysBefore(vaultId: string, version: number): void {
+    const id = normalizeGuid(vaultId);
+    vaultKeys.get(id)?.forEach((key, held, versions) => {
+      if (held >= version) return;
+      getSodium().memzero(key);
+      versions.delete(held);
+    });
+    itemKeys.forEach((held, itemId) => {
+      if (held.vaultId !== id || held.vaultKeyVersion >= version) return;
+      getSodium().memzero(held.key);
+      itemKeys.delete(itemId);
+    });
   },
 
   wrapVaultKeyForSelf(vaultId: string, version: number): Uint8Array {
@@ -231,12 +248,12 @@ export const keyRing = {
   decryptJsonWithVaultKey: <T>(vaultId: string, version: number, blob: Uint8Array, aad: string) =>
     decryptJson<T>(requireVaultKey(vaultId, version), blob, aad),
 
-  addItemKey(itemId: string, itemKey: Uint8Array): void {
+  addItemKey(vaultId: string, vaultKeyVersion: number, itemId: string, itemKey: Uint8Array): void {
     requireSession();
     const id = normalizeGuid(itemId);
     const previous = itemKeys.get(id);
-    if (previous) getSodium().memzero(previous);
-    itemKeys.set(id, itemKey);
+    if (previous) getSodium().memzero(previous.key);
+    itemKeys.set(id, { key: itemKey, vaultId: normalizeGuid(vaultId), vaultKeyVersion });
   },
 
   loadItemKey(vaultId: string, vaultKeyVersion: number, itemId: string, wrapped: Uint8Array): void {
@@ -245,7 +262,7 @@ export const keyRing = {
       wrapped,
       aadItemKey(vaultId, itemId, vaultKeyVersion),
     );
-    keyRing.addItemKey(itemId, ik);
+    keyRing.addItemKey(vaultId, vaultKeyVersion, itemId, ik);
   },
 
   wrapItemKey(vaultId: string, vaultKeyVersion: number, itemId: string): Uint8Array {

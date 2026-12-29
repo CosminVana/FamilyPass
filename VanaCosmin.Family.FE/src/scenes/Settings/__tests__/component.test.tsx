@@ -34,16 +34,14 @@ describe('Settings (devices entry)', () => {
       name: /Devices and sessions.*2 signed-in devices/,
     });
     expect(link).toHaveAttribute('href', '/settings/devices');
-    expect(screen.queryByText(/A new device signed in recently/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Check')).not.toBeInTheDocument();
   });
 
   it('points out a new device that signed in recently', async () => {
     setMockSessions([session(true), session(false, true)]);
     setup();
 
-    expect(
-      await screen.findByText('A new device signed in recently. Check it.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Check')).toBeInTheDocument();
   });
 
   it('links to Encryption keys', async () => {

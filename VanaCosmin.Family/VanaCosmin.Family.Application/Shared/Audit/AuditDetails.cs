@@ -20,6 +20,8 @@ public sealed record VaultAuditDetails(string VaultType) : IAuditDetails;
 
 public sealed record VaultMemberAuditDetails(Guid MemberUserId, string Permission) : IAuditDetails;
 
+public sealed record VaultRosterAuditDetails(int RosterVersion) : IAuditDetails;
+
 public sealed record VaultRotationAuditDetails(int NewVersion, int ItemCount, int MemberCount) : IAuditDetails;
 
 public sealed record AccountDeletionAuditDetails(int FamiliesLeft, int InvitationsRevoked, int SignedOutSessions) : IAuditDetails;

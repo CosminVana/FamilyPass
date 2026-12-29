@@ -46,6 +46,8 @@ const STEP_TEXT: Record<AccountRotationStep, string> = {
 const outcomeText = (outcome: Exclude<AccountRotationOutcome, { result: 'done' }>) => {
   switch (outcome.result) {
     case 'stopped':
+      if (outcome.reason === 'stillListed') return 'rotateKeysStillListed';
+      if (outcome.reason === 'contactsUnavailable') return 'rotateKeysContactsUnavailable';
       return outcome.reason === 'notInRoster' ? 'rotateKeysNotInRoster' : 'rotateKeysKeyChanged';
     case 'vaultUnavailable':
       return 'rotateKeysVaultUnavailable';

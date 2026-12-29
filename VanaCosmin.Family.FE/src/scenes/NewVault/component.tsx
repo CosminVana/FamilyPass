@@ -39,6 +39,7 @@ export const NewVault = () => {
       currentKeyVersion: 1,
       rosterVersion: 1,
       roster: outcome.roster,
+      removed: [],
     };
     const expiresAt = accessEndDate(picked.accessEnd, new Date());
     let failed = 0;

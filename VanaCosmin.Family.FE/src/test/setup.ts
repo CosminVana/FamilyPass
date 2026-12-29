@@ -31,6 +31,7 @@ afterEach(() => {
   resetMockVaults();
   resetMockFamilies();
   wipeSessionSecrets();
+  localStorage.clear();
   cleanup();
 });
 afterAll(() => {

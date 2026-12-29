@@ -1,6 +1,9 @@
 const STORAGE_API = /\b(localStorage|sessionStorage|indexedDB)\b/;
 
-export const STORAGE_ALLOW_LIST: Record<string, string> = {};
+export const STORAGE_ALLOW_LIST: Record<string, string> = {
+  '/src/hooks/useContacts/seenContacts.ts':
+    'The version number of the contacts, which is not secret.',
+};
 
 const stripComments = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');

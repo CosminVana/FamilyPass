@@ -58,6 +58,11 @@ describe('ConfirmEmail (the emailed link)', () => {
       preloadedState: { auth: { status } },
     });
 
+  const submit = async (user: ReturnType<typeof setup>['user']) => {
+    await user.type(screen.getByLabelText(/Login password/), 'my login password');
+    await user.click(screen.getByRole('button', { name: 'Confirm email' }));
+  };
+
   it('confirms with the link values and continues to sign in', async () => {
     let body: unknown;
     server.use(
@@ -67,22 +72,28 @@ describe('ConfirmEmail (the emailed link)', () => {
       }),
     );
 
-    setup('/confirm-email?userId=user-1&token=a%2Bb%2Fc%3D');
+    const { user } = setup('/confirm-email?userId=user-1&token=a%2Bb%2Fc%3D');
+    await submit(user);
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Email confirmed' }),
     ).toBeInTheDocument();
-    expect(body).toEqual({ userId: 'user-1', token: 'a+b/c=' });
+    expect(body).toEqual({
+      userId: 'user-1',
+      token: 'a+b/c=',
+      loginPassword: 'my login password',
+    });
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
   });
 
   it('continues to the app when this browser has a session', async () => {
-    setup('/confirm-email?userId=user-1&token=t', 'signedIn');
+    const { user } = setup('/confirm-email?userId=user-1&token=t', 'signedIn');
+    await submit(user);
 
     expect(await screen.findByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/items');
   });
 
-  it('confirms once per visit', async () => {
+  it('sends nothing before the login password was submitted', async () => {
     let calls = 0;
     server.use(
       http.post(CONFIRM_URL, () => {
@@ -91,7 +102,9 @@ describe('ConfirmEmail (the emailed link)', () => {
       }),
     );
 
-    setup('/confirm-email?userId=user-1&token=t');
+    const { user } = setup('/confirm-email?userId=user-1&token=t');
+    expect(calls).toBe(0);
+    await submit(user);
     await screen.findByText('Email confirmed');
 
     expect(calls).toBe(1);
@@ -107,7 +120,8 @@ describe('ConfirmEmail (the emailed link)', () => {
       ),
     );
 
-    setup('/confirm-email?userId=user-1&token=old');
+    const { user } = setup('/confirm-email?userId=user-1&token=old');
+    await submit(user);
 
     expect(
       await screen.findByRole('heading', { level: 1, name: "This link doesn't work" }),
@@ -136,10 +150,11 @@ describe('ConfirmEmail (the emailed link)', () => {
   it('lets the user retry after a failure', async () => {
     server.use(http.post(CONFIRM_URL, () => HttpResponse.error()));
     const { user } = setup('/confirm-email?userId=user-1&token=t');
+    await submit(user);
 
     expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't confirm your email");
     server.resetHandlers();
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm email' }));
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Email confirmed' }),

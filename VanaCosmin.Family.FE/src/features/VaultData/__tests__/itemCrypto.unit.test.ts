@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
 
-import { aadItem, aadItemKey, decrypt, decryptJson, fromBase64, keyRing, toBase64 } from '~/crypto';
+import {
+  aadItem,
+  aadItemKey,
+  CryptoError,
+  decrypt,
+  decryptJson,
+  fromBase64,
+  keyRing,
+  toBase64,
+} from '~/crypto';
 import type { ItemRevisionResponse } from '~/store';
 import { unlockTestKeyRing } from '~/test/crypto';
 import { makeTestVault, serverItem } from '~/test/items';
@@ -133,7 +142,7 @@ describe('encryptItemEdit', () => {
     const { id, request } = encryptNewItem(vault, PAYLOAD);
     const stored = serverItem(request, { rowVersion: btoa('00000007') });
 
-    const edit = encryptItemEdit(stored, { ...PAYLOAD, password: 'new-password' });
+    const edit = encryptItemEdit(vault, stored, { ...PAYLOAD, password: 'new-password' });
 
     expect(edit).toMatchObject({
       vaultId: vault.id,
@@ -158,16 +167,16 @@ describe('encryptItemEdit', () => {
     expect(request.folderId).toBe('folder-a');
     const stored = serverItem(request, { folderId: 'folder-a' });
 
-    expect(encryptItemEdit(stored, PAYLOAD).folderId).toBe('folder-a');
-    expect(encryptItemEdit(stored, PAYLOAD, 'folder-b').folderId).toBe('folder-b');
-    expect(encryptItemEdit(stored, PAYLOAD, null).folderId).toBeNull();
+    expect(encryptItemEdit(vault, stored, PAYLOAD).folderId).toBe('folder-a');
+    expect(encryptItemEdit(vault, stored, PAYLOAD, 'folder-b').folderId).toBe('folder-b');
+    expect(encryptItemEdit(vault, stored, PAYLOAD, null).folderId).toBeNull();
   });
 
   it('counts revisions up from the stored one', () => {
     const { vault } = makeTestVault();
     const { request } = encryptNewItem(vault, PAYLOAD);
 
-    const edit = encryptItemEdit(serverItem(request, { revision: 11 }), PAYLOAD);
+    const edit = encryptItemEdit(vault, serverItem(request, { revision: 11 }), PAYLOAD);
 
     expect(edit.revision).toBe(12);
   });
@@ -177,8 +186,10 @@ describe('encryptItemEdit', () => {
     const { request } = encryptNewItem(vault, PAYLOAD);
     const stored = serverItem(request);
 
-    expect(() => encryptItemEdit(stored, { ...PAYLOAD, title: '' })).toThrow(ZodError);
-    expect(() => encryptItemEdit({ ...stored, itemKeyVaultKeyVersion: 9 }, PAYLOAD)).toThrow();
+    expect(() => encryptItemEdit(vault, stored, { ...PAYLOAD, title: '' })).toThrow(ZodError);
+    expect(() =>
+      encryptItemEdit(vault, { ...stored, itemKeyVaultKeyVersion: 9 }, PAYLOAD),
+    ).toThrow();
   });
 });
 
@@ -197,7 +208,7 @@ describe('decryptRevisions', () => {
         createdByUserId: current.updatedByUserId,
         createdAt: current.updatedAt,
       });
-      const edit = encryptItemEdit(current, payload);
+      const edit = encryptItemEdit(vault, current, payload);
       current = { ...current, encryptedPayload: edit.encryptedPayload, revision: edit.revision };
     }
     return { current, revisions };
@@ -267,12 +278,53 @@ describe('decryptRevisions', () => {
   });
 });
 
+describe('an item put back to an earlier vault key version', () => {
+  const restored = () => {
+    const before = makeTestVault().vault;
+    const item = serverItem(encryptNewItem(before, PAYLOAD).request);
+    const { vault } = makeTestVault({ keyVersion: 2 });
+    return { vault, item };
+  };
+
+  it('is shown as damaged although the earlier key is still at hand', async () => {
+    const { vault, item } = restored();
+    expect(keyRing.hasVaultKey(vault.id, 1)).toBe(true);
+
+    const [result] = await decryptItems(vault, [item]);
+
+    expect(result).toMatchObject({ status: 'failed', reason: 'key' });
+  });
+
+  it('cannot be edited, even while its item key was in use', () => {
+    const { vault, item } = restored();
+
+    expect(() => encryptItemEdit(vault, item, { ...PAYLOAD, password: 'new' })).toThrow(
+      CryptoError,
+    );
+  });
+
+  it('has no readable history', () => {
+    const { vault, item } = restored();
+    const version = {
+      revision: 1,
+      encryptedPayload: item.encryptedPayload,
+      createdByUserId: item.updatedByUserId,
+      createdAt: item.updatedAt,
+    };
+
+    expect(decryptRevisions(vault, item, [version])[0]).toMatchObject({
+      status: 'failed',
+      reason: 'key',
+    });
+  });
+});
+
 describe('decryptItems', () => {
   it('decrypts what encryptNewItem and encryptItemEdit produced', async () => {
     const { vault } = makeTestVault();
     const created = encryptNewItem(vault, PAYLOAD);
     const first = serverItem(created.request);
-    const edit = encryptItemEdit(first, { ...PAYLOAD, title: 'Netflix (family)' });
+    const edit = encryptItemEdit(vault, first, { ...PAYLOAD, title: 'Netflix (family)' });
     const edited = serverItem(created.request, {
       encryptedPayload: edit.encryptedPayload,
       revision: edit.revision,

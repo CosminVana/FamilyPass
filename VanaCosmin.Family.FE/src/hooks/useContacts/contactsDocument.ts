@@ -3,12 +3,15 @@ import { z } from 'zod';
 import {
   aadContacts,
   type ContactsDocument,
+  encryptJson,
   fromBase64,
   keyRing,
   type KnownVault,
   type PinnedContact,
   toBase64,
 } from '~/crypto';
+
+import { ContactsError } from './contactsError';
 
 export type Contacts = ReadonlyMap<string, PinnedContact>;
 
@@ -17,6 +20,14 @@ export type KnownVaults = ReadonlyMap<string, KnownVault>;
 export interface ContactsData {
   contacts: Contacts;
   vaults: KnownVaults;
+  forgotten: ReadonlyMap<string, string>;
+  version: number;
+}
+
+export interface ContactsOwner {
+  accountKey: Uint8Array;
+  userId: string;
+  accountKeyVersion: number;
 }
 
 export const FINGERPRINT_PATTERN = /^(\d{5} ){7}\d{5}$/;
@@ -29,6 +40,7 @@ const pinnedContactSchema = z.object({
   pinnedAt: z.string(),
   verifiedAt: z.string().optional(),
   email: z.string().optional(),
+  formerEmail: z.string().optional(),
 });
 
 const knownVaultSchema = z.object({
@@ -39,26 +51,64 @@ const knownVaultSchema = z.object({
 });
 
 const contactsDocumentSchema = z.object({
+  version: z.number().int().min(0).default(0),
   contacts: z.record(z.string().regex(GUID), pinnedContactSchema),
   vaults: z.record(z.string().regex(GUID), knownVaultSchema).optional(),
+  forgotten: z.record(z.string().regex(GUID), z.string()).optional(),
 });
 
 const contactsAad = () => aadContacts(keyRing.userId, keyRing.accountKeyVersion);
 
+const FIRST_VERSION = 1;
+
+export const NO_CONTACTS: ContactsData = {
+  contacts: new Map(),
+  vaults: new Map(),
+  forgotten: new Map(),
+  version: 0,
+};
+
 export function decryptContactsData(blob: string | null): ContactsData {
-  if (blob === null) return { contacts: new Map(), vaults: new Map() };
-  const document = keyRing.decryptJsonWithAccountKey<unknown>(fromBase64(blob), contactsAad());
-  const { contacts, vaults } = contactsDocumentSchema.parse(document);
-  return {
-    contacts: new Map(Object.entries(contacts)),
-    vaults: new Map(Object.entries(vaults ?? {})),
-  };
+  if (blob === null) throw new ContactsError('missing');
+  try {
+    const document = keyRing.decryptJsonWithAccountKey<unknown>(fromBase64(blob), contactsAad());
+    const { version, contacts, vaults, forgotten } = contactsDocumentSchema.parse(document);
+    return {
+      version,
+      contacts: new Map(Object.entries(contacts)),
+      vaults: new Map(Object.entries(vaults ?? {})),
+      forgotten: new Map(Object.entries(forgotten ?? {})),
+    };
+  } catch {
+    throw new ContactsError('unreadable');
+  }
 }
 
-export function encryptContactsData({ contacts, vaults }: ContactsData): string {
-  const document: ContactsDocument = {
-    contacts: Object.fromEntries(contacts),
-    ...(vaults.size > 0 ? { vaults: Object.fromEntries(vaults) } : {}),
-  };
-  return toBase64(keyRing.encryptJsonWithAccountKey(document, contactsAad()));
+export function openContacts(blob: string | null, seenVersion: number): ContactsData {
+  const data = decryptContactsData(blob);
+  if (data.version < seenVersion) throw new ContactsError('outdated');
+  return data;
 }
+
+type ContactsContent = Pick<ContactsData, 'contacts' | 'vaults'> & Partial<ContactsData>;
+
+const toDocument = ({
+  contacts,
+  vaults,
+  forgotten,
+  version = FIRST_VERSION,
+}: ContactsContent): ContactsDocument => ({
+  version,
+  contacts: Object.fromEntries(contacts),
+  ...(vaults.size > 0 ? { vaults: Object.fromEntries(vaults) } : {}),
+  ...(forgotten?.size ? { forgotten: Object.fromEntries(forgotten) } : {}),
+});
+
+export const encryptContactsData = (data: ContactsContent): string =>
+  toBase64(keyRing.encryptJsonWithAccountKey(toDocument(data), contactsAad()));
+
+export const encryptContactsFor = (
+  { accountKey, userId, accountKeyVersion }: ContactsOwner,
+  data: ContactsContent = { ...NO_CONTACTS, version: FIRST_VERSION },
+): string =>
+  toBase64(encryptJson(accountKey, toDocument(data), aadContacts(userId, accountKeyVersion)));

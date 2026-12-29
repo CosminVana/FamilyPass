@@ -8,6 +8,7 @@ public class ConfirmEmailCommand : BaseCommand<CommandResponse>
 {
     public Guid UserId { get; set; }
     public string Token { get; set; } = string.Empty;
+    public string LoginPassword { get; set; } = string.Empty;
 }
 
 public class ConfirmEmailCommandValidator : AbstractValidator<ConfirmEmailCommand>
@@ -16,5 +17,6 @@ public class ConfirmEmailCommandValidator : AbstractValidator<ConfirmEmailComman
     {
         RuleFor(e => e.UserId).NotEmpty();
         RuleFor(e => e.Token).NotEmpty().MaximumLength(2048);
+        RuleFor(e => e.LoginPassword).NotEmpty();
     }
 }

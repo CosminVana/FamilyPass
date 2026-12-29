@@ -39,16 +39,16 @@ export {
   type InviteTarget,
 } from './invite';
 export { forgetKnownVault, managersOf, mergeKnownVaults, rememberKnownVaults } from './knownVaults';
+export { classifyMemberError, type MemberActionResult } from './memberErrors';
+export { recordDepartures, removeFromVault } from './removal';
 export {
   encryptNextRoster,
+  rosterDocument,
   type RosterTarget,
   toRosterPermission,
   withMember,
   withoutMember,
+  withRemoved,
 } from './roster';
 export { useVaultKeyDelivery } from './useVaultKeyDelivery';
-export {
-  classifyMemberError,
-  type MemberActionResult,
-  useVaultMemberActions,
-} from './useVaultMemberActions';
+export { useVaultMemberActions } from './useVaultMemberActions';

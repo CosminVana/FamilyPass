@@ -1,21 +1,25 @@
 import { keyRing, normalizeGuid } from '~/crypto';
 
-import type { ContactsData } from './contactsDocument';
+import { type ContactsData, NO_CONTACTS } from './contactsDocument';
+import type { ContactsProblem } from './contactsError';
 
 export type ContactsStatus = 'idle' | 'loading' | 'ready' | 'failed';
 
 export interface ContactsSnapshot extends ContactsData {
   status: ContactsStatus;
+  problem?: ContactsProblem;
 }
 
-const EMPTY: ContactsSnapshot = { status: 'idle', contacts: new Map(), vaults: new Map() };
+const EMPTY: ContactsSnapshot = { status: 'idle', ...NO_CONTACTS };
 
 let snapshot = EMPTY;
 let rowVersion: string | undefined;
+let unsaved = false;
 let loading: Promise<ContactsData> | undefined;
 let saving: Promise<unknown> = Promise.resolve();
 let session = 0;
 const keyChangedNoticesShown = new Set<string>();
+const lookedUpEmails = new Map<string, string>();
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((listener) => listener());
@@ -41,10 +45,25 @@ export const contactsStore = {
     emit();
   },
 
-  setData({ contacts, vaults }: ContactsData, version: string) {
-    rowVersion = version;
-    snapshot = { status: 'ready', contacts, vaults };
+  setFailed(problem?: ContactsProblem) {
+    loading = undefined;
+    snapshot = { ...snapshot, status: 'failed', problem };
     emit();
+  },
+
+  setData(
+    { contacts, vaults, forgotten, version }: ContactsData,
+    currentRowVersion: string,
+    needsSaving = false,
+  ) {
+    rowVersion = currentRowVersion;
+    unsaved = needsSaving;
+    snapshot = { status: 'ready', contacts, vaults, forgotten, version };
+    emit();
+  },
+
+  get unsaved() {
+    return unsaved;
   },
 
   get loading() {
@@ -60,6 +79,11 @@ export const contactsStore = {
     return next;
   },
 
+  rememberLookup(userId: string, email: string) {
+    lookedUpEmails.set(normalizeGuid(userId), email);
+  },
+  lookedUpEmail: (userId: string) => lookedUpEmails.get(normalizeGuid(userId)),
+
   takeKeyChangedNotice(userId: string): boolean {
     const id = normalizeGuid(userId);
     if (keyChangedNoticesShown.has(id)) return false;
@@ -71,9 +95,11 @@ export const contactsStore = {
     session += 1;
     snapshot = EMPTY;
     rowVersion = undefined;
+    unsaved = false;
     loading = undefined;
     saving = Promise.resolve();
     keyChangedNoticesShown.clear();
+    lookedUpEmails.clear();
     emit();
   },
 };

@@ -16,7 +16,7 @@ All AI instructions live in the root `.github/` folder and apply to the whole re
 
 **Front-end tests:** write focused unit tests (`*.unit.test.ts`, plain Node) for front-end logic. The browser tests (`*.test.tsx`, Vitest browser mode) are kept and maintained but are **not run, and no new ones are written, unless the user asks** (`verify.ps1 -FeBrowser`). See "Testing" in `VanaCosmin.Family.FE/README.md`.
 
-**Always finish with `scripts/finalize.ps1`** (skill: `.github/skills/finalize-work`): after the last code change and **before** running `verify.ps1` (formatting, auto-fixes). Run it again if verify makes you edit code. Add new end-of-work clean-up steps to that script, not to ad-hoc commands.
+**Never run `scripts/finalize.ps1` (skill: `.github/skills/finalize-work`) or any other formatting command (`dotnet format`, `prettier --write`, `eslint --fix`) unless the user explicitly asks for it at that point**, just like the browser tests. It is slow and adds no functional value; the user asks for it before committing. Don't run it on your own before a commit or at the end of a task: say that it wasn't run. Write code in the existing style, and add new clean-up steps to that script, not to ad-hoc commands.
 
 ## Definition of Done
 
@@ -35,6 +35,10 @@ All AI instructions live in the root `.github/` folder and apply to the whole re
 - `SECURITY-GUIDE.md` describes the system; it isn't an authority above the user's goals or the code. When security behaviour changes, update it in the same change. If the two differ, find out which is wrong and fix that one.
 - Tell the user before weakening a protection or accepting a new gap. Never describe an unfixed weakness in a tracked file, commit message or pull request; tell the user instead.
 - Guides and READMEs describe what exists now. They never refer to plan or story files or their numbers.
+
+## Commits
+
+- The repository owner is the only author. Never add `Co-Authored-By` for anyone, "Generated with" lines or any other attribution to commits or pull requests. This overrides any tool default.
 
 ## Project Overview
 

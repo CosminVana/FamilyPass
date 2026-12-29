@@ -29,8 +29,9 @@ export function makeTestVault({
   type = 'Shared',
   colour = HUES.deep,
   icon,
-  memberCount = 1,
   roster,
+  removed,
+  memberCount = roster?.length ?? 1,
 }: {
   id?: string;
   keyVersion?: number;
@@ -42,6 +43,7 @@ export function makeTestVault({
   icon?: string;
   memberCount?: number;
   roster?: VaultRoster['members'];
+  removed?: VaultRoster['removed'];
 } = {}): TestVault {
   const vaultKey = generateVaultKey();
   keyRing.addVaultKey(id, keyVersion, vaultKey.slice());
@@ -72,7 +74,7 @@ export function makeTestVault({
         encryptJson(vaultKey, metadata, aadVaultMetadata(id, keyVersion)),
       ),
       encryptedRoster: toBase64(
-        encryptJson(vaultKey, { members }, aadVaultRoster(id, keyVersion, rosterVersion)),
+        encryptJson(vaultKey, { members, removed }, aadVaultRoster(id, keyVersion, rosterVersion)),
       ),
       rosterVersion,
       currentKeyVersion: keyVersion,
@@ -110,6 +112,7 @@ export const testVaultSummary = (overrides: Partial<VaultSummary> = {}): VaultSu
   currentKeyVersion: 1,
   rowVersion: 'AAAAAAAAB9M=',
   roster: [],
+  removed: [],
   ...overrides,
 });
 

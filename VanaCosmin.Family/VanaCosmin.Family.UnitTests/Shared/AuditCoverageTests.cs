@@ -22,7 +22,7 @@ public sealed partial class AuditCoverageTests
         ["UpdateContactsCommand"] = [],
         ["UpdatePreferencesCommand"] = [],
         ["ChangePasswordCommand"] = ["LoginPasswordChanged"],
-        ["ConfirmEmailCommand"] = ["EmailConfirmed"],
+        ["ConfirmEmailCommand"] = ["AccountLockedOut", "EmailConfirmed", "SignInFailed"],
         ["ForgotPasswordCommand"] = [],
         ["RefreshSessionCommand"] = ["RefreshTokenReuseDetected"],
         ["ResendEmailConfirmationCommand"] = [],
@@ -62,6 +62,7 @@ public sealed partial class AuditCoverageTests
         ["RotateVaultCommand"] = ["VaultKeyRotated"],
         ["UpdateOwnVaultKeyCommand"] = [],
         ["UpdateVaultMemberCommand"] = ["VaultMemberUpdated"],
+        ["UpdateVaultRosterCommand"] = ["VaultRosterUpdated"],
         ["UpdateVaultMetadataCommand"] = ["VaultUpdated"],
     };
 

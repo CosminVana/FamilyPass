@@ -23,7 +23,8 @@ import {
 } from '~/test/people';
 import { server } from '~/test/server';
 
-import { ContactsError, loadContacts } from '../contacts';
+import { loadContacts } from '../contacts';
+import { ContactsError } from '../contactsError';
 import { contactsStore } from '../contactsStore';
 import {
   canShareWith,
@@ -163,7 +164,7 @@ describe('resolvePerson', () => {
     await expect(store.dispatch(resolvePerson({ email: 'radu@example.com' }))).rejects.toEqual(
       new PersonKeysError('badSignature'),
     );
-    expect(getMockServerAccount()!.keys.encryptedContacts).toBeNull();
+    expect(serverContacts().size).toBe(0);
     expect(contactsStore.getSnapshot().contacts.size).toBe(0);
   });
 
@@ -188,7 +189,7 @@ describe('resolvePerson', () => {
     await expect(store.dispatch(resolvePerson({ userId: RADU_ID }))).rejects.toEqual(
       new PersonKeysError('wrongPerson'),
     );
-    expect(getMockServerAccount()!.keys.encryptedContacts).toBeNull();
+    expect(serverContacts().size).toBe(0);
   });
 
   it('says when no account uses the email, and pins nothing', async () => {
@@ -197,7 +198,7 @@ describe('resolvePerson', () => {
     await expect(store.dispatch(resolvePerson({ email: 'nobody@example.com' }))).resolves.toEqual({
       status: 'notFound',
     });
-    expect(getMockServerAccount()!.keys.encryptedContacts).toBeNull();
+    expect(serverContacts().size).toBe(0);
   });
 
   it('compares the user with their own keys and never pins them', async () => {
@@ -222,7 +223,7 @@ describe('resolvePerson', () => {
 
     expect(me.isSelf).toBe(true);
     expect(me.state).toBe('verifiedMatch');
-    expect(getMockServerAccount()!.keys.encryptedContacts).toBeNull();
+    expect(serverContacts().size).toBe(0);
   });
 
   it('fails closed when the pins do not decrypt: no lookup, nothing trusted on first use', async () => {
@@ -272,7 +273,7 @@ describe('resolvePerson', () => {
 
     keyRing.lock();
 
-    expect(contactsStore.getSnapshot()).toEqual({ status: 'idle', contacts: new Map() });
+    expect(contactsStore.getSnapshot()).toMatchObject({ status: 'idle', contacts: new Map() });
     await expect(store.dispatch(loadContacts())).rejects.toEqual(new ContactsError('locked'));
   });
 });

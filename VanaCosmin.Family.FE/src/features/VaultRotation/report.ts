@@ -1,4 +1,4 @@
-import { keyRing, normalizeGuid } from '~/crypto';
+import { keyRing } from '~/crypto';
 
 import type { ReportItem } from './rotation';
 
@@ -8,8 +8,7 @@ export interface RemovalReport {
 }
 
 const reports = new Map<string, RemovalReport>();
-const keyOf = (vaultId: string, userId: string) =>
-  `${normalizeGuid(vaultId)}/${normalizeGuid(userId)}`;
+const keyOf = (vaultId: string, userId: string) => `${vaultId}/${userId}`.toLowerCase();
 
 keyRing.onLocked(() => reports.clear());
 

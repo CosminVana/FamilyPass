@@ -57,6 +57,9 @@ public class UserRegistrationCommandValidator : AbstractValidator<UserRegistrati
                     RuleFor(e => e.PublicKeySignature).Must(HasValidSelfSignature).WithMessage(InvalidSignature));
             RuleFor(e => e.EncryptedPrivateEncryptionKey).Must(IsWrappedKey).WithMessage(WrappedKeyMessage);
             RuleFor(e => e.EncryptedPrivateSigningKey).Must(IsWrappedKey).WithMessage(WrappedKeyMessage);
+            RuleFor(e => e.EncryptedContacts)
+                .Must(value => value is not null && CryptoBlob.IsValidPayload(value))
+                .WithMessage($"Must be an encrypted blob of at most {CryptoBlob.DefaultMaxPayloadLength} bytes.");
             RuleFor(e => e.PersonalVault).NotNull().SetValidator(new PersonalVaultValidator());
         }
 

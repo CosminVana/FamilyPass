@@ -260,6 +260,22 @@ export const vaultHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  http.put(`${MOCK_BASE_URL}/vaults/:vaultId/roster`, async ({ params, request }) => {
+    if (!request.headers.get('X-Auth-Key')) return new HttpResponse(null, { status: 403 });
+    const vault = find(params.vaultId);
+    if (!vault) return new HttpResponse(null, { status: 404 });
+    if (vault.membership.permission !== 'Manage') return new HttpResponse(null, { status: 403 });
+    const body = (await request.json()) as { encryptedRoster: string; rosterVersion: number };
+    if (body.rosterVersion !== vault.rosterVersion + 1) {
+      return HttpResponse.json(
+        { isValid: false, errors: { Conflict: ['Roster changed.'] } },
+        { status: 409 },
+      );
+    }
+    updateVault(vault.id, (v) => ({ ...v, ...body }));
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.put(`${MOCK_BASE_URL}/vaults/:vaultId/members/:userId/key`, ({ params, request }) => {
     if (!request.headers.get('X-Auth-Key')) return new HttpResponse(null, { status: 403 });
     const vault = find(params.vaultId);

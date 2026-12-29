@@ -3,7 +3,12 @@ import { useCallback } from 'react';
 import { CryptoError } from '~/crypto';
 import type { RestoreResult, Version } from '~/features/ItemHistory';
 import { encryptItemEdit, ItemTooLargeError } from '~/features/VaultData';
-import { type ItemResponse, LOCKED_ERROR, useUpdateItemMutation } from '~/store';
+import {
+  type ItemResponse,
+  LOCKED_ERROR,
+  useUpdateItemMutation,
+  type VaultResponse,
+} from '~/store';
 
 const hasStatus = (error: unknown, status: number) =>
   !!error && typeof error === 'object' && 'status' in error && error.status === status;
@@ -18,19 +23,22 @@ function classify(error: unknown): Exclude<RestoreResult, 'restored'> {
   return 'failed';
 }
 
-export function useRestoreVersion(current: ItemResponse | undefined) {
+export function useRestoreVersion(
+  vault: VaultResponse | undefined,
+  current: ItemResponse | undefined,
+) {
   const [updateItem] = useUpdateItemMutation();
 
   return useCallback(
     async (version: Version): Promise<RestoreResult> => {
-      if (!current || !version.payload) return 'failed';
+      if (!vault || !current || !version.payload) return 'failed';
       try {
-        await updateItem(encryptItemEdit(current, version.payload)).unwrap();
+        await updateItem(encryptItemEdit(vault, current, version.payload)).unwrap();
         return 'restored';
       } catch (error) {
         return classify(error);
       }
     },
-    [current, updateItem],
+    [vault, current, updateItem],
   );
 }

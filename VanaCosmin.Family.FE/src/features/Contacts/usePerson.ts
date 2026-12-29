@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import {
-  ContactsError,
+  contactsProblemOf,
   lookupPerson,
   PersonKeysError,
   type ResolvedPerson,
@@ -20,8 +20,7 @@ export type PersonLoad =
 
 const classify = (error: unknown): PersonLoad => {
   if (error instanceof PersonKeysError) return { status: 'untrusted' };
-  if (error instanceof ContactsError && error.reason === 'unreadable')
-    return { status: 'contactsUnreadable' };
+  if (contactsProblemOf(error)) return { status: 'contactsUnreadable' };
   return { status: 'failed' };
 };
 
@@ -35,7 +34,7 @@ export function usePerson(userId: string) {
   useEffect(() => {
     if (!valid) return;
     let current = true;
-    dispatch(lookupPerson({ userId }))
+    dispatch(lookupPerson({ userId }, { byEmail: true }))
       .then((result) => {
         if (current)
           setSettled({

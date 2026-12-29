@@ -42,7 +42,7 @@ export const ItemHistoryScene = () => {
     { vaultId: found?.vaultId ?? '', id: itemId },
     { skip: !item },
   );
-  const restore = useRestoreVersion(item?.source);
+  const restore = useRestoreVersion(vault, item?.source);
   const { nameOf } = useVaultMemberNames(found?.vaultId, { skip: summary?.type === 'Personal' });
 
   const revisions = useMemo(

@@ -46,6 +46,7 @@ export function decryptFolder(vault: VaultResponse, folder: FolderResponse): Fol
     parentFolderId: folder.parentFolderId,
     source: folder,
   };
+  if (folder.keyVersion !== vault.currentKeyVersion) return result;
   try {
     ensureVaultKey(vault, folder.keyVersion);
     const document = keyRing.decryptJsonWithVaultKey<Partial<FolderName> | null>(

@@ -85,6 +85,7 @@ export type {
   UpdateOwnVaultKeyInput,
   UpdateVaultMemberInput,
   UpdateVaultMetadataInput,
+  UpdateVaultRosterInput,
   VaultMemberResponse,
   VaultMembershipResponse,
   VaultMemberStatus,
@@ -93,7 +94,7 @@ export type {
   VaultRosterInput,
   VaultRotationSnapshotResponse,
 } from './vaults';
-export { vaultConflict, endpoints as vaultEndpoints } from './vaults';
+export { vaultConflict, endpoints as vaultEndpoints, vaultsWithAnotherKey } from './vaults';
 
 type ApiSuccessResponse<TExpectedResponse> = {
   data: TExpectedResponse;

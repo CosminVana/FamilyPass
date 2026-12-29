@@ -97,7 +97,10 @@ describe('grants', () => {
     const roster = [{ userId: TEST_USER_ID, permission: 'manage' as const, fingerprint: 'fp' }];
     const { vault } = makeTestVault({ rosterVersion: 3, roster });
 
-    expect(decryptRoster(vault.id, 1, 3, vault.encryptedRoster)).toEqual(roster);
+    expect(decryptRoster(vault.id, 1, 3, vault.encryptedRoster)).toEqual({
+      members: roster,
+      removed: [],
+    });
     expect(() => decryptRoster(vault.id, 1, 2, vault.encryptedRoster)).toThrow();
   });
 });
@@ -113,6 +116,15 @@ describe('confirmationDecision (auto-confirm)', () => {
     expect(confirmationDecision(roster, TEST_OTHER_USER_ID, 'fp-1', 'verifiedMatch')).toBe(
       'confirm',
     );
+  });
+
+  it('stops confirming someone once the access end on the roster has passed', () => {
+    const until = [{ ...roster[0], expiresAt: '2027-01-01T00:00:00.000Z' }];
+    const decide = (now: string) =>
+      confirmationDecision(until, TEST_OTHER_USER_ID, 'fp-1', 'match', new Date(now));
+
+    expect(decide('2026-12-31T23:59:59Z')).toBe('confirm');
+    expect(decide('2027-01-01T00:00:00Z')).toBe('blocked');
   });
 
   it('never confirms someone the roster lacks, whose keys changed or whom the pins refuse', () => {

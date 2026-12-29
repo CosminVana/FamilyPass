@@ -2,7 +2,6 @@ using Cortex.Mediator.Commands;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using System.Text.Json.Nodes;
 using VanaCosmin.Family.Application.Account.Dto;
 using VanaCosmin.Family.Application.Account.Services;
 using VanaCosmin.Family.Application.Authentication.Services;
@@ -24,8 +23,6 @@ public class DeleteAccountCommandHandler(
     TimeProvider timeProvider)
     : ICommandHandler<DeleteAccountCommand, CommandResponse<AccountDeletionBlockersDto>?>
 {
-    private static readonly string[] PersonalDetailProperties = ["deviceName", "email"];
-
     public async Task<CommandResponse<AccountDeletionBlockersDto>?> Handle(DeleteAccountCommand request, CancellationToken cancellationToken)
     {
         var userId = request.User.RequireUserId();
@@ -56,7 +53,7 @@ public class DeleteAccountCommandHandler(
             try
             {
                 await applicationDbContext.SaveChangesAsync(cancellationToken);
-                await AnonymizeAuditAsync(userId, cancellationToken);
+                await AccountAuditTrail.AnonymizeAsync(applicationDbContext, userId, cancellationToken);
                 applicationDbContext.RefreshTokens.RemoveRange(
                     await applicationDbContext.RefreshTokens.Where(t => t.UserId == userId).ToListAsync(cancellationToken));
                 applicationDbContext.UserItemPreferences.RemoveRange(
@@ -120,29 +117,6 @@ public class DeleteAccountCommandHandler(
         }
 
         return revoked;
-    }
-
-    private async Task AnonymizeAuditAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        var entries = applicationDbContext.AuditLogs
-            .Where(a => a.ActorUserId == userId || (a.TargetType == AuditTargetType.User && a.TargetId == userId));
-        await entries.ExecuteUpdateAsync(s => s.SetProperty(a => a.IpAddress, (string?)null).SetProperty(a => a.UserAgent, (string?)null),
-            cancellationToken);
-
-        var withDetails = await entries.Where(a => a.Details != null).ToListAsync(cancellationToken);
-        foreach (var entry in withDetails)
-            entry.Details = WithoutPersonalData(entry.Details!);
-        await applicationDbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    public static string WithoutPersonalData(string details)
-    {
-        if (JsonNode.Parse(details) is not JsonObject json)
-            return details;
-        var changed = false;
-        foreach (var property in PersonalDetailProperties)
-            changed |= json.Remove(property);
-        return changed ? json.ToJsonString() : details;
     }
 
     private static CommandResponse<AccountDeletionBlockersDto> Blocked(AccountDeletionBlockersDto blockers) =>

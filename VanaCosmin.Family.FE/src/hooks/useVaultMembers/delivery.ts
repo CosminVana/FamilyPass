@@ -1,5 +1,6 @@
 import { keyRing, type KnownVault, normalizeGuid, toBase64 } from '~/crypto';
 import {
+  comparePerson,
   type Contacts,
   contactsStore,
   loadContactsData,
@@ -94,7 +95,7 @@ export function needsRecheck(
     (result.status === 'needsApproval' ||
       (result.status === 'refused' && result.reason === 'granterKeysChanged')) &&
     !!result.granter &&
-    pins.get(result.granter.userId) !== result.granter.previousPin
+    comparePerson(pins, result.granter).previousPin !== result.granter.previousPin
   );
 }
 

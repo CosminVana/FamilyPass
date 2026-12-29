@@ -85,9 +85,16 @@ describe('accessChangeProblem', () => {
 });
 
 describe('buildAccessChange', () => {
-  it('changes only the permission in the roster and encrypts it as the next version', () => {
+  it('changes the permission and access end in the roster and encrypts it as the next version', () => {
+    const gone = { userId: THIRD, keyVersion: 1 };
     const { vault, vaultKey } = makeTestVault({ rosterVersion: 2, roster });
-    const target = { id: vault.id, currentKeyVersion: 1, rosterVersion: 2, roster };
+    const target = {
+      id: vault.id,
+      currentKeyVersion: 1,
+      rosterVersion: 2,
+      roster,
+      removed: [gone],
+    };
 
     const built = buildAccessChange(
       target,
@@ -96,7 +103,10 @@ describe('buildAccessChange', () => {
       '2027-01-01T00:00:00.000Z',
     );
 
-    const expected = [roster[0], { ...roster[1], permission: 'view' }];
+    const expected = [
+      roster[0],
+      { ...roster[1], permission: 'view', expiresAt: '2027-01-01T00:00:00.000Z' },
+    ];
     expect(built.roster).toEqual(expected);
     expect(built.request).toMatchObject({
       vaultId: vault.id,
@@ -110,7 +120,15 @@ describe('buildAccessChange', () => {
         fromBase64(built.request.encryptedRoster),
         aadVaultRoster(vault.id, 1, 3),
       ),
-    ).toEqual({ members: expected });
+    ).toEqual({ members: expected, removed: [gone] });
+
+    const unlimited = buildAccessChange(
+      { ...target, roster: built.roster },
+      TEST_OTHER_USER_ID,
+      'View',
+      null,
+    );
+    expect(unlimited.roster[1]).toEqual({ ...roster[1], permission: 'view' });
   });
 });
 

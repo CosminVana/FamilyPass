@@ -42,7 +42,7 @@ export type RotateAccountKeysInput = {
   publicKeySignature: string;
   encryptedPrivateEncryptionKey: string;
   encryptedPrivateSigningKey: string;
-  encryptedContacts: string | null;
+  encryptedContacts: string;
   ownVaultKeys: { vaultId: string; keyVersion: number; encryptedVaultKey: string }[];
   vaultRotations: { vaultId: string; rotation: Omit<RotateVaultInput, 'vaultId'> }[];
   rotationPendingVaultIds: string[];

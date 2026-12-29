@@ -68,10 +68,16 @@ export function buildAccessChange(
   expiresAt: string | null,
 ): { request: UpdateVaultMemberInput; roster: RosterMember[] } {
   const id = normalizeGuid(userId);
-  const roster = target.roster.map((entry) =>
-    normalizeGuid(entry.userId) === id
-      ? { ...entry, permission: toRosterPermission(permission) }
-      : entry,
+  const roster = target.roster.map(
+    (entry): RosterMember =>
+      normalizeGuid(entry.userId) === id
+        ? {
+            userId: entry.userId,
+            permission: toRosterPermission(permission),
+            fingerprint: entry.fingerprint,
+            ...(expiresAt ? { expiresAt } : {}),
+          }
+        : entry,
   );
   return {
     roster,
@@ -80,7 +86,7 @@ export function buildAccessChange(
       userId,
       permission,
       expiresAt,
-      ...encryptNextRoster(target, roster),
+      ...encryptNextRoster(target, roster, target.removed),
     },
   };
 }

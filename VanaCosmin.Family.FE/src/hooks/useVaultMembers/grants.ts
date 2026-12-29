@@ -13,8 +13,10 @@ import {
 } from '~/crypto';
 import { canShareWith, type PersonState, type ResolvedPerson } from '~/hooks/useContacts';
 import {
+  accessEnded,
   isRollback,
   metadataMatches,
+  type RemovedMember,
   type RosterMember,
   rosterSchema,
 } from '~/hooks/useVaultSummaries';
@@ -27,11 +29,12 @@ export function confirmationDecision(
   userId: string,
   currentFingerprint: string,
   state: PersonState,
+  now = new Date(),
 ): ConfirmationDecision {
   const entry = roster.find((member) => normalizeGuid(member.userId) === normalizeGuid(userId));
   if (!entry) return 'notInRoster';
   if (entry.fingerprint !== currentFingerprint) return 'fingerprintMismatch';
-  return canShareWith(state) ? 'confirm' : 'blocked';
+  return canShareWith(state) && !accessEnded(entry, now) ? 'confirm' : 'blocked';
 }
 
 export interface Grant {
@@ -220,7 +223,7 @@ export function decryptRoster(
   keyVersion: number,
   rosterVersion: number,
   encryptedRoster: string,
-): RosterMember[] {
+): { members: RosterMember[]; removed: RemovedMember[] } {
   return rosterSchema.parse(
     keyRing.decryptJsonWithVaultKey<unknown>(
       vaultId,
@@ -228,5 +231,5 @@ export function decryptRoster(
       fromBase64(encryptedRoster),
       aadVaultRoster(vaultId, keyVersion, rosterVersion),
     ),
-  ).members;
+  );
 }

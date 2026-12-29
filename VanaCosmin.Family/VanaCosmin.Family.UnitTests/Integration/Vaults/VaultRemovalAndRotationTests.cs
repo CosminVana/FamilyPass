@@ -105,9 +105,9 @@ public sealed class VaultRemovalAndRotationTests : IDisposable
         return command;
     }
 
-    private Task<CommandResponse?> RemoveAsync(Guid caller, Guid userId) =>
+    private Task<CommandResponse?> RemoveAsync(Guid caller, Guid userId, VaultRosterDto? roster = null) =>
         new RemoveVaultMemberCommandHandler(_context, Access, _audit, _email, _time)
-            .Handle(As(new RemoveVaultMemberCommand { VaultId = _vault.Id, UserId = userId }, caller), CancellationToken.None);
+            .Handle(As(new RemoveVaultMemberCommand { VaultId = _vault.Id, UserId = userId, Roster = roster }, caller), CancellationToken.None);
 
     private Task<CommandResponse?> LeaveAsync(Guid caller) =>
         new LeaveVaultCommandHandler(_context, _audit, _email, _time)
@@ -188,6 +188,30 @@ public sealed class VaultRemovalAndRotationTests : IDisposable
             new VaultMemberAuditDetails(_viewer, "View"), _owner, Arg.Any<CancellationToken>());
         _email.Received(1).Enqueue(Arg.Is<EmailMessage>(m => m.To == "editor@example.com" && m.TextBody.Contains("Dan")));
         _email.DidNotReceive().Enqueue(Arg.Is<EmailMessage>(m => m.To == "owner@example.com"));
+    }
+
+    [TestMethod]
+    public async Task Removing_a_member_saves_the_roster_that_comes_with_it()
+    {
+        var roster = new VaultRosterDto { EncryptedRoster = CryptoBlobFactory.Create(400), RosterVersion = 2 };
+
+        Assert.IsTrue((await RemoveAsync(_owner, _viewer, roster))!.IsValid);
+
+        var vault = await VaultAsync();
+        Assert.AreEqual((2, true), (vault.RosterVersion, vault.RotationPending));
+        CollectionAssert.AreEqual(roster.EncryptedRoster, vault.EncryptedRoster);
+        Assert.IsNull(await MemberAsync(_viewer));
+    }
+
+    [TestMethod]
+    public async Task Removing_a_member_with_an_outdated_roster_is_a_conflict_that_changes_nothing()
+    {
+        var roster = new VaultRosterDto { EncryptedRoster = CryptoBlobFactory.Create(400), RosterVersion = 3 };
+
+        Assert.IsTrue(IsConflict(await RemoveAsync(_owner, _viewer, roster)));
+
+        Assert.AreEqual(1, (await VaultAsync()).RosterVersion);
+        Assert.IsNotNull(await MemberAsync(_viewer));
     }
 
     [TestMethod]

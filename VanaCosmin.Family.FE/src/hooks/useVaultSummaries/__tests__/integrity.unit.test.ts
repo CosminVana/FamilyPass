@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { VaultResponse } from '~/store';
 import { TEST_OTHER_USER_ID, TEST_USER_ID } from '~/test/crypto';
 
-import { metadataMatches, rosterIssues } from '../integrity';
+import {
+  hasUnfinishedRemoval,
+  metadataMatches,
+  peopleLosingAccess,
+  rosterIssues,
+} from '../integrity';
 
 const THIRD_USER_ID = '12345678-90ab-4cde-8f01-234567890abc';
 
@@ -34,8 +39,67 @@ describe('rosterIssues', () => {
     expect(issues.has(TEST_USER_ID)).toBe(false);
   });
 
+  it('tells apart someone a manager removed and the server lists again', () => {
+    const issues = rosterIssues(
+      roster,
+      [{ userId: THIRD_USER_ID, permission: 'View' }],
+      [{ userId: THIRD_USER_ID.toUpperCase(), keyVersion: 1 }],
+    );
+
+    expect(issues.get(THIRD_USER_ID)).toBe('removed');
+  });
+
   it('does not flag someone the roster lists but the server no longer does (removed)', () => {
     expect(rosterIssues(roster, [{ userId: TEST_USER_ID, permission: 'Manage' }]).size).toBe(0);
+  });
+});
+
+describe('unfinished removals', () => {
+  const now = new Date('2027-01-01T12:00:00Z');
+  const self = { userId: TEST_USER_ID, permission: 'manage' as const, fingerprint: 'f1' };
+  const other = { userId: TEST_OTHER_USER_ID, permission: 'view' as const, fingerprint: 'f2' };
+  const both = [{ userId: TEST_USER_ID }, { userId: TEST_OTHER_USER_ID.toUpperCase() }];
+  const vault = { roster: [self, other], removed: [], currentKeyVersion: 2 };
+
+  it('finds nobody when the server and the roster list the same people', () => {
+    expect(peopleLosingAccess(vault, both, now)).toEqual([]);
+    expect(hasUnfinishedRemoval({ ...vault, memberCount: 2 }, now)).toBe(false);
+  });
+
+  it('finds someone the server no longer lists', () => {
+    expect(peopleLosingAccess(vault, [self], now)).toEqual([TEST_OTHER_USER_ID]);
+    expect(hasUnfinishedRemoval({ ...vault, memberCount: 1 }, now)).toBe(true);
+  });
+
+  it('finds someone replaced by a stranger, although the count is the same', () => {
+    expect(peopleLosingAccess(vault, [self, { userId: THIRD_USER_ID }], now)).toEqual([
+      TEST_OTHER_USER_ID,
+    ]);
+  });
+
+  it('finds someone whose access end has passed, although the server still lists them', () => {
+    const until = (expiresAt: string) => ({ ...vault, roster: [self, { ...other, expiresAt }] });
+
+    expect(peopleLosingAccess(until('2027-01-01T00:00:00Z'), both, now)).toEqual([
+      TEST_OTHER_USER_ID,
+    ]);
+    expect(hasUnfinishedRemoval({ ...until('2027-01-01T00:00:00Z'), memberCount: 2 }, now)).toBe(
+      true,
+    );
+    expect(peopleLosingAccess(until('2027-01-02T00:00:00Z'), both, now)).toEqual([]);
+  });
+
+  it('counts a removed person until the vault has a key they never held', () => {
+    const removedAt = (keyVersion: number) => ({
+      roster: [self],
+      removed: [{ userId: TEST_OTHER_USER_ID, keyVersion }],
+      currentKeyVersion: 2,
+    });
+
+    expect(peopleLosingAccess(removedAt(2), [self], now)).toEqual([TEST_OTHER_USER_ID]);
+    expect(hasUnfinishedRemoval({ ...removedAt(2), memberCount: 1 }, now)).toBe(true);
+    expect(peopleLosingAccess(removedAt(1), [self], now)).toEqual([]);
+    expect(hasUnfinishedRemoval({ ...removedAt(1), memberCount: 1 }, now)).toBe(false);
   });
 });
 

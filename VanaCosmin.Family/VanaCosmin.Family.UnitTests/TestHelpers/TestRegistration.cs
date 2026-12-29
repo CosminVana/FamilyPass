@@ -38,6 +38,7 @@ public static class TestRegistration
             PublicKeySignature = Sign(signingKey, SignedMessages.PublicKeys(userId, 1, encryptionPublicKey, signingPublicKey)),
             EncryptedPrivateEncryptionKey = CryptoBlobFactory.WrappedKey(),
             EncryptedPrivateSigningKey = CryptoBlobFactory.WrappedKey(),
+            EncryptedContacts = CryptoBlobFactory.Create(256),
             PersonalVault = new PersonalVaultDto
             {
                 Id = vaultId,

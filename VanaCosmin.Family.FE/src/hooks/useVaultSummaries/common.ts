@@ -11,9 +11,12 @@ import { type Hue, hueFor, HUES } from '~/theme';
 
 import {
   hasSealedGrant,
+  hasUnfinishedRemoval,
+  isOutdatedKey,
   isRollback,
   metadataMatches,
   rememberVersions,
+  type RemovedMember,
   type RosterMember,
   rosterSchema,
   type VaultProblem,
@@ -53,10 +56,12 @@ export interface VaultSummary {
   currentKeyVersion: number;
   rowVersion: string;
   roster: RosterMember[];
+  removed: RemovedMember[];
   problem?: VaultProblem;
 }
 
 export function ensureVaultKey(vault: VaultResponse, version: number) {
+  if (isOutdatedKey(vault.id, version)) throw new CryptoError('The vault has a newer key.');
   if (keyRing.hasVaultKey(vault.id, version)) return;
 
   const membership = vault.membership;
@@ -96,7 +101,10 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
     currentKeyVersion: vault.currentKeyVersion,
     rowVersion: vault.rowVersion,
     roster: [],
+    removed: [],
   };
+
+  if (isOutdatedKey(vault.id, vault.currentKeyVersion)) return { ...summary, problem: 'rollback' };
 
   try {
     ensureVaultKey(vault, vault.currentKeyVersion);
@@ -106,6 +114,7 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
 
   let metadata: VaultMetadata;
   let roster: RosterMember[];
+  let removed: RemovedMember[];
   try {
     metadata = keyRing.decryptJsonWithVaultKey<VaultMetadata>(
       vault.id,
@@ -113,14 +122,14 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
       fromBase64(vault.encryptedMetadata),
       aadVaultMetadata(vault.id, vault.currentKeyVersion),
     );
-    roster = rosterSchema.parse(
+    ({ members: roster, removed } = rosterSchema.parse(
       keyRing.decryptJsonWithVaultKey<unknown>(
         vault.id,
         vault.currentKeyVersion,
         fromBase64(vault.encryptedRoster),
         aadVaultRoster(vault.id, vault.currentKeyVersion, vault.rosterVersion),
       ),
-    ).members;
+    ));
   } catch {
     return { ...summary, problem: 'unreadable' };
   }
@@ -128,12 +137,16 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
   if (!metadataMatches(vault, metadata)) return { ...summary, problem: 'mismatch' };
   if (isRollback(vault)) return { ...summary, problem: 'rollback' };
   rememberVersions(vault);
+  keyRing.forgetKeysBefore(vault.id, vault.currentKeyVersion);
 
   return {
     ...summary,
     name: typeof metadata.name === 'string' && metadata.name ? metadata.name : undefined,
     hue: hueOfColour(metadata.colour) ?? summary.hue,
     icon: iconOf(metadata.icon, vault.type),
+    rotationPending:
+      vault.rotationPending || hasUnfinishedRemoval({ ...summary, roster, removed }, new Date()),
     roster,
+    removed,
   };
 }

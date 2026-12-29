@@ -13,6 +13,7 @@ export const ANA_ID = '7a7a7a7a-0000-4000-8000-000000000002';
 
 export const encryptContacts = (contacts: Contacts) =>
   encryptContactsData({ contacts, vaults: new Map() });
+export const noContacts = () => encryptContacts(new Map());
 export const decryptContacts = (blob: string | null) => decryptContactsData(blob).contacts;
 
 export interface TestPerson {
@@ -59,7 +60,7 @@ export const withBadSignature = (person: TestPerson): TestPerson => {
 export const servePeople = (...people: TestPerson[]) =>
   setMockPeople(people.map((person) => person.response));
 
-export function serveKeyRingAccount(encryptedContacts: string | null = null) {
+export function serveKeyRingAccount(encryptedContacts: string | null = noContacts()) {
   setMockServerAccount({
     keys: {
       userId: keyRing.userId,

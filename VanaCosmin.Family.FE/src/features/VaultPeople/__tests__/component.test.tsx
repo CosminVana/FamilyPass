@@ -74,7 +74,7 @@ describe('VaultPeople', () => {
     expect(within(me).getByText('Manage')).toBeInTheDocument();
     expect(ana).toHaveTextContent('ana@example.com · Until 31 Mar 2027');
     expect(within(ana).getByText('Can view')).toBeInTheDocument();
-    expect(radu).toHaveTextContent('Invited');
+    expect(radu).toHaveTextContent('Waiting for radu@example.com to accept');
     expect(within(radu).getByText('Can edit')).toBeInTheDocument();
     [me, ana, radu].forEach((row) => expect(row).not.toHaveAttribute('data-issue'));
     expect(screen.getByText('Everyone here can read every item in Streaming.')).toBeInTheDocument();

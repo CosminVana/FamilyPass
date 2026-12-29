@@ -1,0 +1,1 @@
+export { ContactsRepair } from './component';

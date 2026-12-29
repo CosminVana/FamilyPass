@@ -5,6 +5,7 @@ import {
   aadOwnVaultKey,
   aadVaultMetadata,
   aadVaultRoster,
+  CryptoError,
   decrypt,
   decryptJson,
   encrypt,
@@ -21,9 +22,14 @@ import {
 } from '~/crypto';
 import { itemPayloadSchema, type ItemType } from '~/features/VaultData';
 import { type PersonState } from '~/hooks/useContacts';
-import { confirmationDecision, decryptRoster } from '~/hooks/useVaultMembers';
-import type { RosterMember } from '~/hooks/useVaultSummaries';
-import type { RotateVaultInput, VaultRotationSnapshotResponse } from '~/store';
+import {
+  confirmationDecision,
+  decryptRoster,
+  rosterDocument,
+  withRemoved,
+} from '~/hooks/useVaultMembers';
+import { accessEnded, type RemovedMember, type RosterMember } from '~/hooks/useVaultSummaries';
+import type { RotateVaultInput, VaultMemberResponse, VaultRotationSnapshotResponse } from '~/store';
 
 export interface RotationRecipient {
   userId: string;
@@ -33,7 +39,12 @@ export interface RotationRecipient {
   state: PersonState;
 }
 
-export type RotationStopReason = 'notInRoster' | 'keyChanged';
+export type RotationStopReason =
+  | 'notInRoster'
+  | 'keyChanged'
+  | 'stillListed'
+  | 'listChanged'
+  | 'contactsUnavailable';
 
 export class RotationStop extends Error {
   readonly reason: RotationStopReason;
@@ -80,11 +91,46 @@ const keyRingIdentity: RotationIdentity = {
 const nameOf = (member: { displayName: string | null; email: string }) =>
   member.displayName?.trim() || member.email;
 
+export interface RotationLimits {
+  removed?: readonly string[];
+  confirmed?: readonly string[];
+}
+
+export function memberListStop(
+  roster: { members: readonly RosterMember[]; removed: readonly RemovedMember[] },
+  members: readonly VaultMemberResponse[],
+  limits: RotationLimits = {},
+  now = new Date(),
+): RotationStop | undefined {
+  const selfId = normalizeGuid(keyRing.userId);
+  const listed = new Map(roster.members.map((entry) => [normalizeGuid(entry.userId), entry]));
+  const recorded = new Set(roster.removed.map((entry) => normalizeGuid(entry.userId)));
+  const removed = new Set((limits.removed ?? []).map(normalizeGuid));
+
+  for (const member of members) {
+    const id = normalizeGuid(member.userId);
+    const entry = listed.get(id);
+    const gone = entry ? id !== selfId && accessEnded(entry, now) : recorded.has(id);
+    if (removed.has(id) || gone) return new RotationStop('stillListed', nameOf(member));
+    if (!entry) return new RotationStop('notInRoster', nameOf(member));
+  }
+
+  if (limits.confirmed) {
+    const confirmed = new Set(limits.confirmed.map(normalizeGuid));
+    const holders = members.filter((member) => member.status === 'Active');
+    const unexpected = holders.find((member) => !confirmed.has(normalizeGuid(member.userId)));
+    if (unexpected || holders.length !== confirmed.size)
+      return new RotationStop('listChanged', unexpected ? nameOf(unexpected) : '');
+  }
+  return undefined;
+}
+
 export function buildRotation(
   vaultId: string,
   snapshot: VaultRotationSnapshotResponse,
   recipients: ReadonlyMap<string, RotationRecipient>,
   identity: RotationIdentity = keyRingIdentity,
+  limits: RotationLimits = {},
 ): BuiltRotation {
   const oldVersion = snapshot.currentKeyVersion;
   const newVersion = oldVersion + 1;
@@ -96,16 +142,16 @@ export function buildRotation(
     snapshot.rosterVersion,
     snapshot.encryptedRoster,
   );
-  const listed = new Map(roster.map((entry) => [normalizeGuid(entry.userId), entry]));
+  const stop = memberListStop(roster, snapshot.members, limits);
+  if (stop) throw stop;
 
   for (const member of snapshot.members) {
     const id = normalizeGuid(member.userId);
-    if (!listed.has(id)) throw new RotationStop('notInRoster', nameOf(member));
     if (member.status !== 'Active' || id === selfId) continue;
     const recipient = recipients.get(id);
     if (
       !recipient ||
-      confirmationDecision(roster, id, recipient.fingerprint, recipient.state) !== 'confirm'
+      confirmationDecision(roster.members, id, recipient.fingerprint, recipient.state) !== 'confirm'
     )
       throw new RotationStop('keyChanged', nameOf(member));
   }
@@ -135,15 +181,15 @@ export function buildRotation(
       }
     };
 
-    const oldVaultKeyOf = (version: number) => ({
-      decrypt: (blob: Uint8Array, aad: string) =>
-        keyRing.decryptWithVaultKey(vaultId, version, blob, aad),
-    });
+    const openWithOldVaultKey = (version: number, blob: string, aad: string) => {
+      if (version !== oldVersion) throw new CryptoError('Not under the current vault key.');
+      return keyRing.decryptWithVaultKey(vaultId, version, fromBase64(blob), aad);
+    };
 
     const reencryptUnderVault = (blob: string, version: number, oldAad: string, newAad: string) => {
       let plaintext: Uint8Array | undefined;
       try {
-        plaintext = oldVaultKeyOf(version).decrypt(fromBase64(blob), oldAad);
+        plaintext = openWithOldVaultKey(version, blob, oldAad);
       } catch {
         unreadable += 1;
         return blob;
@@ -161,8 +207,9 @@ export function buildRotation(
       itemKeys.set(normalizeGuid(item.id), newItemKey);
       let oldItemKey: Uint8Array | undefined;
       try {
-        oldItemKey = oldVaultKeyOf(item.itemKeyVaultKeyVersion).decrypt(
-          fromBase64(item.encryptedItemKey),
+        oldItemKey = openWithOldVaultKey(
+          item.itemKeyVaultKeyVersion,
+          item.encryptedItemKey,
           aadItemKey(vaultId, item.id, item.itemKeyVaultKeyVersion),
         );
       } catch {
@@ -236,17 +283,23 @@ export function buildRotation(
     );
 
     const onServer = new Set(snapshot.members.map((member) => normalizeGuid(member.userId)));
-    const remaining: RosterMember[] = roster
+    const remaining: RosterMember[] = roster.members
       .filter((entry) => onServer.has(normalizeGuid(entry.userId)))
       .map((entry) =>
         identity.fingerprint && normalizeGuid(entry.userId) === selfId
           ? { ...entry, fingerprint: identity.fingerprint }
           : entry,
       );
+    const removed = [
+      ...roster.members
+        .map((entry) => entry.userId)
+        .filter((userId) => !onServer.has(normalizeGuid(userId))),
+      ...(limits.removed ?? []),
+    ].reduce((list, userId) => withRemoved(list, userId, oldVersion), roster.removed);
     const encryptedRoster = toBase64(
       encryptJson(
         vaultKey,
-        { members: remaining },
+        rosterDocument(remaining, removed),
         aadVaultRoster(vaultId, newVersion, rosterVersion),
       ),
     );

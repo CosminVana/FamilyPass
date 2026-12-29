@@ -41,6 +41,7 @@ import { planAccountRotation } from '../plan';
 const NEW_PASSWORD = 'lantern-orbit-velvet-ninety';
 const MANAGED = '00112233-4455-6677-8899-aabbccddeeff';
 const VIEWED = '99999999-8888-4777-8666-555555555555';
+const FINGERPRINT = '50391 17264 88015 42937 06158 73420 29846 61573';
 const derived: KdfParams[] = [];
 const lowCost = (password: string, salt: Uint8Array, params: KdfParams) => {
   derived.push(params);
@@ -53,7 +54,10 @@ const bobFingerprint = () => fingerprint(bob().userId, bob().encPublicKey, bob()
 const aliceFingerprint = () =>
   fingerprint(TEST_USER_ID, alice().encPublicKey, alice().sigPublicKey);
 const contactsDocument = {
-  contacts: { [TEST_OTHER_USER_ID]: { fingerprint: 'x', trust: 'tofu', pinnedAt: 'now' } },
+  version: 7,
+  contacts: {
+    [TEST_OTHER_USER_ID]: { fingerprint: FINGERPRINT, trust: 'tofu', pinnedAt: 'now' },
+  },
 };
 
 const member = (userId: string) => ({
@@ -114,6 +118,7 @@ async function build() {
       keys,
       plan,
       managed: [{ vaultId: MANAGED, snapshot, recipients }],
+      expectedContacts: 7,
     },
     lowCost,
   );
@@ -228,11 +233,34 @@ describe('buildAccountRotation', () => {
   });
 
   it('re-encrypts the pinned contacts under the new key', async () => {
-    const { request, accountKey } = await build();
+    const { built, request, accountKey } = await build();
 
     expect(
-      decryptJson(accountKey, fromBase64(request.encryptedContacts!), aadContacts(TEST_USER_ID, 2)),
-    ).toEqual(contactsDocument);
+      decryptJson(accountKey, fromBase64(request.encryptedContacts), aadContacts(TEST_USER_ID, 2)),
+    ).toEqual({ ...contactsDocument, version: 8 });
+    expect(built.contactsVersion).toBe(8);
+  });
+
+  it.each([
+    ['missing', null, 7],
+    ['outdated', undefined, 8],
+  ])('stops when the contacts are %s', async (reason, blob, expectedContacts) => {
+    const { keys, plan } = setup();
+    const encryptedContacts = blob === undefined ? keys.encryptedContacts : blob;
+
+    await expect(
+      buildAccountRotation(
+        {
+          newMasterPassword: NEW_PASSWORD,
+          keys: { ...keys, encryptedContacts },
+          plan,
+          managed: [],
+          expectedContacts,
+        },
+        lowCost,
+      ),
+    ).rejects.toMatchObject({ name: 'ContactsError', reason });
+    expect(derived).toEqual([]);
   });
 
   it('moves the records of the vaults it rotates to their new keys, and keeps the others', async () => {
@@ -241,7 +269,7 @@ describe('buildAccountRotation', () => {
       keyVersion,
       rosterVersion: 1,
       keyHash: 'ab'.repeat(32),
-      managers: { [TEST_OTHER_USER_ID]: 'old' },
+      managers: { [TEST_OTHER_USER_ID]: FINGERPRINT },
     });
     const document = {
       ...contactsDocument,
@@ -259,6 +287,7 @@ describe('buildAccountRotation', () => {
         },
         plan,
         managed: [{ vaultId: MANAGED, snapshot, recipients }],
+        expectedContacts: 7,
       },
       lowCost,
     );
@@ -279,11 +308,12 @@ describe('buildAccountRotation', () => {
     expect(
       decryptJson(
         accountKey,
-        fromBase64(built.request.encryptedContacts!),
+        fromBase64(built.request.encryptedContacts),
         aadContacts(TEST_USER_ID, 2),
       ),
     ).toEqual({
       ...contactsDocument,
+      version: 8,
       vaults: {
         [MANAGED]: {
           keyVersion: 2,
@@ -306,6 +336,7 @@ describe('buildAccountRotation', () => {
           keys: { ...keys, accountKeyVersion: 2 },
           plan,
           managed: [],
+          expectedContacts: 7,
         },
         lowCost,
       ),
@@ -314,10 +345,13 @@ describe('buildAccountRotation', () => {
 
   it('stops when a vault it only re-wraps is not open on this device', async () => {
     const { keys, plan } = setup();
-    keyRing.forgetVaultKey(VIEWED, 4);
+    keyRing.forgetKeysBefore(VIEWED, 5);
 
     await expect(
-      buildAccountRotation({ newMasterPassword: NEW_PASSWORD, keys, plan, managed: [] }, lowCost),
+      buildAccountRotation(
+        { newMasterPassword: NEW_PASSWORD, keys, plan, managed: [], expectedContacts: 7 },
+        lowCost,
+      ),
     ).rejects.toMatchObject({ reason: 'vaultUnavailable' });
     expect(derived).toEqual([]);
   });

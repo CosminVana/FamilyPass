@@ -34,7 +34,7 @@ public class RotateAccountKeysCommandValidator : AbstractValidator<RotateAccount
             RuleFor(e => e.Rotation.EncryptedPrivateEncryptionKey).Must(IsWrappedKey).WithMessage(WrappedKey);
             RuleFor(e => e.Rotation.EncryptedPrivateSigningKey).Must(IsWrappedKey).WithMessage(WrappedKey);
             RuleFor(e => e.Rotation.EncryptedContacts)
-                .Must(c => c is null || CryptoBlob.IsValidPayload(c, UpdateContactsCommand.MaxEncryptedContactsLength))
+                .Must(c => c is not null && CryptoBlob.IsValidPayload(c, UpdateContactsCommand.MaxEncryptedContactsLength))
                 .WithMessage(AccountErrors.RotationContacts);
             RuleFor(e => e.Rotation.OwnVaultKeys).NotNull();
             RuleForEach(e => e.Rotation.OwnVaultKeys).ChildRules(own =>

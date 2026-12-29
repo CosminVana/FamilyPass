@@ -1,13 +1,10 @@
 import {
   aadAccountKey,
-  aadContacts,
   aadOwnVaultKey,
   aadPrivateKey,
   deriveAuthKey,
   encrypt,
-  encryptJson,
   fingerprint,
-  fromBase64,
   generateAccountKey,
   generateEncryptionKeyPair,
   generateSigningKeyPair,
@@ -29,6 +26,7 @@ import {
   type RotationIdentity,
   type RotationRecipient,
 } from '~/features/VaultRotation/rotation';
+import { encryptContactsFor, mergeWithMemory, openContacts } from '~/hooks/useContacts';
 import { managersOf } from '~/hooks/useVaultMembers';
 import type {
   AccountKeysResponse,
@@ -51,11 +49,13 @@ export interface AccountRotationInput {
   keys: AccountKeysResponse;
   plan: RotationPlan;
   managed: ManagedVaultRotation[];
+  expectedContacts: number;
 }
 
 export interface BuiltAccountRotation {
   request: RotateAccountKeysInput;
   fingerprint: string;
+  contactsVersion: number;
   wipe(): void;
 }
 
@@ -70,7 +70,7 @@ export class AccountRotationStop extends Error {
 }
 
 export async function buildAccountRotation(
-  { newMasterPassword, keys, plan, managed }: AccountRotationInput,
+  { newMasterPassword, keys, plan, managed, expectedContacts }: AccountRotationInput,
   derive: DeriveMasterKey,
 ): Promise<BuiltAccountRotation> {
   const userId = keyRing.userId;
@@ -80,6 +80,8 @@ export async function buildAccountRotation(
   for (const vault of plan.others)
     if (!keyRing.hasVaultKey(vault.id, vault.membership.keyVersion))
       throw new AccountRotationStop('vaultUnavailable');
+
+  const known = mergeWithMemory(openContacts(keys.encryptedContacts, expectedContacts)).data;
 
   const newVersion = version + 1;
   const accountKey = generateAccountKey();
@@ -113,34 +115,26 @@ export async function buildAccountRotation(
       fingerprint: newFingerprint,
     };
 
-    const rotated: Record<string, KnownVault> = {};
+    const vaults = new Map(known.vaults);
     const vaultRotations = managed.map(({ vaultId, snapshot, recipients }) => {
       const built = buildRotation(vaultId, snapshot, recipients, identity);
       const { newKeyVersion: keyVersion, rosterVersion } = built.request;
-      rotated[normalizeGuid(vaultId)] = {
+      const record: KnownVault = {
         keyVersion,
         rosterVersion,
         keyHash: vaultKeyHash(vaultId, keyVersion, built.vaultKey),
         managers: managersOf(built.roster),
       };
+      if (known.vaults.size > 0) vaults.set(normalizeGuid(vaultId), record);
       secrets.push(built.vaultKey, ...built.itemKeys.values());
       return { vaultId, rotation: built.request };
     });
 
-    let contacts: string | null = null;
-    if (keys.encryptedContacts !== null) {
-      const document = keyRing.decryptJsonWithAccountKey<{ vaults?: Record<string, KnownVault> }>(
-        fromBase64(keys.encryptedContacts),
-        aadContacts(userId, version),
-      );
-      contacts = toBase64(
-        encryptJson(
-          accountKey,
-          document.vaults ? { ...document, vaults: { ...document.vaults, ...rotated } } : document,
-          aadContacts(userId, newVersion),
-        ),
-      );
-    }
+    const contactsVersion = known.version + 1;
+    const encryptedContacts = encryptContactsFor(
+      { accountKey, userId, accountKeyVersion: newVersion },
+      { ...known, vaults, version: contactsVersion },
+    );
 
     const request: RotateAccountKeysInput = {
       expectedAccountKeyVersion: version,
@@ -163,7 +157,7 @@ export async function buildAccountRotation(
       encryptedPrivateSigningKey: toBase64(
         encrypt(accountKey, signing.seed, aadPrivateKey(userId, 'sig', newVersion)),
       ),
-      encryptedContacts: contacts,
+      encryptedContacts,
       ownVaultKeys: plan.others.map((vault) => ({
         vaultId: vault.id,
         keyVersion: vault.membership.keyVersion,
@@ -174,7 +168,7 @@ export async function buildAccountRotation(
       vaultRotations,
       rotationPendingVaultIds: plan.others.map((vault) => vault.id),
     };
-    return { request, fingerprint: newFingerprint, wipe: clear };
+    return { request, fingerprint: newFingerprint, contactsVersion, wipe: clear };
   } catch (error) {
     clear();
     throw error;

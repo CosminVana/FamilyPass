@@ -22,7 +22,7 @@ public sealed record AccountKeyRotationDto
     public byte[] EncryptedPrivateEncryptionKey { get; init; } = [];
     public byte[] EncryptedPrivateSigningKey { get; init; } = [];
 
-    public byte[]? EncryptedContacts { get; init; }
+    public byte[] EncryptedContacts { get; init; } = [];
 
     public RotatedOwnVaultKeyDto[] OwnVaultKeys { get; init; } = [];
 

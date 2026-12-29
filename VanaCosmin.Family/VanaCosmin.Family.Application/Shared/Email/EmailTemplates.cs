@@ -13,9 +13,9 @@ public static class EmailTemplates
 
     public static EmailMessage ConfirmEmail(string to, Uri link) => Build(to,
         "Confirm your email address",
-        "Confirm your email address to finish creating your account.",
+        "Confirm your email address to finish creating your account. You'll need the login password you chose when you registered.",
         link: link, linkText: "Confirm email address",
-        footer: "If you didn't create an account, ignore this email.");
+        footer: "If you didn't create an account, ignore this email: the account is deleted after a few days.");
 
     public static EmailMessage AlreadyRegistered(string to) => Build(to,
         "Someone tried to create an account with your email",

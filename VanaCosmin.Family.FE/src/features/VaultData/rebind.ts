@@ -1,7 +1,16 @@
-import type { ItemResponse } from '~/store';
+import type { ItemResponse, VaultResponse } from '~/store';
 
 import type { DecryptedItem } from './itemCrypto';
-import type { VaultDataEntry } from './vaultDataStore';
+import type { KeyVersions, VaultDataEntry } from './vaultDataStore';
+
+export const keyVersionsOf = (vaults: readonly VaultResponse[]): KeyVersions =>
+  new Map(vaults.map((vault) => [vault.id, vault.currentKeyVersion]));
+
+export const isBehind = (source: readonly ItemResponse[], keyVersions: KeyVersions) =>
+  source.some((item) => {
+    const version = keyVersions.get(item.vaultId);
+    return version !== undefined && version !== item.itemKeyVaultKeyVersion;
+  });
 
 const sameCiphertext = (a: ItemResponse, b: ItemResponse) =>
   a.id === b.id &&
@@ -29,8 +38,13 @@ function withSource(item: DecryptedItem, source: ItemResponse): DecryptedItem {
 export function rebindEntry(
   entry: VaultDataEntry | undefined,
   source: ItemResponse[] | undefined,
+  keyVersions: KeyVersions,
 ): VaultDataEntry | undefined {
   if (!entry || !source) return undefined;
+  const sameKeys = entry.items.every(
+    ({ vaultId }) => entry.keyVersions.get(vaultId) === keyVersions.get(vaultId),
+  );
+  if (!sameKeys) return undefined;
   if (entry.source === source) return entry;
   if (entry.items.length !== source.length) return undefined;
 
@@ -41,5 +55,5 @@ export function rebindEntry(
     if (!next || !sameCiphertext(item.source, next)) return undefined;
     items.push(withSource(item, next));
   }
-  return { source, items };
+  return { source, keyVersions, items };
 }

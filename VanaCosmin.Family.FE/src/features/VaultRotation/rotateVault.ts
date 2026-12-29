@@ -1,5 +1,5 @@
 import { keyRing, normalizeGuid, wipe } from '~/crypto';
-import { lookupPerson } from '~/hooks/useContacts';
+import { ContactsError, lookupPerson } from '~/hooks/useContacts';
 import { classifyMemberError, type MemberActionResult } from '~/hooks/useVaultMembers';
 import { ensureVaultKey } from '~/hooks/useVaultSummaries';
 import { api, type ThunkResult, type VaultRotationSnapshotResponse } from '~/store';
@@ -7,6 +7,7 @@ import { api, type ThunkResult, type VaultRotationSnapshotResponse } from '~/sto
 import {
   buildRotation,
   type ReportItem,
+  type RotationLimits,
   type RotationRecipient,
   RotationStop,
   type RotationStopReason,
@@ -58,15 +59,21 @@ export const resolveRecipients =
           fingerprint: person.fingerprint,
           state: person.state,
         });
-      } catch {
-        return new RotationStop('keyChanged', name);
+      } catch (error) {
+        return error instanceof ContactsError
+          ? new RotationStop('contactsUnavailable', '')
+          : new RotationStop('keyChanged', name);
       }
     }
     return recipients;
   };
 
 export const rotateVault =
-  (vaultId: string, onStart?: (itemCount: number) => void): ThunkResult<Promise<RotationOutcome>> =>
+  (
+    vaultId: string,
+    limits: RotationLimits = {},
+    onStart?: (itemCount: number) => void,
+  ): ThunkResult<Promise<RotationOutcome>> =>
   (dispatch) =>
     retryOnConflict(async (): Promise<RotationOutcome | typeof RETRY> => {
       let built;
@@ -89,7 +96,7 @@ export const rotateVault =
           return { result: 'stopped', reason: recipients.reason, name: recipients.personName };
 
         await yieldToBrowser();
-        built = buildRotation(vaultId, snapshot, recipients);
+        built = buildRotation(vaultId, snapshot, recipients, undefined, limits);
       } catch (error) {
         if (error instanceof RotationStop)
           return { result: 'stopped', reason: error.reason, name: error.personName };
@@ -104,7 +111,10 @@ export const rotateVault =
         return { result: classifyMemberError(error) };
       }
 
-      keyRing.addVaultKey(vaultId, built.request.newKeyVersion, built.vaultKey);
-      for (const [itemId, itemKey] of built.itemKeys) keyRing.addItemKey(itemId, itemKey);
+      const { newKeyVersion } = built.request;
+      keyRing.addVaultKey(vaultId, newKeyVersion, built.vaultKey);
+      for (const [itemId, itemKey] of built.itemKeys)
+        keyRing.addItemKey(vaultId, newKeyVersion, itemId, itemKey);
+      keyRing.forgetKeysBefore(vaultId, newKeyVersion);
       return { result: 'done', report: built.report, unreadable: built.unreadable };
     });

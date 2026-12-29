@@ -25,6 +25,7 @@ import {
   type VaultRoster,
   wipe,
 } from '~/crypto';
+import { encryptContactsFor } from '~/hooks/useContacts';
 import type { RegistrationInput } from '~/store';
 import { HUES } from '~/theme';
 
@@ -126,6 +127,11 @@ export async function buildRegistration({
         encryptedPrivateSigningKey: toBase64(
           encrypt(accountKey, signing.seed, aadPrivateKey(userId, 'sig', INITIAL_VERSION)),
         ),
+        encryptedContacts: encryptContactsFor({
+          accountKey,
+          userId,
+          accountKeyVersion: INITIAL_VERSION,
+        }),
         personalVault: {
           id: vaultId,
           encryptedMetadata: toBase64(

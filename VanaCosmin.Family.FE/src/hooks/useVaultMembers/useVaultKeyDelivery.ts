@@ -9,6 +9,7 @@ import { useAppDispatch, useVaultsQuery } from '~/store';
 import { checkGrant, deliverPendingKeys, needsRecheck } from './delivery';
 import { useGrantOutcomes } from './grantOutcomes';
 import { rememberKnownVaults } from './knownVaults';
+import { countsDepartures, recordDepartures } from './removal';
 
 const delivering = new Set<string>();
 
@@ -29,14 +30,16 @@ export function useVaultKeyDelivery() {
       if (
         vault.membership.permission !== 'Manage' ||
         vault.membership.status !== 'Active' ||
-        (vault.pendingKeyCount ?? 0) === 0 ||
         delivering.has(vault.id)
       )
         continue;
+      const departed = countsDepartures(vault);
+      if (!departed && (vault.pendingKeyCount ?? 0) === 0) continue;
       delivering.add(vault.id);
-      void dispatch(deliverPendingKeys(vault))
-        .catch(() => undefined)
-        .finally(() => delivering.delete(vault.id));
+      const work = departed
+        ? dispatch(recordDepartures(vault.id))
+        : dispatch(deliverPendingKeys(vault));
+      void work.catch(() => undefined).finally(() => delivering.delete(vault.id));
     }
   }, [dispatch, unlocked, data]);
 

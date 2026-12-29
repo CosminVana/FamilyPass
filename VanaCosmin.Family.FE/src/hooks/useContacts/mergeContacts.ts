@@ -1,0 +1,100 @@
+import type { KnownVault, PinnedContact } from '~/crypto';
+
+import type { Contacts, ContactsData, KnownVaults } from './contactsDocument';
+
+export const MAX_FORGOTTEN = 200;
+
+export const normalizeEmail = (email: string | null | undefined) =>
+  email?.trim().toLowerCase() || undefined;
+
+const decidedAt = (pin: PinnedContact) => pin.verifiedAt ?? pin.pinnedAt;
+
+const isDecision = (pin: PinnedContact) => pin.trust !== 'tofu';
+
+function strongerPin(mine: PinnedContact, theirs: PinnedContact): PinnedContact {
+  if (isDecision(mine) !== isDecision(theirs)) return isDecision(mine) ? mine : theirs;
+  return isDecision(mine) && decidedAt(theirs) > decidedAt(mine) ? theirs : mine;
+}
+
+function keepsEmail(owner: PinnedContact, other: PinnedContact) {
+  if (isDecision(owner) || isDecision(other)) return strongerPin(owner, other) === owner;
+  return owner.pinnedAt <= other.pinnedAt;
+}
+
+export function settleEmails(contacts: ReadonlyMap<string, PinnedContact>) {
+  const settled = new Map(contacts);
+  const owners = new Map<string, string>();
+  const release = (userId: string) => {
+    const { email, ...pin } = settled.get(userId)!;
+    settled.set(userId, { ...pin, formerEmail: email });
+  };
+  for (const [userId, pin] of contacts) {
+    const email = normalizeEmail(pin.email);
+    if (!email || pin.trust === 'rejected') continue;
+    const owner = owners.get(email);
+    if (owner && keepsEmail(settled.get(owner)!, pin)) {
+      release(userId);
+      continue;
+    }
+    if (owner) release(owner);
+    owners.set(email, userId);
+  }
+  return settled;
+}
+
+export function latestForgotten(...lists: ReadonlyMap<string, string>[]): Map<string, string> {
+  const latest = new Map<string, string>();
+  for (const [userId, at] of lists.flatMap((list) => [...list]))
+    if (at > (latest.get(userId) ?? '')) latest.set(userId, at);
+  return new Map([...latest].sort((a, b) => a[1].localeCompare(b[1])).slice(-MAX_FORGOTTEN));
+}
+
+function mergePins(mine: ContactsData, theirs: ContactsData, forgotten: Map<string, string>) {
+  const merged = new Map(theirs.contacts);
+  for (const [userId, pin] of mine.contacts) {
+    const other = merged.get(userId);
+    merged.set(userId, other ? strongerPin(pin, other) : pin);
+  }
+  for (const [userId, at] of forgotten) {
+    const pin = merged.get(userId);
+    if (pin && decidedAt(pin) <= at) merged.delete(userId);
+  }
+  return settleEmails(merged);
+}
+
+const isNewer = (a: KnownVault, b: KnownVault) =>
+  a.keyVersion > b.keyVersion ||
+  (a.keyVersion === b.keyVersion && a.rosterVersion > b.rosterVersion);
+
+function mergeVaults(mine: KnownVaults, theirs: KnownVaults) {
+  const merged = new Map(theirs);
+  for (const [id, vault] of mine) {
+    const other = merged.get(id);
+    if (!other || !isNewer(other, vault)) merged.set(id, vault);
+  }
+  return merged;
+}
+
+const sorted = <T>(map: ReadonlyMap<string, T>) => [...map].sort(([a], [b]) => a.localeCompare(b));
+
+const content = (value: unknown): unknown =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.entries(value)
+        .filter(([, entry]) => entry !== undefined)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, entry]) => [key, content(entry)])
+    : value;
+
+const sameEntries = <T>(a: ReadonlyMap<string, T>, b: ReadonlyMap<string, T>) =>
+  JSON.stringify(sorted(a).map(([key, value]) => [key, content(value)])) ===
+  JSON.stringify(sorted(b).map(([key, value]) => [key, content(value)]));
+
+export function mergeContacts(mine: ContactsData, theirs: ContactsData) {
+  const forgotten = latestForgotten(mine.forgotten, theirs.forgotten);
+  const contacts: Contacts = mergePins(mine, theirs, forgotten);
+  const vaults = mergeVaults(mine.vaults, theirs.vaults);
+  return {
+    data: { contacts, vaults, forgotten, version: Math.max(mine.version, theirs.version) },
+    addsToTheirs: !sameEntries(contacts, theirs.contacts) || !sameEntries(vaults, theirs.vaults),
+  };
+}

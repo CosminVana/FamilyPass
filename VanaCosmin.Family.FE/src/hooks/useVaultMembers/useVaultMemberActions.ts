@@ -1,50 +1,27 @@
 import { useCallback } from 'react';
 
-import { keyRing } from '~/crypto';
 import type { ResolvedPerson } from '~/hooks/useContacts';
 import type { RosterMember } from '~/hooks/useVaultSummaries';
 import {
-  LOCKED_ERROR,
   useAcceptVaultInvitationMutation,
   useAppDispatch,
   useInviteVaultMemberMutation,
   useLeaveVaultMutation,
-  useRemoveVaultMemberMutation,
   useUpdateVaultMemberMutation,
+  type VaultMemberResponse,
   type VaultPermissionName,
 } from '~/store';
 
 import { buildAccessChange } from './access';
 import { buildInvite, type InviteTarget } from './invite';
 import { forgetKnownVault } from './knownVaults';
-import { encryptNextRoster, type RosterTarget, withoutMember } from './roster';
-
-export type MemberActionResult =
-  | 'done'
-  | 'locked'
-  | 'forbidden'
-  | 'conflict'
-  | 'invalid'
-  | 'failed';
-
-const status = (error: unknown) =>
-  error && typeof error === 'object' && 'status' in error ? error.status : undefined;
-
-export function classifyMemberError(error: unknown): Exclude<MemberActionResult, 'done'> {
-  if (!keyRing.isUnlocked()) return 'locked';
-  if (error && typeof error === 'object' && 'error' in error && error.error === LOCKED_ERROR)
-    return 'locked';
-  const code = status(error);
-  if (code === 403 || code === 404) return 'forbidden';
-  if (code === 409) return 'conflict';
-  if (code === 400) return 'invalid';
-  return 'failed';
-}
+import { classifyMemberError, type MemberActionResult } from './memberErrors';
+import { removeFromVault } from './removal';
+import type { RosterTarget } from './roster';
 
 export function useVaultMemberActions() {
   const dispatch = useAppDispatch();
   const [inviteMember] = useInviteVaultMemberMutation();
-  const [removeMemberMutation] = useRemoveVaultMemberMutation();
   const [acceptInvitation] = useAcceptVaultInvitationMutation();
   const [leave] = useLeaveVaultMutation();
   const [updateMember] = useUpdateVaultMemberMutation();
@@ -69,22 +46,6 @@ export function useVaultMemberActions() {
     [inviteMember],
   );
 
-  const cancelInvitation = useCallback(
-    async (target: RosterTarget, userId: string): Promise<MemberActionResult> => {
-      try {
-        await removeMemberMutation({
-          vaultId: target.id,
-          userId,
-          roster: encryptNextRoster(target, withoutMember(target.roster, userId)),
-        }).unwrap();
-        return 'done';
-      } catch (error) {
-        return classifyMemberError(error);
-      }
-    },
-    [removeMemberMutation],
-  );
-
   const changeAccess = useCallback(
     async (
       target: RosterTarget,
@@ -105,15 +66,11 @@ export function useVaultMemberActions() {
   );
 
   const removeMember = useCallback(
-    async (vaultId: string, userId: string): Promise<MemberActionResult> => {
-      try {
-        await removeMemberMutation({ vaultId, userId }).unwrap();
-        return 'done';
-      } catch (error) {
-        return classifyMemberError(error);
-      }
-    },
-    [removeMemberMutation],
+    (
+      target: RosterTarget,
+      member: Pick<VaultMemberResponse, 'userId' | 'status'>,
+    ): Promise<MemberActionResult> => dispatch(removeFromVault(target, member)),
+    [dispatch],
   );
 
   const accept = useCallback(
@@ -141,5 +98,5 @@ export function useVaultMemberActions() {
     [dispatch, leave],
   );
 
-  return { invite, cancelInvitation, changeAccess, removeMember, accept, decline, leave: decline };
+  return { invite, changeAccess, removeMember, accept, decline, leave: decline };
 }

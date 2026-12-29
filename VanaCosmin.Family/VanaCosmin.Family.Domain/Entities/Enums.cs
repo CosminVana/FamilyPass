@@ -60,6 +60,7 @@ public enum AuditAction
     AccountKeysRotated = 55,
     ItemsExported = 56,
     AccountDeleted = 57,
+    VaultRosterUpdated = 58,
 }
 
 public enum AuditTargetType

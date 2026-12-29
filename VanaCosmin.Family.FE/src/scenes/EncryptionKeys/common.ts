@@ -15,7 +15,7 @@ export function pinnedRows(contacts: Contacts): PinnedRow[] {
   return [...contacts.entries()]
     .map(([userId, pin]: [string, PinnedContact]) => ({
       userId,
-      label: pin.email ?? userId,
+      label: pin.email ?? pin.formerEmail ?? userId,
       fingerprint: pin.fingerprint,
       trust: pin.trust,
       since: pin.verifiedAt ?? pin.pinnedAt,

@@ -73,7 +73,7 @@ describe('keyRing', () => {
       /not available/,
     );
 
-    keyRing.addItemKey(TEST_ITEM_ID, generateItemKey());
+    keyRing.addItemKey(TEST_VAULT_ID, 1, TEST_ITEM_ID, generateItemKey());
     const item = keyRing.encryptItem(TEST_ITEM_ID, 1, { title: 'Netflix' });
     expect(keyRing.decryptItem(TEST_ITEM_ID, 1, item)).toEqual({ title: 'Netflix' });
     expect(() => keyRing.decryptItem(TEST_ITEM_ID, 2, item)).toThrow(CryptoError);
@@ -92,7 +92,7 @@ describe('keyRing', () => {
       ),
     ).toEqual(fixedBytes('vk'));
 
-    keyRing.addItemKey(TEST_ITEM_ID, fixedBytes('ik'));
+    keyRing.addItemKey(TEST_VAULT_ID, 1, TEST_ITEM_ID, fixedBytes('ik'));
     const wrappedIk = keyRing.wrapItemKey(TEST_VAULT_ID, 1, TEST_ITEM_ID);
     const payload = keyRing.encryptItem(TEST_ITEM_ID, 1, { t: 1 });
     keyRing.lock();
@@ -169,6 +169,26 @@ describe('keyRing', () => {
     expect(keyRing.vaultKeyHash(TEST_USER_ID, 1)).not.toBe(hash);
   });
 
+  it('forgetKeysBefore() zeroes and drops the earlier vault keys and the item keys under them', () => {
+    keyRing.unlock({ ...makeTestAccount() });
+    const older = generateVaultKey();
+    const olderItemKey = generateItemKey();
+    keyRing.addVaultKey(TEST_VAULT_ID, 1, older);
+    keyRing.addVaultKey(TEST_VAULT_ID, 2, generateVaultKey());
+    keyRing.addVaultKey(TEST_USER_ID, 1, generateVaultKey());
+    keyRing.addItemKey(TEST_VAULT_ID, 1, TEST_ITEM_ID, olderItemKey);
+    keyRing.addItemKey(TEST_VAULT_ID, 2, TEST_USER_ID, generateItemKey());
+
+    keyRing.forgetKeysBefore(TEST_VAULT_ID.toUpperCase(), 2);
+
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 1)).toBe(false);
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 2)).toBe(true);
+    expect(keyRing.hasVaultKey(TEST_USER_ID, 1)).toBe(true);
+    expect([...older, ...olderItemKey].every((byte) => byte === 0)).toBe(true);
+    expect(() => keyRing.encryptItem(TEST_ITEM_ID, 1, {})).toThrow(/not available/);
+    expect(() => keyRing.encryptItem(TEST_USER_ID, 1, {})).not.toThrow();
+  });
+
   it('lock() zeroes every buffer, drops the keys and emits locked', () => {
     const secrets = makeTestAccount();
     const buffers = [secrets.accountKey, secrets.encPrivateKey, secrets.sigSeed];
@@ -176,7 +196,7 @@ describe('keyRing', () => {
     const ik = generateItemKey();
     keyRing.unlock(secrets);
     keyRing.addVaultKey(TEST_VAULT_ID, 1, vk);
-    keyRing.addItemKey(TEST_ITEM_ID, ik);
+    keyRing.addItemKey(TEST_VAULT_ID, 1, TEST_ITEM_ID, ik);
     const listener = vi.fn();
     const off = keyRing.onLocked(listener);
 

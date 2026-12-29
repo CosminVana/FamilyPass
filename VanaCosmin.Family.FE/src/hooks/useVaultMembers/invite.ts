@@ -2,7 +2,13 @@ import type { ResolvedPerson } from '~/hooks/useContacts';
 import type { RosterMember } from '~/hooks/useVaultSummaries';
 import type { InviteVaultMemberInput, VaultPermissionName, VaultResponse } from '~/store';
 
-import { encryptNextRoster, type RosterTarget, toRosterPermission, withMember } from './roster';
+import {
+  encryptNextRoster,
+  type RosterTarget,
+  toRosterPermission,
+  withMember,
+  withoutRemoved,
+} from './roster';
 
 export const ACCESS_ENDS = ['never', 'day', 'week', 'month', 'custom'] as const;
 export type AccessEnd = (typeof ACCESS_ENDS)[number];
@@ -33,6 +39,7 @@ export function buildInvite(
     userId: person.userId,
     permission: toRosterPermission(permission),
     fingerprint: person.fingerprint,
+    ...(expiresAt ? { expiresAt } : {}),
   });
   return {
     roster,
@@ -41,7 +48,7 @@ export function buildInvite(
       userId: person.userId,
       permission,
       expiresAt,
-      ...encryptNextRoster(target, roster),
+      ...encryptNextRoster(target, roster, withoutRemoved(target.removed, person.userId)),
     },
   };
 }

@@ -35,11 +35,13 @@ public static class ServiceBuilderExtensions
         services.AddSingleton<UnknownAccountLockout>();
         services.AddScoped<RefreshTokenService>();
         services.AddScoped<EmailConfirmationService>();
+        services.AddScoped<UnconfirmedAccountRemover>();
         services.AddMemoryCache();
         services.AddScoped<SessionValidator>();
 
         services.AddScoped<IMaintenanceJob, AuditLogRetentionJob>();
         services.AddScoped<IMaintenanceJob, RefreshTokenCleanupJob>();
+        services.AddScoped<IMaintenanceJob, UnconfirmedAccountCleanupJob>();
         services.AddScoped<IMaintenanceJob, TrashPurgeJob>();
         services.AddScoped<VaultAccessExpiryJob>();
     }

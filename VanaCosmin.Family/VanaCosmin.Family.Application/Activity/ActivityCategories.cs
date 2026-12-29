@@ -33,7 +33,7 @@ public static class ActivityCategories
             or AuditAction.VaultInvitationCancelled or AuditAction.VaultMemberConfirmed or AuditAction.VaultMemberUpdated
             or AuditAction.VaultMemberExpired or AuditAction.VaultMemberRemoved or AuditAction.VaultLeft => ActivityCategory.Sharing,
         AuditAction.VaultCreated or AuditAction.VaultUpdated or AuditAction.VaultDeleted
-            or AuditAction.VaultKeyRotated => ActivityCategory.Vaults,
+            or AuditAction.VaultKeyRotated or AuditAction.VaultRosterUpdated => ActivityCategory.Vaults,
         AuditAction.ItemCreated or AuditAction.ItemUpdated or AuditAction.ItemTrashed or AuditAction.ItemRestored
             or AuditAction.ItemPurged or AuditAction.ItemMoved or AuditAction.FolderCreated or AuditAction.FolderUpdated
             or AuditAction.FolderDeleted => ActivityCategory.Items,

@@ -17,6 +17,7 @@ using VanaCosmin.Family.Application.Vaults.Commands.RotateVault;
 using VanaCosmin.Family.Application.Vaults.Commands.UpdateOwnVaultKey;
 using VanaCosmin.Family.Application.Vaults.Commands.UpdateVaultMember;
 using VanaCosmin.Family.Application.Vaults.Commands.UpdateVaultMetadata;
+using VanaCosmin.Family.Application.Vaults.Commands.UpdateVaultRoster;
 using VanaCosmin.Family.Application.Vaults.Dto;
 using VanaCosmin.Family.Application.Vaults.Queries.GetVault;
 using VanaCosmin.Family.Application.Vaults.Queries.GetVaultMembers;
@@ -171,6 +172,15 @@ public class VaultsController : BaseController
         if (response.IsValid) return Ok(response.Result);
         return IsConflict(response) ? Conflict(response) : BadRequest(response);
     }
+
+    [HttpPut("{id:guid}/roster")]
+    [ProducesResponseType((int)HttpStatusCode.NoContent)]
+    [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.BadRequest)]
+    [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.Forbidden)]
+    [ProducesResponseType((int)HttpStatusCode.NotFound)]
+    [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.Conflict)]
+    public async Task<IActionResult> UpdateRoster(Guid id, [FromBody] VaultRosterDto dto) =>
+        ToResult(await Mediator.SendAsync(new UpdateVaultRosterCommand { VaultId = id, Roster = dto }));
 
     [HttpDelete("{id:guid}")]
     [ProducesResponseType((int)HttpStatusCode.NoContent)]

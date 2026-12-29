@@ -42,6 +42,7 @@ export type RegistrationInput = {
     publicKeySignature: string;
     encryptedPrivateEncryptionKey: string;
     encryptedPrivateSigningKey: string;
+    encryptedContacts: string;
     personalVault: {
       id: string;
       encryptedMetadata: string;
@@ -60,6 +61,7 @@ export type ResetPasswordInput = {
 export type ConfirmEmailInput = {
   userId: string;
   token: string;
+  loginPassword: string;
 };
 
 export const endpoints = (

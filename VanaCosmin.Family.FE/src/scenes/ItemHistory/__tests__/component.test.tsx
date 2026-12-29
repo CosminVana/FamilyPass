@@ -90,7 +90,7 @@ function serve(
       createdByUserId: current.updatedByUserId,
       createdAt: current.updatedAt,
     });
-    const edit = encryptItemEdit(current, payload);
+    const edit = encryptItemEdit(mine.vault, current, payload);
     current = {
       ...current,
       encryptedPayload: edit.encryptedPayload,

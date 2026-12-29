@@ -17,7 +17,14 @@ import {
   unlockTestKeyRing,
 } from '~/test/crypto';
 
-import { decryptContactsData, encryptContactsData } from '../contactsDocument';
+import {
+  decryptContactsData,
+  encryptContactsData,
+  encryptContactsFor,
+  NO_CONTACTS,
+  openContacts,
+} from '../contactsDocument';
+import { ContactsError } from '../contactsError';
 
 const RADU = '7a7a7a7a-0000-4000-8000-000000000001';
 const pin: PinnedContact = {
@@ -40,8 +47,26 @@ beforeEach(() => unlockTestKeyRing());
 afterEach(() => keyRing.lock());
 
 describe('contacts document', () => {
-  it('is no pins while nothing was saved', () => {
-    expect(decryptContactsData(null).contacts.size).toBe(0);
+  it('refuses to treat a missing document as no pins', () => {
+    expect(() => decryptContactsData(null)).toThrow(new ContactsError('missing'));
+  });
+
+  it('refuses a document older than the device has seen, and accepts the same or a newer one', () => {
+    const blob = encryptContactsData({ contacts: new Map(), vaults: new Map(), version: 4 });
+
+    expect(() => openContacts(blob, 5)).toThrow(new ContactsError('outdated'));
+    expect(openContacts(blob, 4).version).toBe(4);
+    expect(openContacts(blob, 3).version).toBe(4);
+  });
+
+  it('creates an empty first document for a new account', () => {
+    const blob = encryptContactsFor({
+      accountKey: accountKey(),
+      userId: TEST_USER_ID,
+      accountKeyVersion: 1,
+    });
+
+    expect(decryptContactsData(blob)).toEqual({ ...NO_CONTACTS, version: 1 });
   });
 
   it('round-trips the pins under AK with the contacts AAD, padded', () => {
@@ -49,14 +74,19 @@ describe('contacts document', () => {
 
     expect(decryptContactsData(blob).contacts).toEqual(new Map([[RADU, pin]]));
     const opened = decryptJson(accountKey(), fromBase64(blob), aadContacts(TEST_USER_ID, 1));
-    expect(opened).toEqual({ contacts: { [RADU]: pin } });
+    expect(opened).toEqual({ version: 1, contacts: { [RADU]: pin } });
     expect(decrypt(accountKey(), fromBase64(blob), aadContacts(TEST_USER_ID, 1)).length % 256).toBe(
       0,
     );
   });
 
-  it('round-trips the known vaults next to the pins', () => {
-    const data = { contacts: new Map([[RADU, pin]]), vaults: new Map([[VAULT, known]]) };
+  it('round-trips the known vaults, removed pins and version next to the pins', () => {
+    const data = {
+      contacts: new Map([[RADU, pin]]),
+      vaults: new Map([[VAULT, known]]),
+      forgotten: new Map([[TEST_OTHER_USER_ID, '2026-12-03T10:00:00.000Z']]),
+      version: 6,
+    };
 
     expect(decryptContactsData(encryptContactsData(data))).toEqual(data);
   });
@@ -69,6 +99,8 @@ describe('contacts document', () => {
     expect(decryptContactsData(blob)).toEqual({
       contacts: new Map([[RADU, pin]]),
       vaults: new Map(),
+      forgotten: new Map(),
+      version: 0,
     });
   });
 

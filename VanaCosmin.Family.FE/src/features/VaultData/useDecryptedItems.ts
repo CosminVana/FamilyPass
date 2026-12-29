@@ -5,7 +5,7 @@ import { useVaultSummaries } from '~/hooks/useVaultSummaries';
 import { type ItemResponse, useItemsQuery, useVaultsQuery, type VaultResponse } from '~/store';
 
 import { type DecryptedItem, decryptItems } from './itemCrypto';
-import { rebindEntry } from './rebind';
+import { isBehind, keyVersionsOf, rebindEntry } from './rebind';
 import { useVaultDataStore } from './useVaultDataStore';
 
 export interface DecryptedItems {
@@ -23,19 +23,25 @@ export function useDecryptedItems(vaultId: string, { deleted = false } = {}): De
   const vaults = useVaultsQuery();
   const { usable } = useVaultSummaries();
   const vault = usable.find((v) => v.id === vaultId);
+  const keyVersions = useMemo(() => keyVersionsOf(vault ? [vault] : []), [vault]);
   const items = useItemsQuery({ vaultId, deleted }, { skip: !vault });
 
   const key = `${vaultId}/${deleted ? 'trash' : 'items'}`;
   const entry = useSyncExternalStore(store.subscribe, () => store.get(key));
 
   const source: ItemResponse[] | undefined = items.data;
-  const current = useMemo(() => rebindEntry(entry, source), [entry, source]);
+  const current = useMemo(
+    () => rebindEntry(entry, source, keyVersions),
+    [entry, source, keyVersions],
+  );
   useEffect(() => {
     if (!unlocked || !vault || !source) return;
 
     const previous = store.get(key);
     const rebound =
-      previous && previous.source !== source ? rebindEntry(previous, source) : undefined;
+      previous && previous.source !== source
+        ? rebindEntry(previous, source, keyVersions)
+        : undefined;
     if (rebound) {
       store.set(key, rebound);
       return;
@@ -43,14 +49,16 @@ export function useDecryptedItems(vaultId: string, { deleted = false } = {}): De
 
     let cancelled = false;
     decryptItems(vault, source).then((decrypted) => {
-      if (!cancelled) store.set(key, { source, items: decrypted });
+      if (!cancelled) store.set(key, { source, keyVersions, items: decrypted });
     });
     return () => {
       cancelled = true;
     };
-  }, [unlocked, vault, source, store, key]);
+  }, [unlocked, vault, keyVersions, source, store, key]);
 
-  const isFresh = !!current;
+  const isCatchingUp =
+    !!source && (items.isFetching || vaults.isFetching) && isBehind(source, keyVersions);
+  const isFresh = !!current && !isCatchingUp;
   const vaultsLoaded = vaults.isSuccess;
 
   return {

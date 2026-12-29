@@ -18,16 +18,22 @@ public sealed class EmailConfirmationEndpointTests : IDisposable
 
     public void Dispose() => _factory.Dispose();
 
-    private async Task RegisterAsync(HttpClient client)
+    private const string OtherPassword = "a completely different passphrase";
+
+    private static async Task RegisterAsync(HttpClient client, string loginPassword = TestRegistration.LoginPassword)
     {
-        var command = TestRegistration.Command();
+        var command = TestRegistration.Command(loginPassword: loginPassword);
         var register = await client.PostAsJsonAsync("/auth/register",
             new { email = Email, loginPassword = command.LoginPassword, authKey = command.AuthKey, keyBundle = command.KeyBundle });
         Assert.AreEqual(HttpStatusCode.OK, register.StatusCode, await register.Content.ReadAsStringAsync());
     }
 
-    private static Task<HttpResponseMessage> LoginAsync(HttpClient client) =>
-        client.PostAsJsonAsync("/auth/login", new { email = Email, password = TestRegistration.LoginPassword });
+    private static Task<HttpResponseMessage> LoginAsync(HttpClient client, string password = TestRegistration.LoginPassword) =>
+        client.PostAsJsonAsync("/auth/login", new { email = Email, password });
+
+    private static Task<HttpResponseMessage> ConfirmAsync(HttpClient client, Guid userId, string token,
+        string loginPassword = TestRegistration.LoginPassword) =>
+        client.PostAsJsonAsync("/auth/confirm-email", new { userId, token, loginPassword });
 
     private static (Guid UserId, string Token) LinkValues(Uri link)
     {
@@ -56,7 +62,7 @@ public sealed class EmailConfirmationEndpointTests : IDisposable
         Assert.AreEqual("/confirm-email", email.Link().AbsolutePath);
 
         var (userId, token) = LinkValues(email.Link());
-        var confirm = await client.PostAsJsonAsync("/auth/confirm-email", new { userId, token });
+        var confirm = await ConfirmAsync(client, userId, token);
 
         Assert.AreEqual(HttpStatusCode.NoContent, confirm.StatusCode, await confirm.Content.ReadAsStringAsync());
         Assert.AreEqual(HttpStatusCode.OK, (await LoginAsync(client)).StatusCode);
@@ -69,8 +75,8 @@ public sealed class EmailConfirmationEndpointTests : IDisposable
         await RegisterAsync(client);
         var (userId, token) = LinkValues(_factory.SentEmails.Single().Link());
 
-        var first = await client.PostAsJsonAsync("/auth/confirm-email", new { userId, token });
-        var second = await client.PostAsJsonAsync("/auth/confirm-email", new { userId, token });
+        var first = await ConfirmAsync(client, userId, token);
+        var second = await ConfirmAsync(client, userId, token);
 
         Assert.AreEqual(HttpStatusCode.NoContent, first.StatusCode);
         Assert.AreEqual(HttpStatusCode.NoContent, second.StatusCode);
@@ -83,7 +89,7 @@ public sealed class EmailConfirmationEndpointTests : IDisposable
         await RegisterAsync(client);
         var (userId, _) = LinkValues(_factory.SentEmails.Single().Link());
 
-        var response = await client.PostAsJsonAsync("/auth/confirm-email", new { userId, token = "garbage" });
+        var response = await ConfirmAsync(client, userId, "garbage");
 
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
         StringAssert.Contains(await response.Content.ReadAsStringAsync(), "not valid or has expired");
@@ -106,7 +112,7 @@ public sealed class EmailConfirmationEndpointTests : IDisposable
         Assert.AreEqual(2, _factory.SentEmails.Count);
 
         var (userId, token) = LinkValues(_factory.SentEmails.Last().Link());
-        Assert.AreEqual(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/auth/confirm-email", new { userId, token })).StatusCode);
+        Assert.AreEqual(HttpStatusCode.NoContent, (await ConfirmAsync(client, userId, token)).StatusCode);
     }
 
     [TestMethod]
@@ -131,10 +137,44 @@ public sealed class EmailConfirmationEndpointTests : IDisposable
         await RegisterAsync(client);
         var (userId, token) = LinkValues(_factory.SentEmails.Single().Link());
 
-        await client.PostAsJsonAsync("/auth/confirm-email", new { userId, token });
+        await ConfirmAsync(client, userId, token);
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.AreEqual(1, await db.AuditLogs.CountAsync(a => a.Action == AuditAction.EmailConfirmed && a.ActorUserId == userId));
+    }
+
+    [TestMethod]
+    public async Task The_link_confirms_nothing_without_the_login_password_of_that_registration()
+    {
+        var client = _factory.CreateHttpsClient();
+        await RegisterAsync(client, OtherPassword);
+        var (userId, token) = LinkValues(_factory.SentEmails.Single().Link());
+
+        var wrong = await ConfirmAsync(client, userId, token);
+        var missing = await client.PostAsJsonAsync("/auth/confirm-email", new { userId, token });
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, wrong.StatusCode);
+        StringAssert.Contains(await wrong.Content.ReadAsStringAsync(), "LoginPassword");
+        Assert.AreEqual(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.IsFalse(await IsConfirmedAsync());
+    }
+
+    [TestMethod]
+    public async Task The_latest_registration_replaces_an_unconfirmed_one()
+    {
+        var client = _factory.CreateHttpsClient();
+        await RegisterAsync(client, OtherPassword);
+        await RegisterAsync(client);
+        var links = _factory.SentEmails.Select(e => LinkValues(e.Link())).ToArray();
+        Assert.HasCount(2, links);
+
+        var first = await ConfirmAsync(client, links[0].UserId, links[0].Token, OtherPassword);
+        var second = await ConfirmAsync(client, links[1].UserId, links[1].Token);
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, first.StatusCode);
+        Assert.AreEqual(HttpStatusCode.NoContent, second.StatusCode, await second.Content.ReadAsStringAsync());
+        Assert.AreEqual(HttpStatusCode.BadRequest, (await LoginAsync(client, OtherPassword)).StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, (await LoginAsync(client)).StatusCode);
     }
 }

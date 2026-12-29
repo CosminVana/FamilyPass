@@ -71,6 +71,8 @@ export type InviteVaultMemberInput = VaultRosterInput & {
   expiresAt: string | null;
 };
 
+export type UpdateVaultRosterInput = VaultRosterInput & { vaultId: string };
+
 export type RemoveVaultMemberInput = { vaultId: string; userId: string; roster?: VaultRosterInput };
 
 export type UpdateVaultMemberInput = VaultRosterInput & {
@@ -135,6 +137,18 @@ export type RotateVaultInput = {
   folders: { id: string; encryptedName: string }[];
 };
 
+type KeyedVault = Pick<VaultResponse, 'id' | 'currentKeyVersion'>;
+
+export function vaultsWithAnotherKey(
+  before: readonly KeyedVault[] = [],
+  after: readonly KeyedVault[],
+): string[] {
+  const versions = new Map(before.map((vault) => [vault.id, vault.currentKeyVersion]));
+  return after
+    .filter((vault) => versions.has(vault.id) && versions.get(vault.id) !== vault.currentKeyVersion)
+    .map((vault) => vault.id);
+}
+
 export const endpoints = (builder: ApiEndpointBuilder) => ({
   vaults: builder.query<VaultResponse[], void>({
     query: () => ({ url: '/vaults', method: 'GET' }),
@@ -179,6 +193,13 @@ export const endpoints = (builder: ApiEndpointBuilder) => ({
       method: 'DELETE',
       body: roster,
     }),
+    invalidatesTags: (_result, _error, { vaultId }) => [
+      'Vaults',
+      { type: 'VaultMembers', id: vaultId },
+    ],
+  }),
+  updateVaultRoster: builder.mutation<void, UpdateVaultRosterInput>({
+    query: ({ vaultId, ...body }) => ({ url: `/vaults/${vaultId}/roster`, method: 'PUT', body }),
     invalidatesTags: (_result, _error, { vaultId }) => [
       'Vaults',
       { type: 'VaultMembers', id: vaultId },

@@ -19,6 +19,8 @@ public sealed record KeyBundleDto
 
     public byte[] EncryptedPrivateSigningKey { get; init; } = [];
 
+    public byte[] EncryptedContacts { get; init; } = [];
+
     public PersonalVaultDto PersonalVault { get; init; } = new();
 }
 

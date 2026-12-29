@@ -1,9 +1,14 @@
+import { zodResolver } from '@hookform/resolvers/zod';
 import { CheckCircleOutlineRounded, ErrorOutlineRounded } from '@mui/icons-material';
-import { Alert, Button, CircularProgress, Stack, Typography } from '@mui/material';
-import { useEffect, useRef, useState } from 'react';
+import { Alert, Button, CircularProgress, Link, Stack, Typography } from '@mui/material';
+import { useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router';
+import { Link as RouterLink, useSearchParams } from 'react-router';
+import { z } from 'zod';
 
+import { AppButton } from '~/components/AppButton';
+import { PasswordField } from '~/components/PasswordField';
 import { AuthLayout } from '~/features/AuthLayout';
 import {
   type ConfirmEmailResult,
@@ -12,12 +17,75 @@ import {
 } from '~/features/EmailConfirmation';
 import { useAppStateSelector } from '~/store';
 
-type Outcome = 'confirming' | ConfirmEmailResult['status'];
+const confirmSchema = z.object({
+  loginPassword: z.string().min(1, 'loginPasswordRequired'),
+});
 
-const PROBLEM_TEXT = {
+type ConfirmFormData = z.infer<typeof confirmSchema>;
+
+type Problem = Exclude<ConfirmEmailResult['status'], 'confirmed' | 'invalidLink'>;
+
+const PROBLEM_TEXT: Record<Problem, string> = {
+  wrongPassword: 'confirmEmailWrongPassword',
+  lockedOut: 'signInLockedOut',
   tooManyRequests: 'signInTooManyRequests',
   failed: 'confirmEmailFailed',
-} as const;
+};
+
+const Confirmed = () => {
+  const { t } = useTranslation();
+  const signedIn = useAppStateSelector((state) => state.auth.status === 'signedIn');
+
+  return (
+    <Stack spacing={2.5} aria-live="polite">
+      <div>
+        <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mt: 3 }}>
+          <CheckCircleOutlineRounded color="success" aria-hidden="true" />
+          <Typography variant="h4" component="h1" sx={{ fontWeight: 700 }}>
+            {t('emailConfirmedTitle')}
+          </Typography>
+        </Stack>
+        <Typography color="text.secondary" sx={{ mt: 1 }}>
+          {t('emailConfirmedText')}
+        </Typography>
+      </div>
+      <Button
+        component={RouterLink}
+        to={signedIn ? '/items' : '/login'}
+        replace
+        variant="contained"
+        size="large"
+        fullWidth
+      >
+        {signedIn ? t('continue') : t('signIn')}
+      </Button>
+    </Stack>
+  );
+};
+
+const InvalidLink = () => {
+  const { t } = useTranslation();
+
+  return (
+    <Stack spacing={2.5} aria-live="polite">
+      <div>
+        <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mt: 3 }}>
+          <ErrorOutlineRounded color="warning" aria-hidden="true" />
+          <Typography variant="h4" component="h1" sx={{ fontWeight: 700 }}>
+            {t('confirmLinkInvalidTitle')}
+          </Typography>
+        </Stack>
+        <Typography color="text.secondary" sx={{ mt: 1 }}>
+          {t('confirmLinkInvalidText')}
+        </Typography>
+      </div>
+      <ResendConfirmation />
+      <Button component={RouterLink} to="/login" variant="text" size="large" fullWidth>
+        {t('goToSignIn')}
+      </Button>
+    </Stack>
+  );
+};
 
 export const ConfirmEmail = () => {
   const { t } = useTranslation();
@@ -25,100 +93,81 @@ export const ConfirmEmail = () => {
   const userId = searchParams.get('userId');
   const token = searchParams.get('token');
   const confirmEmail = useConfirmEmail();
-  const signedIn = useAppStateSelector((state) => state.auth.status === 'signedIn');
-  const [outcome, setOutcome] = useState<Outcome>(userId && token ? 'confirming' : 'invalidLink');
-  const requested = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<ConfirmEmailResult['status']>();
 
-  const attempt = () => {
-    if (userId && token)
-      void confirmEmail(userId, token).then((result) => setOutcome(result.status));
+  const { control, handleSubmit, resetField } = useForm<ConfirmFormData>({
+    mode: 'onTouched',
+    resolver: zodResolver(confirmSchema),
+    defaultValues: { loginPassword: '' },
+  });
+
+  const onSubmit = async ({ loginPassword }: ConfirmFormData) => {
+    if (!userId || !token) return;
+    setBusy(true);
+    setStatus(undefined);
+    const result = await confirmEmail({ userId, token, loginPassword });
+    if (result.status !== 'failed') resetField('loginPassword');
+    setStatus(result.status);
+    setBusy(false);
   };
 
-  useEffect(() => {
-    if (requested.current) return;
-    requested.current = true;
-    attempt();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const content = () => {
+    if (!userId || !token || status === 'invalidLink') return <InvalidLink />;
+    if (status === 'confirmed') return <Confirmed />;
+
+    return (
+      <Stack component="form" noValidate onSubmit={handleSubmit(onSubmit)} spacing={2.5}>
+        <div>
+          <Typography variant="h4" component="h1" sx={{ mt: 3, fontWeight: 700 }}>
+            {t('screenConfirmEmail')}
+          </Typography>
+          <Typography color="text.secondary" sx={{ mt: 1 }}>
+            {t('confirmEmailLead')}
+          </Typography>
+        </div>
+
+        {status && <Alert severity="error">{t(PROBLEM_TEXT[status])}</Alert>}
+
+        <Controller
+          name="loginPassword"
+          control={control}
+          render={({ field, fieldState }) => (
+            <PasswordField
+              {...field}
+              label={t('loginPassword')}
+              autoComplete="current-password"
+              autoFocus
+              required
+              fullWidth
+              disabled={busy}
+              error={!!fieldState.error}
+              helperText={fieldState.error?.message && t(fieldState.error.message)}
+            />
+          )}
+        />
+        <AppButton
+          type="submit"
+          size="large"
+          fullWidth
+          disabled={busy}
+          startIcon={busy ? <CircularProgress size={18} color="inherit" /> : undefined}
+        >
+          {busy ? t('confirmingEmail') : t('confirmEmailAction')}
+        </AppButton>
+        <Typography color="text.secondary" textAlign="center">
+          {t('confirmEmailNotYou')}{' '}
+          <Link component={RouterLink} to="/register">
+            {t('registerAgain')}
+          </Link>
+        </Typography>
+      </Stack>
+    );
+  };
 
   return (
     <AuthLayout asideTitle={t('confirmEmailAsideTitle')} asideText={t('confirmEmailAsideText')}>
-      <Stack spacing={2.5} aria-live="polite">
-        {outcome === 'confirming' && (
-          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mt: 3 }}>
-            <CircularProgress size={22} aria-hidden="true" />
-            <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
-              {t('confirmingEmail')}
-            </Typography>
-          </Stack>
-        )}
-
-        {outcome === 'confirmed' && (
-          <>
-            <div>
-              <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mt: 3 }}>
-                <CheckCircleOutlineRounded color="success" aria-hidden="true" />
-                <Typography variant="h4" component="h1" sx={{ fontWeight: 700 }}>
-                  {t('emailConfirmedTitle')}
-                </Typography>
-              </Stack>
-              <Typography color="text.secondary" sx={{ mt: 1 }}>
-                {t('emailConfirmedText')}
-              </Typography>
-            </div>
-            <Button
-              component={Link}
-              to={signedIn ? '/items' : '/login'}
-              replace
-              variant="contained"
-              size="large"
-              fullWidth
-            >
-              {signedIn ? t('continue') : t('signIn')}
-            </Button>
-          </>
-        )}
-
-        {outcome === 'invalidLink' && (
-          <>
-            <div>
-              <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mt: 3 }}>
-                <ErrorOutlineRounded color="warning" aria-hidden="true" />
-                <Typography variant="h4" component="h1" sx={{ fontWeight: 700 }}>
-                  {t('confirmLinkInvalidTitle')}
-                </Typography>
-              </Stack>
-              <Typography color="text.secondary" sx={{ mt: 1 }}>
-                {t('confirmLinkInvalidText')}
-              </Typography>
-            </div>
-            <ResendConfirmation />
-            <Button component={Link} to="/login" variant="text" size="large" fullWidth>
-              {t('goToSignIn')}
-            </Button>
-          </>
-        )}
-
-        {(outcome === 'tooManyRequests' || outcome === 'failed') && (
-          <>
-            <Typography variant="h4" component="h1" sx={{ mt: 3, fontWeight: 700 }}>
-              {t('screenConfirmEmail')}
-            </Typography>
-            <Alert severity="error">{t(PROBLEM_TEXT[outcome])}</Alert>
-            <Button
-              variant="contained"
-              size="large"
-              fullWidth
-              onClick={() => {
-                setOutcome('confirming');
-                attempt();
-              }}
-            >
-              {t('tryAgain')}
-            </Button>
-          </>
-        )}
-      </Stack>
+      {content()}
     </AuthLayout>
   );
 };

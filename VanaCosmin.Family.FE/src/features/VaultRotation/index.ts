@@ -1,3 +1,5 @@
+export { FinishRemovalDialog } from './FinishRemovalDialog';
+export { previewRemoval, type RemovalPreview } from './preview';
 export {
   clearRemovalReport,
   getRemovalReport,
@@ -17,9 +19,11 @@ export {
   type BuiltRotation,
   type ReportItem,
   type RotationIdentity,
+  type RotationLimits,
   type RotationRecipient,
   RotationStop,
   type RotationStopReason,
 } from './rotation';
 export { RotationProgressDialog } from './RotationProgressDialog';
+export { rotationStopText } from './stopText';
 export { useVaultRotation } from './useVaultRotation';

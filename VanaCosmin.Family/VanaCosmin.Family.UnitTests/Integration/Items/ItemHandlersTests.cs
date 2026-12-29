@@ -287,6 +287,22 @@ public sealed class ItemHandlersTests : IDisposable
     }
 
     [TestMethod]
+    public async Task An_item_under_an_earlier_vault_key_version_cannot_be_edited()
+    {
+        var created = await CreatedAsync(_editor);
+        await _context.Vaults.Where(v => v.Id == _vault.Id).ExecuteUpdateAsync(s => s.SetProperty(v => v.CurrentKeyVersion, 2));
+        await _context.VaultMembers.Where(m => m.VaultId == _vault.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.KeyVersion, 2));
+        _context.ChangeTracker.Clear();
+
+        var response = await UpdateAsync(_editor, created);
+
+        Assert.IsFalse(response!.IsValid);
+        Assert.IsTrue(response.Errors.ContainsKey(nameof(ItemDto.ItemKeyVaultKeyVersion)));
+        Assert.AreEqual(1, (await _context.Items.AsNoTracking().SingleAsync()).Revision);
+        Assert.AreEqual(0, await _context.ItemRevisions.CountAsync());
+    }
+
+    [TestMethod]
     public async Task Saving_at_the_same_time_as_another_member_is_a_conflict()
     {
         var created = await CreatedAsync(_editor);

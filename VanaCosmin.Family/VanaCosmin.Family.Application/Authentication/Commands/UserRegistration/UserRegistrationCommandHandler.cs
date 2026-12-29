@@ -19,6 +19,7 @@ public class UserRegistrationCommandHandler(
     IAuditService auditService,
     IEmailService emailService,
     EmailConfirmationService emailConfirmationService,
+    UnconfirmedAccountRemover unconfirmedAccountRemover,
     RegistrationConfig registrationConfig,
     TimeProvider timeProvider)
     : ICommandHandler<UserRegistrationCommand, CommandResponse>
@@ -27,14 +28,27 @@ public class UserRegistrationCommandHandler(
 
     public async Task<CommandResponse> Handle(UserRegistrationCommand request, CancellationToken cancellationToken)
     {
-        var existing = await userManager.FindByEmailAsync(request.Email);
-        if (existing is not null)
+        var normalizedEmail = userManager.NormalizeEmail(request.Email);
+        var existing = await userManager.Users.AsNoTracking()
+            .SingleOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
+        if (existing is { EmailConfirmed: true })
             return await AnswerForExistingAccount(existing, request.LoginPassword);
+
+        await using var transaction = await applicationDbContext.BeginTransactionAsync(cancellationToken);
+
+        if (existing is not null && !await unconfirmedAccountRemover.RemoveWithinTransactionAsync(existing.Id, cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return await AnswerForExistingAccount(existing, request.LoginPassword);
+        }
 
         var bundle = request.KeyBundle;
         if (await userManager.FindByIdAsync(bundle.UserId.ToString()) is not null
             || await applicationDbContext.Vaults.AnyAsync(v => v.Id == bundle.PersonalVault.Id, cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
             return CommandResponse.Failed(IdTaken);
+        }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var user = new ApplicationUser
@@ -45,8 +59,6 @@ public class UserRegistrationCommandHandler(
             CreatedAt = now,
             EmailConfirmed = registrationConfig.AutoConfirmEmail,
         };
-
-        await using var transaction = await applicationDbContext.BeginTransactionAsync(cancellationToken);
 
         var result = await userManager.CreateAsync(user, request.LoginPassword);
         if (!result.Succeeded)
@@ -83,6 +95,7 @@ public class UserRegistrationCommandHandler(
             PublicKeySignature = bundle.PublicKeySignature,
             EncryptedPrivateEncryptionKey = bundle.EncryptedPrivateEncryptionKey,
             EncryptedPrivateSigningKey = bundle.EncryptedPrivateSigningKey,
+            EncryptedContacts = bundle.EncryptedContacts,
             AccountKeyCreatedAt = now,
             UpdatedAt = now,
         });

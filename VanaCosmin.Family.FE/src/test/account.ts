@@ -43,7 +43,7 @@ export async function createServerAccount({
     publicKeySignature: bundle.publicKeySignature,
     encryptedPrivateEncryptionKey: bundle.encryptedPrivateEncryptionKey,
     encryptedPrivateSigningKey: bundle.encryptedPrivateSigningKey,
-    encryptedContacts: null,
+    encryptedContacts: bundle.encryptedContacts,
     rowVersion: 'AAAAAAAAB9E=',
   };
   const vaults: VaultResponse[] = [

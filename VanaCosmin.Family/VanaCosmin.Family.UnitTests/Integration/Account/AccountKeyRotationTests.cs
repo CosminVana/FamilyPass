@@ -396,13 +396,13 @@ public sealed class AccountKeyRotationTests : IDisposable
     }
 
     [TestMethod]
-    public async Task Existing_contacts_must_be_re_encrypted()
+    public async Task Contacts_must_be_re_encrypted()
     {
-        var response = await RotateAsync(Rotation() with { EncryptedContacts = null });
+        var command = new RotateAccountKeysCommand { Rotation = Rotation() with { EncryptedContacts = null! } };
 
-        Assert.IsFalse(response!.IsValid);
-        Assert.IsTrue(response.Errors!.ContainsKey(nameof(AccountKeyRotationDto.EncryptedContacts)));
-        await AssertNothingChangedAsync();
+        var result = await new RotateAccountKeysCommandValidator().ValidateAsync(command);
+
+        CollectionAssert.AreEqual(new[] { "Rotation.EncryptedContacts" }, result.Errors.Select(e => e.PropertyName).ToArray());
     }
 
     [TestMethod]

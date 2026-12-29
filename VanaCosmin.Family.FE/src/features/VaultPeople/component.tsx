@@ -53,6 +53,7 @@ const PERMISSIONS: VaultPermissionName[] = ['View', 'Edit', 'Manage'];
 const ISSUE_TEXT: Record<MemberIssue, string> = {
   notInRoster: 'vaultMemberNotInRoster',
   permissionDiffers: 'vaultMemberPermissionDiffers',
+  removed: 'vaultMemberStillListed',
 };
 
 const verifyPath = (userId: string, vaultId: string) =>
@@ -106,7 +107,10 @@ export const VaultPeople = ({
   const [endFor, setEndFor] = useState<VaultMemberResponse | null>(null);
   const [problem, setProblem] = useState<AccessChangeProblem>();
   const { data, isLoading, isError, refetch } = useVaultMembersQuery(vault.id);
-  const issues = useMemo(() => rosterIssues(vault.roster, data ?? []), [vault.roster, data]);
+  const issues = useMemo(
+    () => rosterIssues(vault.roster, data ?? [], vault.removed),
+    [vault.roster, vault.removed, data],
+  );
   const states = usePeopleStates(data, currentUserId);
   const date = (iso: string) =>
     formatDateToEULocale(iso, { day: 'numeric', month: 'short', year: 'numeric' });

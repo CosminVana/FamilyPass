@@ -2,8 +2,11 @@ import type { ItemResponse } from '~/store';
 
 import type { DecryptedItem } from './itemCrypto';
 
+export type KeyVersions = ReadonlyMap<string, number>;
+
 export interface VaultDataEntry {
   source: ItemResponse[];
+  keyVersions: KeyVersions;
   items: DecryptedItem[];
 }
 

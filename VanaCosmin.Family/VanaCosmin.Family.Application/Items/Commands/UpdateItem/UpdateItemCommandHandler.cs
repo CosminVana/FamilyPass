@@ -41,6 +41,9 @@ public class UpdateItemCommandHandler(
         if (!item.RowVersion.AsSpan().SequenceEqual(dto.RowVersion))
             return Conflict(await WithFavoriteAsync(ItemDto.From(item), userId, cancellationToken));
 
+        if (item.ItemKeyVaultKeyVersion != membership.CurrentKeyVersion)
+            return Failed(nameof(Item.ItemKeyVaultKeyVersion), ItemErrors.KeyVersion);
+
         if (dto.Revision != item.Revision + 1)
             return Failed(nameof(ItemUpdateDto.Revision), ItemErrors.Revision);
 
