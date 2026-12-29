@@ -1,9 +1,15 @@
 import { z } from 'zod';
 
 import {
+  type AcceptedRoster,
+  checkRoster,
+  CryptoError,
   keyRing,
   type KnownVault,
+  managersOf,
   normalizeGuid,
+  type RosterHistory,
+  type RosterPlace,
   type VaultMetadata,
   type VaultRoster,
 } from '~/crypto';
@@ -19,12 +25,34 @@ export type VaultProblem =
   | 'unreadable'
   | 'mismatch'
   | 'rollback'
-  | 'otherKey';
+  | 'otherKey'
+  | 'rosterRefused';
 
 export type RosterMember = VaultRoster['members'][number];
 export type RemovedMember = NonNullable<VaultRoster['removed']>[number];
 
 const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const signerFields = {
+  by: z.string().regex(USER_ID),
+  encPublicKey: z.string(),
+  sigPublicKey: z.string(),
+  previous: z.string().nullable(),
+  signature: z.string(),
+};
+
+const proofSchema = z.object({
+  ...signerFields,
+  steps: z.array(
+    z.object({
+      ...signerFields,
+      keyVersion: z.number().int().min(1),
+      rosterVersion: z.number().int().min(1),
+      managers: z.record(z.string().regex(USER_ID), z.string()),
+      content: z.string(),
+    }),
+  ),
+});
 
 export const rosterSchema = z.object({
   members: z.array(
@@ -38,6 +66,7 @@ export const rosterSchema = z.object({
   removed: z
     .array(z.object({ userId: z.string().regex(USER_ID), keyVersion: z.number().int().min(0) }))
     .default([]),
+  proof: proofSchema.optional(),
 });
 
 export const accessEnded = (entry: RosterMember, now: Date) =>
@@ -106,6 +135,7 @@ interface SeenVault {
   roster: number;
   key: number;
   keyHash?: string;
+  accepted?: AcceptedRoster;
 }
 
 const seen = new Map<string, SeenVault>();
@@ -130,9 +160,48 @@ export function isOtherKey(vaultId: string, version: number, keyHash: string) {
   return highest?.key === version && !!highest.keyHash && highest.keyHash !== keyHash;
 }
 
+export class RosterRefusedError extends CryptoError {
+  constructor() {
+    super('The member list is not signed by a manager this device knows.');
+    this.name = 'RosterRefusedError';
+  }
+}
+
+export interface OpenedRoster {
+  members: RosterMember[];
+  removed: RemovedMember[];
+  history: RosterHistory;
+}
+
+export function openRoster(place: RosterPlace, content: unknown): OpenedRoster {
+  const roster = rosterSchema.parse(content);
+  const accepted = seen.get(normalizeGuid(place.vaultId))?.accepted;
+  const check = checkRoster(place, roster, accepted);
+  if (check.status === 'refused') throw new RosterRefusedError();
+  return {
+    members: roster.members,
+    removed: roster.removed,
+    history: check.history,
+  };
+}
+
+export const acceptedRoster = (
+  rosterVersion: number,
+  members: readonly RosterMember[],
+  history: RosterHistory,
+): AcceptedRoster => ({
+  rosterVersion,
+  rosterHash: history.previous,
+  managers: managersOf(members),
+});
+
+const laterRoster = (mine: AcceptedRoster | undefined, theirs: AcceptedRoster | undefined) =>
+  theirs && theirs.rosterVersion > (mine?.rosterVersion ?? 0) ? theirs : mine;
+
 export function rememberVersions(
   vault: Pick<VaultResponse, 'id' | 'rosterVersion' | 'currentKeyVersion'>,
   keyHash: string,
+  accepted?: AcceptedRoster,
 ) {
   const id = normalizeGuid(vault.id);
   const highest = seen.get(id);
@@ -141,14 +210,17 @@ export function rememberVersions(
     roster: Math.max(highest?.roster ?? 0, vault.rosterVersion),
     key: Math.max(highest?.key ?? 0, vault.currentKeyVersion),
     keyHash: isNewerKey ? keyHash : highest?.keyHash,
+    accepted: laterRoster(highest?.accepted, accepted),
   });
 }
 
 export function rememberKnownVersions(vaults: ReadonlyMap<string, KnownVault>) {
-  for (const [id, { keyVersion, rosterVersion, keyHash }] of vaults) {
-    rememberVersions({ id, rosterVersion, currentKeyVersion: keyVersion }, keyHash);
+  for (const [id, { keyVersion, rosterVersion, keyHash, rosterHash, managers }] of vaults) {
+    const accepted = { rosterVersion, rosterHash, managers };
+    rememberVersions({ id, rosterVersion, currentKeyVersion: keyVersion }, keyHash, accepted);
     const highest = seen.get(normalizeGuid(id));
     if (highest?.key === keyVersion) highest.keyHash = keyHash;
+    if (highest?.accepted?.rosterVersion === rosterVersion) highest.accepted = accepted;
   }
 }
 

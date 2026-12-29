@@ -24,7 +24,7 @@ export const rosterAfterRemoval = (
       (removed, userId) => withRemoved(removed, userId, target.currentKeyVersion),
       [...target.removed],
     ),
-  );
+  ).input;
 
 export const removeFromVault =
   (

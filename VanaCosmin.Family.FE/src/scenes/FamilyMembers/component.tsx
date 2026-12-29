@@ -32,6 +32,7 @@ import { FamilyHeader } from '~/features/FamilyHeader';
 import {
   rotationAlarm,
   RotationProgressDialog,
+  RotationQuestionDialog,
   saveRemovalReport,
   useVaultRotation,
 } from '~/features/VaultRotation';
@@ -39,6 +40,7 @@ import {
   addableVaults,
   canChangeRole,
   canRemoveMember,
+  copyInvitationPlan,
   memberName,
   vaultsToRotate,
 } from '~/hooks/useFamilies';
@@ -77,7 +79,7 @@ export const FamilyMembers = () => {
   const [removeMember] = useRemoveFamilyMemberMutation();
   const [revoke] = useRevokeFamilyInvitationMutation();
   const [resend] = useCreateFamilyInvitationMutation();
-  const { rotate, progress } = useVaultRotation();
+  const { rotate, progress, question } = useVaultRotation();
   const [menu, setMenu] = useState<{ anchor: HTMLElement; member: FamilyMemberResponse }>();
   const [removing, setRemoving] = useState<FamilyMemberResponse>();
   const [adding, setAdding] = useState<FamilyMemberResponse>();
@@ -219,6 +221,9 @@ export const FamilyMembers = () => {
               plannedVaults: invitation.plannedVaults,
             })
               .unwrap()
+              .then((renewed) =>
+                dispatch(copyInvitationPlan(invitation, renewed.id)).catch(() => undefined),
+              )
               .then(
                 () => setNotice({ key: 'familyInviteSent', severity: 'success' }),
                 () => setNotice({ key: 'familyActionFailed', severity: 'warning' }),
@@ -413,6 +418,7 @@ export const FamilyMembers = () => {
       )}
 
       {progress && <RotationProgressDialog itemCount={progress.itemCount} />}
+      {question && <RotationQuestionDialog {...question} />}
       <AppSnackbar
         open={!!notice}
         severity={notice?.severity ?? 'success'}

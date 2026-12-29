@@ -6,16 +6,16 @@ import { inviteBlocker, inviteEmailSchema } from '../common';
 
 const person = (overrides = {}) => ({
   userId: TEST_OTHER_USER_ID,
-  state: 'match' as const,
+  state: 'verifiedMatch' as const,
   isSelf: false,
   ...overrides,
 });
 
 describe('inviteBlocker (states)', () => {
-  it('lets known and new people with trusted keys through', () => {
+  it('lets only people through whose fingerprint was compared', () => {
     expect(inviteBlocker(person(), [{ userId: TEST_USER_ID }])).toBeUndefined();
-    expect(inviteBlocker(person({ state: 'new' }), [])).toBeUndefined();
-    expect(inviteBlocker(person({ state: 'verifiedMatch' }), [])).toBeUndefined();
+    expect(inviteBlocker(person({ state: 'new' }), [])).toBe('notCompared');
+    expect(inviteBlocker(person({ state: 'match' }), [])).toBe('notCompared');
   });
 
   it('blocks the user themselves, members, and changed or rejected fingerprints', () => {

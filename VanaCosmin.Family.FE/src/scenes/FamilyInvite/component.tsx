@@ -23,11 +23,17 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { AppTextField } from '~/components/AppTextField';
 import { VaultTile } from '~/components/VaultTile';
 import { AppPage } from '~/features/AppShell';
-import { inviteEmailProblem, plannableVaults, plannedVaults } from '~/hooks/useFamilies';
+import {
+  inviteEmailProblem,
+  plannableVaults,
+  plannedVaults,
+  saveInvitationPlan,
+} from '~/hooks/useFamilies';
 import { useVaultSummaries } from '~/hooks/useVaultSummaries';
 import {
   commandErrors,
   type CreateFamilyInvitationInput,
+  useAppDispatch,
   useCreateFamilyInvitationMutation,
   type VaultPermissionName,
 } from '~/store';
@@ -37,6 +43,7 @@ const PERMISSIONS: VaultPermissionName[] = ['View', 'Edit', 'Manage'];
 export const FamilyInvite = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const dispatch = useAppDispatch();
   const { familyId = '' } = useParams();
   const back = `/families/${familyId}`;
   const [createInvitation, { isLoading: sending }] = useCreateFamilyInvitationMutation();
@@ -63,13 +70,21 @@ export const FamilyInvite = () => {
     if (emailProblem || sending) return;
     setError(undefined);
     try {
-      await createInvitation({
+      const planned = plannedVaults(selected);
+      const invitation = await createInvitation({
         familyId,
         email: email.trim(),
         role,
-        plannedVaults: plannedVaults(selected),
+        plannedVaults: planned,
       }).unwrap();
-      void navigate(back, { replace: true, state: { notice: 'familyInviteSent' } });
+      const saved =
+        planned.length === 0 ||
+        (await dispatch(saveInvitationPlan(invitation.id, email, planned)).then(
+          () => true,
+          () => false,
+        ));
+      const notice = saved ? 'familyInviteSent' : 'familyInvitePlanNotSaved';
+      void navigate(back, { replace: true, state: { notice } });
     } catch (failure) {
       const errors = commandErrors(failure);
       setError(

@@ -26,6 +26,7 @@ const PROBLEM: Record<VaultProblem, { text: string; title?: string; severity?: A
   mismatch: { text: 'vaultProblemMismatch' },
   rollback: { text: 'vaultProblemRollback' },
   otherKey: { text: 'vaultProblemOtherKey' },
+  rosterRefused: { text: 'vaultProblemRosterRefused' },
 };
 
 export const VaultProblemAlert = ({ problem }: { problem: VaultProblem }) => {

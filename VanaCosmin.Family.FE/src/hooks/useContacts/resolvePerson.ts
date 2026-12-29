@@ -49,6 +49,8 @@ export class PersonKeysError extends Error {
 export const canShareWith = (state: PersonState) =>
   state === 'new' || state === 'match' || state === 'verifiedMatch';
 
+export const isCompared = (state: PersonState) => state === 'verifiedMatch';
+
 export function compareWithPin(pin: PinnedContact | undefined, current: string): PersonState {
   if (!pin) return 'new';
   if (pin.fingerprint !== current) return 'changed';
@@ -215,6 +217,14 @@ export const resolvePerson =
       person: { ...person, ...comparePerson(saved, person, { byEmail: true }) },
     };
   };
+
+export const isStillCompared =
+  (
+    person: Pick<ResolvedPerson, 'userId' | 'email' | 'fingerprint' | 'isSelf'>,
+  ): ThunkResult<Promise<boolean>> =>
+  async (dispatch) =>
+    !person.isSelf &&
+    isCompared(comparePerson(await dispatch(loadContacts()), person, { byEmail: true }).state);
 
 function releaseEmail(contacts: Map<string, PinnedContact>, { userId, email }: ResolvedPerson) {
   const released = normalizeEmail(email);

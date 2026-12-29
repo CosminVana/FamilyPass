@@ -14,6 +14,8 @@ export {
   retryOnConflict,
   rotateVault,
   type RotationOutcome,
+  stoppedBy,
+  type StoppedRotation,
 } from './rotateVault';
 export {
   buildRotation,
@@ -21,10 +23,14 @@ export {
   type ReportItem,
   type RotationIdentity,
   type RotationLimits,
+  type RotationQuestion,
   type RotationRecipient,
   RotationStop,
   type RotationStopReason,
 } from './rotation';
 export { RotationProgressDialog } from './RotationProgressDialog';
+export { applyAnswer, type AskAboutPerson, type RotationAnswer } from './rotationQuestion';
+export { RotationQuestionDialog } from './RotationQuestionDialog';
 export { rotationAlarm, rotationStopText } from './stopText';
+export { useRotationQuestion } from './useRotationQuestion';
 export { useVaultRotation } from './useVaultRotation';

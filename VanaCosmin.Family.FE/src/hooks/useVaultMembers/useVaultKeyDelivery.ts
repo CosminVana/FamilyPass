@@ -36,7 +36,7 @@ export function useVaultKeyDelivery() {
       const departed = countsDepartures(vault);
       if (!departed && (vault.pendingKeyCount ?? 0) === 0) continue;
       delivering.add(vault.id);
-      const work = departed
+      const work: Promise<unknown> = departed
         ? dispatch(recordDepartures(vault.id))
         : dispatch(deliverPendingKeys(vault));
       void work.catch(() => undefined).finally(() => delivering.delete(vault.id));

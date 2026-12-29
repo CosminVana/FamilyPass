@@ -34,12 +34,14 @@ const pin: PinnedContact = {
   verifiedAt: '2026-12-02T10:00:00.000Z',
   email: 'radu@example.com',
 };
+const INVITATION = '5b5b5b5b-0000-4000-8000-000000000002';
 const VAULT = '00112233-4455-6677-8899-aabbccddeeff';
 const known: KnownVault = {
   keyVersion: 3,
   rosterVersion: 7,
   keyHash: 'ab'.repeat(32),
   managers: { [RADU]: pin.fingerprint },
+  rosterHash: 'cd'.repeat(32),
 };
 const accountKey = () => makeTestAccount().accountKey;
 
@@ -80,11 +82,21 @@ describe('contacts document', () => {
     );
   });
 
-  it('round-trips the known vaults, removed pins and version next to the pins', () => {
+  it('round-trips the known vaults, removed pins, invitation plans and version next to the pins', () => {
     const data = {
       contacts: new Map([[RADU, pin]]),
       vaults: new Map([[VAULT, known]]),
       forgotten: new Map([[TEST_OTHER_USER_ID, '2026-12-03T10:00:00.000Z']]),
+      plans: new Map([
+        [
+          INVITATION,
+          {
+            email: 'radu@example.com',
+            vaults: { [VAULT]: 'Edit' as const },
+            savedAt: '2026-12-04T10:00:00.000Z',
+          },
+        ],
+      ]),
       version: 6,
     };
 
@@ -100,6 +112,7 @@ describe('contacts document', () => {
       contacts: new Map([[RADU, pin]]),
       vaults: new Map(),
       forgotten: new Map(),
+      plans: new Map(),
       version: 0,
     });
   });

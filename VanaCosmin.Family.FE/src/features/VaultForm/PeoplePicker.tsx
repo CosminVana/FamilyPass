@@ -6,7 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { AppTextField } from '~/components/AppTextField';
 import { contactStatusOf } from '~/components/ContactStatusChip';
 import { AppSelect } from '~/features/AppSelect';
+import { CompareDialog } from '~/features/Contacts';
 import {
+  isCompared,
   PersonKeysError,
   type PersonTarget,
   type ResolvedPerson,
@@ -44,6 +46,7 @@ const PROBLEM_TEXT: Record<PeoplePickProblem, string> = {
   failed: 'inviteLookupFailed',
   self: 'inviteBlockedSelf',
   duplicate: 'vaultPeopleDuplicate',
+  notCompared: 'inviteBlockedNotCompared',
   keyChanged: 'inviteBlockedKeyChanged',
   rejected: 'inviteBlockedRejected',
 };
@@ -54,6 +57,7 @@ export const PeoplePicker = ({ value, onChange, disabled, candidates }: Props) =
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ kind: PeoplePickProblem; name: string }>();
+  const [comparing, setComparing] = useState<ResolvedPerson>();
 
   const pick = async (target: PersonTarget, name: string) => {
     setBusy(true);
@@ -63,6 +67,7 @@ export const PeoplePicker = ({ value, onChange, disabled, candidates }: Props) =
       const kind = peoplePickProblem(result, value.people);
       if (kind || result.status !== 'found') {
         setProblem({ kind: kind ?? 'notFound', name });
+        if (kind === 'notCompared' && result.status === 'found') setComparing(result.person);
         return false;
       }
       onChange({ ...value, people: [...value.people, result.person] });
@@ -78,6 +83,14 @@ export const PeoplePicker = ({ value, onChange, disabled, candidates }: Props) =
   const add = async () => {
     const typed = email.trim();
     if (typed && (await pick({ email: typed }, typed))) setEmail('');
+  };
+
+  const finishComparing = (person: ResolvedPerson) => {
+    setComparing(undefined);
+    if (!isCompared(person.state)) return;
+    setProblem(undefined);
+    setEmail('');
+    onChange({ ...value, people: [...value.people, person] });
   };
 
   const picked = new Set(value.people.map((person) => person.userId.toLowerCase()));
@@ -145,6 +158,7 @@ export const PeoplePicker = ({ value, onChange, disabled, candidates }: Props) =
           {t(PROBLEM_TEXT[problem.kind], { name: problem.name })}
         </Alert>
       )}
+      {comparing && <CompareDialog person={comparing} onClose={finishComparing} />}
       {value.people.length > 0 && (
         <>
           <Stack direction="row" gap={1} flexWrap="wrap" sx={{ mt: 1.5 }}>

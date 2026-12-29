@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { canShareWith, type PersonResolution, type ResolvedPerson } from '~/hooks/useContacts';
+import { isCompared, type PersonResolution, type ResolvedPerson } from '~/hooks/useContacts';
 import type { VaultActionResult, VaultDetails } from '~/hooks/useVaultActions';
 import { VAULT_ICONS, type VaultIcon } from '~/hooks/useVaultSummaries';
 import type { Hue } from '~/theme';
@@ -60,6 +60,7 @@ export type PeoplePickProblem =
   | 'failed'
   | 'self'
   | 'duplicate'
+  | 'notCompared'
   | 'keyChanged'
   | 'rejected';
 
@@ -71,6 +72,7 @@ export function peoplePickProblem(
   const person = result.person;
   if (person.isSelf) return 'self';
   if (picked.some((other) => other.userId === person.userId)) return 'duplicate';
-  if (canShareWith(person.state)) return undefined;
-  return person.state === 'rejected' ? 'rejected' : 'keyChanged';
+  if (isCompared(person.state)) return undefined;
+  if (person.state === 'rejected') return 'rejected';
+  return person.state === 'changed' ? 'keyChanged' : 'notCompared';
 }

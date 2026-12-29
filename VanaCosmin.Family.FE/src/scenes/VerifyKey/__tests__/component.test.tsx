@@ -62,7 +62,6 @@ describe('VerifyKey', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Radu Ionescu' })).toBeInTheDocument();
     expect(screen.getByText('radu@example.com')).toBeInTheDocument();
     expect(screen.getByText('Not compared')).toBeInTheDocument();
-    expect(screen.queryByText(/You can skip this/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/vaults/v1');
     expect(pins().size).toBe(0);
   });

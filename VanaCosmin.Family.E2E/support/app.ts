@@ -70,6 +70,15 @@ export async function relock(page: Page, account: Account, path: string) {
   await expect(page).toHaveURL(new RegExp(escapeRegExp(path.split('?')[0])));
 }
 
+export async function compareFingerprints(page: Page) {
+  await page.getByRole('button', { name: 'Compare fingerprints' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Mark as verified' }).click();
+  await expect(dialog.getByText('Fingerprint verified')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 export async function acceptVaultKey(page: Page, from: Account) {
   await expect(page.getByText(`${from.email} wants to give you access to a vault.`)).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Accept', exact: true }).click();

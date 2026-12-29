@@ -1,4 +1,10 @@
-import { keyRing, type KnownVault, normalizeGuid, type PinnedContact } from '~/crypto';
+import {
+  type InvitationPlan,
+  keyRing,
+  type KnownVault,
+  normalizeGuid,
+  type PinnedContact,
+} from '~/crypto';
 import { rememberKnownVersions } from '~/hooks/useVaultSummaries/integrity';
 import { api, contactsConflict, type ThunkResult } from '~/store';
 
@@ -12,7 +18,7 @@ import {
 } from './contactsDocument';
 import { ContactsError, contactsProblemOf } from './contactsError';
 import { contactsStore } from './contactsStore';
-import { latestForgotten, mergeContacts, settleEmails } from './mergeContacts';
+import { latestForgotten, latestPlans, mergeContacts, settleEmails } from './mergeContacts';
 import { rememberContactsVersion, seenContactsVersion } from './seenContacts';
 
 const MAX_SAVE_ATTEMPTS = 3;
@@ -87,6 +93,7 @@ export const loadContacts = (): ThunkResult<Promise<Contacts>> => async (dispatc
 export interface ContactsDraft {
   contacts: Map<string, PinnedContact>;
   vaults: Map<string, KnownVault>;
+  plans: Map<string, InvitationPlan>;
 }
 
 const withRemovals = (before: ContactsData, draft: ContactsDraft): ContactsData => {
@@ -95,6 +102,7 @@ const withRemovals = (before: ContactsData, draft: ContactsDraft): ContactsData 
   return {
     contacts: settleEmails(draft.contacts),
     vaults: draft.vaults,
+    plans: latestPlans(draft.plans),
     forgotten: latestForgotten(before.forgotten, new Map(removed.map((userId) => [userId, now]))),
     version: before.version,
   };
@@ -126,7 +134,11 @@ export const updateContactsData =
       let current = await dispatch(loadContactsData());
       for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
         assertSession(session);
-        const draft = { contacts: new Map(current.contacts), vaults: new Map(current.vaults) };
+        const draft = {
+          contacts: new Map(current.contacts),
+          vaults: new Map(current.vaults),
+          plans: new Map(current.plans),
+        };
         const changed = change(draft) !== false;
         if (!changed && !contactsStore.unsaved) return current;
         const expected = expectedContactsVersion();

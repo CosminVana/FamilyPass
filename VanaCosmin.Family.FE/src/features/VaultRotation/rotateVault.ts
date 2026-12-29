@@ -1,12 +1,11 @@
-import { keyRing, normalizeGuid, wipe } from '~/crypto';
+import { keyRing, managersOf, normalizeGuid, wipe } from '~/crypto';
 import { ContactsError, loadContactsData, lookupPerson } from '~/hooks/useContacts';
 import {
   classifyMemberError,
-  managersOf,
   type MemberActionResult,
   saveKnownVaults,
 } from '~/hooks/useVaultMembers';
-import { rememberVersions } from '~/hooks/useVaultSummaries';
+import { acceptedRoster, rememberVersions } from '~/hooks/useVaultSummaries';
 import { api, type ThunkResult, type VaultRotationSnapshotResponse } from '~/store';
 
 import { confirmRotation } from './confirmRotation';
@@ -15,14 +14,29 @@ import {
   buildRotation,
   type ReportItem,
   type RotationLimits,
+  type RotationQuestion,
   type RotationRecipient,
   RotationStop,
   type RotationStopReason,
 } from './rotation';
 
+export interface StoppedRotation {
+  result: 'stopped';
+  reason: RotationStopReason;
+  name: string;
+  question?: RotationQuestion;
+}
+
+export const stoppedBy = ({ reason, personName, question }: RotationStop): StoppedRotation => ({
+  result: 'stopped',
+  reason,
+  name: personName,
+  ...(question ? { question } : {}),
+});
+
 export type RotationOutcome =
   | { result: 'done'; report: ReportItem[]; unreadable: number }
-  | { result: 'stopped'; reason: RotationStopReason; name: string }
+  | StoppedRotation
   | { result: 'unconfirmed' }
   | { result: Exclude<MemberActionResult, 'done'> };
 
@@ -58,19 +72,18 @@ export const resolveRecipients =
       const name = member.displayName?.trim() || member.email;
       try {
         const resolution = await dispatch(lookupPerson({ userId: id }));
-        if (resolution.status !== 'found') return new RotationStop('keyChanged', name);
+        if (resolution.status !== 'found') continue;
         const person = resolution.person;
         recipients.set(id, {
           userId: id,
           name,
+          email: person.email,
           encPublicKey: person.encPublicKey,
           fingerprint: person.fingerprint,
           state: person.state,
         });
       } catch (error) {
-        return error instanceof ContactsError
-          ? new RotationStop('contactsUnavailable', '')
-          : new RotationStop('keyChanged', name);
+        if (error instanceof ContactsError) return new RotationStop('contactsUnavailable', '');
       }
     }
     return recipients;
@@ -101,14 +114,15 @@ export const rotateVault =
         onStart?.(snapshot.items.length);
 
         const recipients = await dispatch(resolveRecipients(snapshot));
-        if (recipients instanceof RotationStop)
-          return { result: 'stopped', reason: recipients.reason, name: recipients.personName };
+        if (recipients instanceof RotationStop) return stoppedBy(recipients);
 
         await yieldToBrowser();
-        built = buildRotation(vaultId, snapshot, recipients, undefined, limits);
+        built = buildRotation(vaultId, snapshot, recipients, undefined, {
+          ...limits,
+          personal: vault.type === 'Personal',
+        });
       } catch (error) {
-        if (error instanceof RotationStop)
-          return { result: 'stopped', reason: error.reason, name: error.personName };
+        if (error instanceof RotationStop) return stoppedBy(error);
         if (error instanceof ContactsError && keyRing.isUnlocked())
           return { result: 'stopped', reason: 'contactsUnavailable', name: '' };
         return { result: classifyMemberError(error) };
@@ -128,7 +142,11 @@ export const rotateVault =
         keyRing.addItemKey(vaultId, newKeyVersion, itemId, itemKey);
       keyRing.forgetKeysBefore(vaultId, newKeyVersion);
       const keyHash = keyRing.vaultKeyHash(vaultId, newKeyVersion);
-      rememberVersions({ id: vaultId, currentKeyVersion: newKeyVersion, rosterVersion }, keyHash);
+      rememberVersions(
+        { id: vaultId, currentKeyVersion: newKeyVersion, rosterVersion },
+        keyHash,
+        acceptedRoster(rosterVersion, built.roster, built.history),
+      );
 
       const confirmed = await dispatch(confirmRotation(built.request, keyHash));
       const record = {
@@ -136,6 +154,7 @@ export const rotateVault =
         rosterVersion,
         keyHash,
         managers: managersOf(built.roster),
+        rosterHash: built.history.previous,
       };
       await dispatch(saveKnownVaults(new Map([[normalizeGuid(vaultId), record]]))).catch(
         () => undefined,

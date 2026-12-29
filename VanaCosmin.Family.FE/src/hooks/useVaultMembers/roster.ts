@@ -1,4 +1,14 @@
-import { aadVaultRoster, keyRing, normalizeGuid, toBase64, type VaultRoster } from '~/crypto';
+import {
+  aadVaultRoster,
+  CryptoError,
+  keyRing,
+  managersOf,
+  normalizeGuid,
+  type RosterHistory,
+  signRoster,
+  toBase64,
+} from '~/crypto';
+import { ownFingerprint } from '~/hooks/useContacts';
 import type { RemovedMember, RosterMember } from '~/hooks/useVaultSummaries';
 import type { VaultPermissionName, VaultRosterInput } from '~/store';
 
@@ -8,6 +18,7 @@ export interface RosterTarget {
   rosterVersion: number;
   roster: readonly RosterMember[];
   removed: readonly RemovedMember[];
+  history: RosterHistory | undefined;
 }
 
 export const MAX_REMOVED_MEMBERS = 200;
@@ -39,29 +50,37 @@ export const withRemoved = (
     -MAX_REMOVED_MEMBERS,
   );
 
-export const rosterDocument = (
-  members: readonly RosterMember[],
-  removed: readonly RemovedMember[],
-): VaultRoster => ({
-  members: [...members],
-  ...(removed.length > 0 ? { removed: [...removed] } : {}),
-});
+export const canSignRoster = (roster: readonly RosterMember[]) =>
+  managersOf(roster)[normalizeGuid(keyRing.userId)] === ownFingerprint();
 
 export function encryptNextRoster(
-  target: Pick<RosterTarget, 'id' | 'currentKeyVersion' | 'rosterVersion'>,
+  target: Omit<RosterTarget, 'removed'>,
   members: readonly RosterMember[],
   removed: readonly RemovedMember[],
-): VaultRosterInput {
+): { input: VaultRosterInput; history: RosterHistory } {
+  if (!canSignRoster(target.roster))
+    throw new CryptoError('Only a manager on the member list can sign it.');
+  const { id: vaultId, currentKeyVersion: keyVersion } = target;
   const rosterVersion = target.rosterVersion + 1;
+  const { document, history } = signRoster(
+    { vaultId, keyVersion, rosterVersion },
+    members,
+    removed,
+    keyRing,
+    target.history,
+  );
   return {
-    encryptedRoster: toBase64(
-      keyRing.encryptJsonWithVaultKey(
-        target.id,
-        target.currentKeyVersion,
-        rosterDocument(members, removed),
-        aadVaultRoster(target.id, target.currentKeyVersion, rosterVersion),
+    history,
+    input: {
+      encryptedRoster: toBase64(
+        keyRing.encryptJsonWithVaultKey(
+          vaultId,
+          keyVersion,
+          document,
+          aadVaultRoster(vaultId, keyVersion, rosterVersion),
+        ),
       ),
-    ),
-    rosterVersion,
+      rosterVersion,
+    },
   };
 }

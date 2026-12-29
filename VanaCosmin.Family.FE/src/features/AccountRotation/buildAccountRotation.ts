@@ -12,6 +12,7 @@ import {
   KDF_SALT_LENGTH,
   keyRing,
   type KnownVault,
+  managersOf,
   normalizeGuid,
   randomBytes,
   selfSignatureMessage,
@@ -27,7 +28,6 @@ import {
   type RotationRecipient,
 } from '~/features/VaultRotation/rotation';
 import { encryptContactsFor, mergeWithMemory, openContacts } from '~/hooks/useContacts';
-import { managersOf } from '~/hooks/useVaultMembers';
 import type {
   AccountKeysResponse,
   RotateAccountKeysInput,
@@ -42,6 +42,7 @@ export interface ManagedVaultRotation {
   vaultId: string;
   snapshot: VaultRotationSnapshotResponse;
   recipients: ReadonlyMap<string, RotationRecipient>;
+  personal?: boolean;
 }
 
 export interface AccountRotationInput {
@@ -96,14 +97,6 @@ export async function buildAccountRotation(
   const clear = () => wipe(...secrets);
 
   try {
-    const salt = randomBytes(KDF_SALT_LENGTH);
-    const masterKey = await derive(newMasterPassword, salt, KDF_DEFAULTS);
-    let encryptedAccountKey: Uint8Array;
-    try {
-      encryptedAccountKey = encrypt(masterKey, accountKey, aadAccountKey(userId, newVersion));
-    } finally {
-      wipe(masterKey);
-    }
     const authKey = deriveAuthKey(accountKey);
     secrets.push(authKey);
 
@@ -116,19 +109,29 @@ export async function buildAccountRotation(
     };
 
     const vaults = new Map(known.vaults);
-    const vaultRotations = managed.map(({ vaultId, snapshot, recipients }) => {
-      const built = buildRotation(vaultId, snapshot, recipients, identity);
+    const vaultRotations = managed.map(({ vaultId, snapshot, recipients, personal }) => {
+      const built = buildRotation(vaultId, snapshot, recipients, identity, { personal });
       const { newKeyVersion: keyVersion, rosterVersion } = built.request;
       const record: KnownVault = {
         keyVersion,
         rosterVersion,
         keyHash: vaultKeyHash(vaultId, keyVersion, built.vaultKey),
         managers: managersOf(built.roster),
+        rosterHash: built.history.previous,
       };
       if (known.vaults.size > 0) vaults.set(normalizeGuid(vaultId), record);
       secrets.push(built.vaultKey, ...built.itemKeys.values());
       return { vaultId, rotation: built.request };
     });
+
+    const salt = randomBytes(KDF_SALT_LENGTH);
+    const masterKey = await derive(newMasterPassword, salt, KDF_DEFAULTS);
+    let encryptedAccountKey: Uint8Array;
+    try {
+      encryptedAccountKey = encrypt(masterKey, accountKey, aadAccountKey(userId, newVersion));
+    } finally {
+      wipe(masterKey);
+    }
 
     const contactsVersion = known.version + 1;
     const encryptedContacts = encryptContactsFor(

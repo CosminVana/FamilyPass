@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   aadVaultMetadata,
   aadVaultRoster,
+  checkRoster,
   fromBase64,
   keyRing,
   type VaultMetadata,
@@ -77,9 +78,13 @@ describe('buildNewVault', () => {
       type: 'shared',
       owner: userId,
     });
-    expect(roster).toEqual({
+    expect(roster).toMatchObject({
       members: [{ userId, permission: 'manage', fingerprint: ownFingerprint() }],
+      proof: { by: userId, previous: null, steps: [] },
     });
+    expect(
+      checkRoster({ vaultId: request.id, keyVersion: 1, rosterVersion: 1 }, roster).status,
+    ).toBe('signed');
     expect(vaultKey).toHaveLength(32);
     expect(JSON.stringify(request)).not.toContain('Streaming');
     expect(() =>

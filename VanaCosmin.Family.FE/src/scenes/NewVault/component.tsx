@@ -40,13 +40,19 @@ export const NewVault = () => {
       rosterVersion: 1,
       roster: outcome.roster,
       removed: [],
+      history: outcome.history,
     };
     const expiresAt = accessEndDate(picked.accessEnd, new Date());
     let failed = 0;
     for (const person of picked.people) {
       const sent = await invite(target, person, picked.permission, expiresAt);
       if (sent.result === 'done') {
-        target = { ...target, rosterVersion: target.rosterVersion + 1, roster: sent.roster };
+        target = {
+          ...target,
+          rosterVersion: target.rosterVersion + 1,
+          roster: sent.roster,
+          history: sent.history,
+        };
       } else {
         failed += 1;
       }

@@ -24,7 +24,11 @@ import {
   useStrengthEstimate,
 } from '~/features/MasterPassword';
 import { opensAccount } from '~/features/Unlock';
-import { type RotationStopReason } from '~/features/VaultRotation';
+import {
+  RotationQuestionDialog,
+  type RotationStopReason,
+  useRotationQuestion,
+} from '~/features/VaultRotation';
 import { useStepUp } from '~/hooks/useStepUp';
 import { MIN_MASTER_PASSWORD_SCORE, toStrengthLevel } from '~/security/passwordStrength';
 import { useAppDispatch, useLazyAccountKeysQuery, useVaultsQuery } from '~/store';
@@ -33,7 +37,7 @@ import { planAccountRotation } from './plan';
 import {
   type AccountRotationOutcome,
   type AccountRotationStep,
-  rotateAccount,
+  rotateAccountWithQuestions,
 } from './rotateAccount';
 
 type Stage = 'explain' | 'password' | 'running';
@@ -52,6 +56,10 @@ const STOP_TEXT: Record<RotationStopReason, string> = {
   contactsUnavailable: 'rotateKeysContactsUnavailable',
   outdated: 'rotateKeysOutdated',
   otherKey: 'rotateKeysOtherKey',
+  unpinned: 'rotateKeysUnpinned',
+  rosterRefused: 'rotateKeysRosterRefused',
+  notManager: 'rotateKeysNotManager',
+  personalShared: 'rotateKeysPersonalShared',
 };
 
 const outcomeText = (outcome: Exclude<AccountRotationOutcome, { result: 'done' }>) => {
@@ -78,6 +86,7 @@ export const RotateKeysDialog = ({ open, onClose }: Props) => {
   const { requireStepUp } = useStepUp();
   const [loadKeys] = useLazyAccountKeysQuery();
   const { data: vaults } = useVaultsQuery();
+  const { ask, question } = useRotationQuestion();
   const [stage, setStage] = useState<Stage>('explain');
   const [step, setStep] = useState<AccountRotationStep>('reading');
   const [problem, setProblem] = useState<{ key: string; name?: string }>();
@@ -125,7 +134,7 @@ export const RotateKeysDialog = ({ open, onClose }: Props) => {
     if (!(await requireStepUp())) return;
 
     setStage('running');
-    const outcome = await dispatch(rotateAccount(next, setStep));
+    const outcome = await dispatch(rotateAccountWithQuestions(next, ask, setStep));
     if (outcome.result === 'done') return;
     setStage('password');
     setProblem({
@@ -240,6 +249,7 @@ export const RotateKeysDialog = ({ open, onClose }: Props) => {
             <Typography variant="body2" color="text.secondary">
               {t('rotateKeysKeepOpen')}
             </Typography>
+            {question && <RotationQuestionDialog {...question} />}
           </Stack>
         )}
       </DialogContent>

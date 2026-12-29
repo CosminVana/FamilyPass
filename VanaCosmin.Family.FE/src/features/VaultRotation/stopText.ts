@@ -9,11 +9,21 @@ const STOP_TEXT: Record<RotationStopReason, string> = {
   contactsUnavailable: 'rotationStoppedContactsUnavailable',
   outdated: 'rotationStoppedOutdated',
   otherKey: 'rotationStoppedOtherKey',
+  unpinned: 'rotationStoppedUnpinned',
+  rosterRefused: 'rotationStoppedRosterRefused',
+  notManager: 'rotationStoppedNotManager',
+  personalShared: 'rotationStoppedPersonalShared',
 };
 
 export const rotationStopText = (reason: RotationStopReason) => STOP_TEXT[reason];
 
-const ALARMS = new Set<RotationStopReason>(['stillListed', 'outdated', 'otherKey']);
+const ALARMS = new Set<RotationStopReason>([
+  'stillListed',
+  'outdated',
+  'otherKey',
+  'rosterRefused',
+  'personalShared',
+]);
 
 export function rotationAlarm(outcome: RotationOutcome): string | undefined {
   if (outcome.result === 'unconfirmed') return 'rotationUnconfirmed';

@@ -16,24 +16,34 @@ import {
   grantSignatureMessage,
   keyRing,
   normalizeGuid,
+  type RosterHistory,
   sealVaultKey,
+  signRoster,
   toBase64,
+  type VaultMetadata,
   wipe,
 } from '~/crypto';
 import { itemPayloadSchema, type ItemType } from '~/features/VaultData';
 import { type PersonState } from '~/hooks/useContacts';
 import {
+  canSignRoster,
   confirmationDecision,
   decryptRoster,
-  rosterDocument,
   withRemoved,
 } from '~/hooks/useVaultMembers';
-import { accessEnded, type RemovedMember, type RosterMember } from '~/hooks/useVaultSummaries';
+import {
+  accessEnded,
+  type OpenedRoster,
+  type RemovedMember,
+  type RosterMember,
+  RosterRefusedError,
+} from '~/hooks/useVaultSummaries';
 import type { RotateVaultInput, VaultMemberResponse, VaultRotationSnapshotResponse } from '~/store';
 
 export interface RotationRecipient {
   userId: string;
   name: string;
+  email: string | null;
   encPublicKey: Uint8Array;
   fingerprint: string;
   state: PersonState;
@@ -46,17 +56,31 @@ export type RotationStopReason =
   | 'listChanged'
   | 'contactsUnavailable'
   | 'outdated'
-  | 'otherKey';
+  | 'otherKey'
+  | 'unpinned'
+  | 'rosterRefused'
+  | 'notManager'
+  | 'personalShared';
+
+export interface RotationQuestion {
+  reason: 'unpinned' | 'keyChanged';
+  vaultId: string;
+  userId: string;
+  name: string;
+  recipient?: RotationRecipient;
+}
 
 export class RotationStop extends Error {
   readonly reason: RotationStopReason;
   readonly personName: string;
+  readonly question?: RotationQuestion;
 
-  constructor(reason: RotationStopReason, personName: string) {
+  constructor(reason: RotationStopReason, personName: string, question?: RotationQuestion) {
     super(`Rotation stopped: ${reason}.`);
     this.name = 'RotationStop';
     this.reason = reason;
     this.personName = personName;
+    this.question = question;
   }
 }
 
@@ -74,6 +98,7 @@ export interface BuiltRotation {
   vaultKey: Uint8Array;
   itemKeys: Map<string, Uint8Array>;
   roster: RosterMember[];
+  history: RosterHistory;
   report: ReportItem[];
   unreadable: number;
 }
@@ -96,6 +121,60 @@ const nameOf = (member: { displayName: string | null; email: string }) =>
 export interface RotationLimits {
   removed?: readonly string[];
   confirmed?: readonly string[];
+  personal?: boolean;
+}
+
+const askAbout = (question: RotationQuestion) =>
+  new RotationStop(question.reason, question.name, question);
+
+function openCurrentRoster(vaultId: string, snapshot: VaultRotationSnapshotResponse): OpenedRoster {
+  try {
+    return decryptRoster(
+      vaultId,
+      snapshot.currentKeyVersion,
+      snapshot.rosterVersion,
+      snapshot.encryptedRoster,
+    );
+  } catch (error) {
+    if (error instanceof RosterRefusedError) throw new RotationStop('rosterRefused', '');
+    throw error;
+  }
+}
+
+function saysPersonal(vaultId: string, snapshot: VaultRotationSnapshotResponse) {
+  try {
+    const metadata = keyRing.decryptJsonWithVaultKey<VaultMetadata>(
+      vaultId,
+      snapshot.currentKeyVersion,
+      fromBase64(snapshot.encryptedMetadata),
+      aadVaultMetadata(vaultId, snapshot.currentKeyVersion),
+    );
+    return metadata.type === 'personal';
+  } catch {
+    return false;
+  }
+}
+
+function recipientStop(
+  vaultId: string,
+  roster: readonly RosterMember[],
+  members: readonly VaultMemberResponse[],
+  recipients: ReadonlyMap<string, RotationRecipient>,
+): RotationStop | undefined {
+  const selfId = normalizeGuid(keyRing.userId);
+  for (const member of members) {
+    const userId = normalizeGuid(member.userId);
+    if (member.status !== 'Active' || userId === selfId) continue;
+    const recipient = recipients.get(userId);
+    const about = { vaultId: normalizeGuid(vaultId), userId, name: nameOf(member), recipient };
+    if (
+      !recipient ||
+      confirmationDecision(roster, userId, recipient.fingerprint, recipient.state) !== 'confirm'
+    )
+      return askAbout({ ...about, reason: 'keyChanged' });
+    if (recipient.state === 'new') return askAbout({ ...about, reason: 'unpinned' });
+  }
+  return undefined;
 }
 
 export function memberListStop(
@@ -138,25 +217,18 @@ export function buildRotation(
   const newVersion = oldVersion + 1;
   const rosterVersion = snapshot.rosterVersion + 1;
   const selfId = normalizeGuid(keyRing.userId);
-  const roster = decryptRoster(
-    vaultId,
-    oldVersion,
-    snapshot.rosterVersion,
-    snapshot.encryptedRoster,
-  );
-  const stop = memberListStop(roster, snapshot.members, limits);
+  const roster = openCurrentRoster(vaultId, snapshot);
+  const isOther = (entry: { userId: string }) => normalizeGuid(entry.userId) !== selfId;
+  if (
+    (limits.personal || saysPersonal(vaultId, snapshot)) &&
+    (roster.members.some(isOther) || snapshot.members.some(isOther))
+  )
+    throw new RotationStop('personalShared', '');
+  if (!canSignRoster(roster.members)) throw new RotationStop('notManager', '');
+  const stop =
+    memberListStop(roster, snapshot.members, limits) ??
+    recipientStop(vaultId, roster.members, snapshot.members, recipients);
   if (stop) throw stop;
-
-  for (const member of snapshot.members) {
-    const id = normalizeGuid(member.userId);
-    if (member.status !== 'Active' || id === selfId) continue;
-    const recipient = recipients.get(id);
-    if (
-      !recipient ||
-      confirmationDecision(roster.members, id, recipient.fingerprint, recipient.state) !== 'confirm'
-    )
-      throw new RotationStop('keyChanged', nameOf(member));
-  }
 
   const vaultKey = generateVaultKey();
   const itemKeys = new Map<string, Uint8Array>();
@@ -298,12 +370,15 @@ export function buildRotation(
         .filter((userId) => !onServer.has(normalizeGuid(userId))),
       ...(limits.removed ?? []),
     ].reduce((list, userId) => withRemoved(list, userId, oldVersion), roster.removed);
+    const signed = signRoster(
+      { vaultId, keyVersion: newVersion, rosterVersion },
+      remaining,
+      removed,
+      keyRing,
+      roster.history,
+    );
     const encryptedRoster = toBase64(
-      encryptJson(
-        vaultKey,
-        rosterDocument(remaining, removed),
-        aadVaultRoster(vaultId, newVersion, rosterVersion),
-      ),
+      encryptJson(vaultKey, signed.document, aadVaultRoster(vaultId, newVersion, rosterVersion)),
     );
 
     const members = snapshot.members
@@ -335,6 +410,7 @@ export function buildRotation(
       vaultKey,
       itemKeys,
       roster: remaining,
+      history: signed.history,
       report,
       unreadable,
       request: {

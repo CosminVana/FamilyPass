@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { PersonAddAltRounded, PersonSearchRounded } from '@mui/icons-material';
+import { FingerprintRounded, PersonAddAltRounded, PersonSearchRounded } from '@mui/icons-material';
 import {
   Alert,
   Avatar,
@@ -19,12 +19,12 @@ import type { Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 
 import { AppTextField } from '~/components/AppTextField';
 import { ContactStatusChip, contactStatusOf } from '~/components/ContactStatusChip';
 import { AppDatePicker } from '~/features/AppDatePicker';
 import { AppSelect } from '~/features/AppSelect';
+import { CompareDialog } from '~/features/Contacts';
 import {
   PersonKeysError,
   type PersonTarget,
@@ -36,7 +36,7 @@ import {
   ACCESS_ENDS,
   type AccessEnd,
   accessEndDate,
-  type MemberActionResult,
+  type InviteResult,
 } from '~/hooks/useVaultMembers';
 import type { VaultMemberResponse, VaultPermissionName } from '~/store';
 import { hueFor } from '~/theme';
@@ -55,12 +55,11 @@ type Lookup =
 
 type Props = {
   members: readonly VaultMemberResponse[];
-  returnTo: string;
   onInvite: (
     person: ResolvedPerson,
     permission: VaultPermissionName,
     expiresAt: string | null,
-  ) => Promise<MemberActionResult>;
+  ) => Promise<InviteResult>;
   onCancel: () => void;
   candidates?: readonly FamilyCandidate[];
   waiting?: readonly string[];
@@ -70,11 +69,23 @@ type Props = {
 const BLOCKER_TEXT: Record<InviteBlocker, string> = {
   self: 'inviteBlockedSelf',
   alreadyMember: 'inviteBlockedMember',
+  notCompared: 'inviteBlockedNotCompared',
   keyChanged: 'inviteBlockedKeyChanged',
   rejected: 'inviteBlockedRejected',
 };
 
-const RESULT_TEXT: Partial<Record<MemberActionResult, string>> = {
+const NEEDS_COMPARISON = new Set<InviteBlocker>(['notCompared', 'keyChanged', 'rejected']);
+
+const SEVERITY: Record<InviteBlocker, 'info' | 'warning' | 'error'> = {
+  self: 'info',
+  alreadyMember: 'info',
+  notCompared: 'warning',
+  keyChanged: 'error',
+  rejected: 'error',
+};
+
+const RESULT_TEXT: Partial<Record<InviteResult, string>> = {
+  notCompared: 'inviteNotCompared',
   locked: 'vaultActionLocked',
   forbidden: 'vaultActionForbidden',
   conflict: 'inviteConflict',
@@ -82,12 +93,8 @@ const RESULT_TEXT: Partial<Record<MemberActionResult, string>> = {
   failed: 'vaultActionFailed',
 };
 
-const verifyPath = (userId: string, returnTo: string) =>
-  `/people/${encodeURIComponent(userId)}/verify?${new URLSearchParams({ returnTo }).toString()}`;
-
 export const VaultInvite = ({
   members,
-  returnTo,
   onInvite,
   onCancel,
   candidates,
@@ -101,7 +108,8 @@ export const VaultInvite = ({
   const [accessEnd, setAccessEnd] = useState<AccessEnd>('never');
   const [customDate, setCustomDate] = useState<Dayjs | null>(null);
   const [sending, setSending] = useState(false);
-  const [result, setResult] = useState<MemberActionResult>();
+  const [result, setResult] = useState<InviteResult>();
+  const [comparing, setComparing] = useState(false);
   const { control, handleSubmit } = useForm<InviteEmailValues>({
     resolver: zodResolver(inviteEmailSchema),
     defaultValues: { email: '' },
@@ -240,25 +248,32 @@ export const VaultInvite = ({
             </Box>
             {!person.isSelf && <ContactStatusChip status={contactStatusOf(person.state)} />}
           </Stack>
-          {blocker ? (
-            <Alert
-              severity={blocker === 'alreadyMember' || blocker === 'self' ? 'info' : 'error'}
+          {blocker && (
+            <Alert severity={SEVERITY[blocker]} sx={{ mt: 2 }}>
+              {t(BLOCKER_TEXT[blocker], { name })}
+            </Alert>
+          )}
+          {blocker && NEEDS_COMPARISON.has(blocker) && (
+            <Button
+              variant="outlined"
+              startIcon={<FingerprintRounded />}
+              onClick={() => setComparing(true)}
               sx={{ mt: 2 }}
             >
-              {t(BLOCKER_TEXT[blocker], { name })}{' '}
-              {(blocker === 'keyChanged' || blocker === 'rejected') && (
-                <Link to={verifyPath(person.userId, returnTo)}>{t('inviteCompareAgain')}</Link>
-              )}
-            </Alert>
-          ) : (
-            person.state === 'new' && (
-              <Alert severity="info" sx={{ mt: 2 }}>
-                {t('inviteFirstTime', { name })}{' '}
-                <Link to={verifyPath(person.userId, returnTo)}>{t('inviteCompareNow')}</Link>
-              </Alert>
-            )
+              {t('grantCompare')}
+            </Button>
           )}
         </Paper>
+      )}
+      {person && comparing && (
+        <CompareDialog
+          person={person}
+          onClose={(compared) => {
+            setComparing(false);
+            setResult(undefined);
+            setLookup({ status: 'found', person: compared });
+          }}
+        />
       )}
 
       <Box component="fieldset" sx={{ border: 0, p: 0, m: 0 }}>

@@ -1,4 +1,5 @@
 export { contactStatusOf, personName } from './common';
+export { CompareDialog, ComparePersonDialog } from './CompareDialog';
 export { KeyChangedWarning } from './KeyChangedWarning';
 export { PersonHeader } from './PersonHeader';
 export { PersonLoadState } from './PersonLoadState';

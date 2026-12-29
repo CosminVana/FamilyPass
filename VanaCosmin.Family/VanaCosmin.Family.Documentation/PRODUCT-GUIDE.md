@@ -753,10 +753,10 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 
 #### How to use
 1. **Show your fingerprint:** go to **Settings → Encryption keys**. **Your fingerprint** is 40 digits in 8 groups of 5.
-2. **Compare with someone (S6, "Compare fingerprints"):** open it from a person's row on a vault page (**Compare fingerprint**) or from **Compare now** when you invite them. Ask the person to read their fingerprint from their own Settings, in person or on a call.
+2. **Compare with someone (S6, "Compare fingerprints"):** open it from a person's row on a vault page (**Compare fingerprint**). When you add someone you haven't compared with, the same comparison opens as a dialog. Ask the person to read their fingerprint from their own Settings, in person or on a call.
 3. If every group matches, tap **Mark as verified**. The pin is saved for all your devices.
 4. If the groups differ, tap **They don't match**. Nothing is shared with those keys, the mismatch goes into your security activity, and the person gets a red **Doesn't match** chip.
-5. If you skip the comparison, the person's keys are pinned as **Not compared** (trust on first use) when **you** choose them: you look them up to share something, or you accept a vault key from them. Just seeing someone in a vault's list, or opening S6, pins nothing.
+5. Until you compare, the person's keys are pinned as **Not compared** (trust on first use) when **you** choose them: you look them up to share something, you accept a vault key from them, or you keep them in a vault when its key changes. You can't add them to a vault before you compare. Just seeing someone in a vault's list, or opening S6, pins nothing.
 6. **If their keys change (S7, "Fingerprint changed"):** a red warning explains why it can happen. Choose **Compare fingerprints** (goes to S6) or **Not now**. S7 appears once per session for each person. After that a red **Changed** chip shows wherever the person appears. Until you compare again, your device gives them no vault key.
 7. **If a known email leads to another account**, or a person you know uses another email, the same warning appears with its own explanation. It happens when someone registers again or changes their email address. Compare fingerprints to continue.
 
@@ -767,7 +767,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - `GET /users/{userId}/keys` answers for yourself, for someone who shares a vault with you (your own row not expired), or for an accepted member of the same family. Anyone else gets 404.
   - `PUT /account/contacts { encryptedContacts, expectedRowVersion }` needs the auth key. The blob is at most 256 KiB. It uses the `UserKeys` row version for concurrency: on 409 the server returns its blob and the client merges both (`mergeContacts`), without losing a pin, rejection or vault record it has in memory.
   - `POST /account/activity { action: "fingerprintMismatch", targetUserId }` needs the auth key. It accepts an allow-list of actions only and writes a `FingerprintMismatch` audit entry.
-- **Client:** `lookupPerson` checks the Ed25519 self-signature over `fam/v1/sig/keys/{userId}/{akVersion}/{hex(encPub)}/{hex(sigPub)}`, computes the fingerprint and compares it with the pins, by user ID and by email (`comparePerson`). The result is one of five states: `new`, `match`, `verifiedMatch`, `changed`, `rejected`. A bad signature, or keys for the wrong user, is treated as an attack: nothing is pinned. `canShareWith` allows only `new`, `match` and `verifiedMatch`. `lookupPerson` only reads. `resolvePerson` also pins a `new` person and is used only for people the user picked. People named by the server (vault members, granters, accepted invitations) are only looked up, or the server could get a stranger pinned.
+- **Client:** `lookupPerson` checks the Ed25519 self-signature over `fam/v1/sig/keys/{userId}/{akVersion}/{hex(encPub)}/{hex(sigPub)}`, computes the fingerprint and compares it with the pins, by user ID and by email (`comparePerson`). The result is one of five states: `new`, `match`, `verifiedMatch`, `changed`, `rejected`. A bad signature, or keys for the wrong user, is treated as an attack: nothing is pinned. `canShareWith` allows only `new`, `match` and `verifiedMatch`, and decides about key delivery, rotations and accepting keys. Adding someone needs `isCompared`, which allows only `verifiedMatch`; `isStillCompared` checks it again right before the invitation is built. `lookupPerson` only reads. `resolvePerson` also pins a `new` person and is used only for people the user picked. People named by the server (vault members, granters, accepted invitations) are only looked up, or the server could get a stranger pinned.
 - **Stored:** pins live in `UserKeys.EncryptedContacts`: XChaCha20-Poly1305 under AK, AAD `fam/v1/contacts/{userId}/{akVersion}`, padded. The server cannot read or forge them. Decrypted pins stay in a module store that is cleared on lock and unlock, never in Redux. The document has a version that rises with every save, and each device keeps the highest one it has seen in `localStorage`. If the blob is missing, older than that or does not decrypt, the client **fails closed**: it trusts nobody and shares nothing until the user repairs it (`ContactsRepair`, `repairContacts`). A new device can't tell that a document is old.
 - **"They don't match"** saves the fingerprint as `rejected` instead of saving nothing. The block then follows the user to every device, and a later lookup cannot silently trust the same key again.
 - **Your own keys** are never pinned. They are compared with the unlocked key ring.
@@ -784,7 +784,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 6. If a vault fails its security checks, S1 lists it as **Vault that can't be opened**. S2 then shows only the warning (for example "The server sent an older version of this vault…").
 
 #### How it works behind
-- **Client (S3):** generates the vault ID and a random 256-bit VK (version 1). It encrypts the metadata `{name, icon, colour, type: "shared", owner: userId}` under VK with AAD `fam/v1/meta/{vaultId}/1`. It encrypts the roster (only the creator: `manage` plus their own fingerprint) with AAD `fam/v1/roster/{vaultId}/1/1`. It wraps VK under the creator's AK with AAD `fam/v1/vk/{vaultId}/1/{userId}`. Everything is padded to 256 bytes.
+- **Client (S3):** generates the vault ID and a random 256-bit VK (version 1). It encrypts the metadata `{name, icon, colour, type: "shared", owner: userId}` under VK with AAD `fam/v1/meta/{vaultId}/1`. It encrypts the roster (only the creator: `manage` plus their own fingerprint, signed by the creator) with AAD `fam/v1/roster/{vaultId}/1/1`. It wraps VK under the creator's AK with AAD `fam/v1/vk/{vaultId}/1/{userId}`. Everything is padded to 256 bytes.
 - **API:** `POST /vaults { id, type, encryptedMetadata, encryptedRoster, rosterVersion: 1, ownVaultKey }` (auth key) returns 201. An existing ID returns 409, also when another request takes it first. The validator accepts only `Shared` or `Family`, metadata up to 4 KiB, and a 73-byte own key. The creator gets a `Manage`/`Active` row with `WrapType = AccountKey`.
 - **Other endpoints:**
   - `GET /vaults` adds `memberCount` and `rowVersion`.
@@ -795,7 +795,8 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Integrity checks on every load** (`hooks/useVaultSummaries`), applied the same way in the drawer, item list, S1 and S2:
   - The decrypted `type`/`owner` must match the plaintext columns. Otherwise the server could present a shared vault as your personal one.
   - The server's member list is compared with the roster. Extra users or different permissions are flagged in red.
-  - The highest `RosterVersion` and `CurrentKeyVersion` seen are remembered, and a lower one is rejected as a rollback. They are also saved in the encrypted contacts (`vaults` section, `rememberKnownVaults`) with a hash of the vault key and the managers' fingerprints, so this works across sessions and devices. A missing or older contacts document is refused (see [pinned contacts](#public-keys-fingerprints-and-pinned-contacts)); only a new device can't tell that it is older.
+  - The roster's signature is checked (`checkRoster` in `crypto/roster.ts`): it must come from a manager of the last roster this client accepted. Otherwise the vault stays closed as `rosterRefused`.
+  - The highest `RosterVersion` and `CurrentKeyVersion` seen are remembered, and a lower one is rejected as a rollback. They are also saved in the encrypted contacts (`vaults` section, `rememberKnownVaults`) with a hash of the vault key, a hash of the roster and the managers' fingerprints, so this works across sessions and devices. A missing or older contacts document is refused (see [pinned contacts](#public-keys-fingerprints-and-pinned-contacts)); only a new device can't tell that it is older.
   - Another key for a version already known blocks the vault too ("The server sent a different key for this vault…").
 - **Item counts** are counted on the client from the ciphertext list. The server provides none.
 - **Audit:** `VaultCreated`, `VaultUpdated`, `VaultDeleted`. The details hold only the vault type.
@@ -806,7 +807,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 #### How to use
 1. **Manager:** on S2 tap **Add person** (S5). Enter the person's exact account **Email** and tap **Find**.
    - **No account:** "No Family Vault account uses this email."
-   - **First time:** you can **Compare now** (S6) or carry on.
+   - **Not compared yet:** choose **Compare fingerprints**, read the numbers together, and tap **Mark as verified**. **Send invitation** stays off until then.
    - **Changed or rejected fingerprint:** you are blocked until you compare again.
 2. Choose a **Permission** (**Can view**, **Can edit**, **Manage**) and **Access ends** (Never, After 1 day, After 1 week, After 30 days, On a date). Tap **Send invitation**. On S2 the person shows "Waiting for {name} to accept", with **Cancel**.
 3. **Invitee:** receives an email and sees "{name} invited you to a shared vault" under **Invitations** on S1. The vault name stays hidden until they have the key. Tap **Accept** or **Decline**. After accepting, the row shows **Waiting for key**.
@@ -816,7 +817,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 7. A person the server lists but no manager added shows in red: "Not added by a manager. They won't get the key." Someone a manager removed, but the server lists again, shows "A manager removed them, but the server still lists them. They won't get the key."
 
 #### How it works behind
-- **Invite (client):** looks up the person and adds `{userId, permission, fingerprint, expiresAt?}` to the roster and takes them off its `removed` list. It re-encrypts the roster with `rosterVersion + 1` (AAD `fam/v1/roster/{vaultId}/{vkVersion}/{rosterVersion}`).
+- **Invite (client):** looks up the person, requires a compared fingerprint, and adds `{userId, permission, fingerprint, expiresAt?}` to the roster and takes them off its `removed` list. It signs the roster and re-encrypts it with `rosterVersion + 1` (AAD `fam/v1/roster/{vaultId}/{vkVersion}/{rosterVersion}`).
 - **API:**
   - `POST /vaults/{id}/members { userId, permission, expiresAt?, encryptedRoster, rosterVersion }` needs Manage. The roster version must be exactly current + 1, otherwise 409. A personal vault, an unknown user, an existing member, or an access end in the past returns 400. The new row has status `Invited`.
   - `POST …/members/me/accept` moves `Invited` to `PendingKey`. `DELETE …/members/me` while invited is a decline.
@@ -828,7 +829,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Recipient's client** (`acceptGrant`, `openVerifiedGrant`), every time it meets a sealed key, whatever the key ring already holds:
   - refuses a personal vault, a granter whose fingerprint changed or was rejected, and a signature that doesn't verify with the granter's key;
   - refuses versions lower than the recorded ones;
-  - opens the box inside the key ring and checks the vault ID and version, the metadata, and the roster: it is listed itself, and the granter is a `manage` entry with the signing key's fingerprint;
+  - opens the box inside the key ring and checks the vault ID and version, the metadata, and the roster: it is signed by a manager, the user is listed, and the granter is a `manage` entry with the signing key's fingerprint;
   - refuses another key for a version whose key it already knows, and keeps the old one;
   - asks the user when the granter was never pinned, or when a known vault gets a new key from someone who wasn't a recorded manager.
 
@@ -870,7 +871,8 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 3. S8 ("After removing someone") then says "{name} had access to these N items. Change these passwords at the actual services." It lists the items (with **Open website** and an **In the trash** marker). Tap **Done**. The list exists only in memory. After a reload or lock it says "This list is no longer available".
 4. **Member leaves:** in the **Vault** section of S2 tap **Leave** and confirm. The last enduring manager is refused: "You can't leave yet. Make someone else a manager first."
 5. If the key change didn't happen yet (someone left, expired, declined an invitation, or a removal stopped halfway), S2 shows a banner. Managers see **Finish removing**. It first shows "Will get the new key: …" and "Will lose access: …", and starts after **Change the key**. Members read "The vault gets a new key as soon as a manager finishes it." S1 shows **Removal not finished** to managers.
-6. If the rotation finds a problem it stops. Examples: "Stopped: {name} is listed by the server but wasn't added by a manager…", "Stopped: the server still lists {name}, although they were removed or their access ended…", "Stopped: the server sent an older version of this vault…", or a changed fingerprint. No new key is sent.
+6. If the rotation finds a problem it stops. Examples: "Stopped: {name} is listed by the server but wasn't added by a manager…", "Stopped: the server still lists {name}, although they were removed or their access ended…" and "Stopped: the server sent an older version of this vault…". No new key is sent.
+   If your app has never seen the keys of someone who would get the new key, it asks: **Compare fingerprints**, keep them, or remove them. If their fingerprint changed, you can compare or remove them. **Rotate all keys** asks the same.
 7. The app then reads the vault again. If that doesn't show the new key, it says "The server said the new key was saved, but reading the vault again didn't confirm it…" instead of finishing.
 
 #### How it works behind
@@ -885,9 +887,9 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Rotation (client, `features/VaultRotation`, main thread):**
   1. `GET /vaults/{id}/rotation` (Manage) returns every item (trash included) with all revisions, the folders, metadata, roster and members in one read.
   2. The client generates VK n+1. Every item gets a **new IK**. The payload and every revision are re-encrypted with AAD `fam/v1/item/{itemId}/{revision}`. Each IK is wrapped with `fam/v1/ik/{vaultId}/{itemId}/{n+1}`.
-  3. Folder names, metadata and the roster (removed people move to its `removed` list) are re-encrypted.
+  3. Folder names, metadata and the roster (removed people move to its `removed` list, and you sign it) are re-encrypted.
   4. The new VK is wrapped for each `Active` member: your own copy under AK, the others sealed and signed as in the vault invite flow.
-  5. The client stops if the server lists someone the roster lacks, someone who was removed or whose access end passed, or key holders other than the ones confirmed in **Finish removing** (`memberListStop`). It also stops if a key holder's fingerprint doesn't match the roster or your pins.
+  5. The client stops if the server lists someone the roster lacks, someone who was removed or whose access end passed, or key holders other than the ones confirmed in **Finish removing** (`memberListStop`). It also stops if a key holder's fingerprint doesn't match the roster or your pins, when a personal vault lists anyone else, or when the roster's signature is refused. For a key holder without a pin, or with a changed one, the stop carries a question; `rotateWithQuestions` asks it, applies the answer and starts again.
   6. A blob that doesn't open (already damaged, or not under the current key version) is kept as it was.
   7. Before building, `openRememberedState` stops on an older state or another key than the devices remember. **Rotate all keys** does the same for every vault. After the server's answer, `confirmRotation` reads the vault again (up to 3 times) and `saveKnownVaults` records the new versions and key hash.
 - **`POST /vaults/{id}/rotate`** (Manage). This endpoint alone accepts up to 20 MiB. In one transaction it checks that:
@@ -975,7 +977,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
    - Signed in and unlocked: they see "{name} invited you to join as {role}" and how many vaults are planned. They tap **Join** or **Decline**.
 3. Invitees with an account also see the invitation on F1 under **Invitations** ("{name} invited you to {family}") with **Join**/**Decline**.
 4. With a different or unconfirmed email, F9 explains: "This invitation was sent to another email address…" or "Confirm your email address first…".
-5. After the person joins, the inviter's app shows "1 person joined your family and waits for access to vaults" at its next unlock. **Review** opens the vault list, which names the person, the vaults and the permissions. The inviter compares fingerprints (safest) or clicks **Give access**. Nothing is sent before that. The person must still accept each vault invitation.
+5. After the person joins, the inviter's app shows "1 person joined your family and waits for access to vaults" at its next unlock. **Review** opens the vault list, which names the person, the vaults and the permissions. The inviter compares fingerprints and then clicks **Give access**. Nothing is sent before that. If the plan isn't saved in the inviter's contacts, or the server's answer differs from it, the inviter chooses the vaults again. The person must still accept each vault invitation.
 6. Owner/Admin can **Resend** or **Cancel** pending invitations on the Members tab.
 
 #### How it works behind
@@ -987,7 +989,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - `GET /families/invitations?status=pending` returns invitations to the caller's **confirmed** email only.
   - `POST /families/invitations/{id}/accept` and `/decline` (auth key) take the invitation **ID**, not the token. What authorizes the answer is the check that the caller's email is **confirmed and equal** to the invited one. The token only helps find the invitation. Expired, revoked, already answered or replaced invitations are refused. Accepting creates a `FamilyMember` row (`Accepted`) with the invited role.
 - **Key lookup:** `GET /users/{id}/keys` now also serves accepted co-members of a family.
-- **Planned vaults:** `GET /families/invitations/sent` returns the caller's accepted invitations from the last 30 days. `usePlannedInvites` lists what is still to send (only vaults of that family), and `PlannedInvites` on S1 asks the user, because the server names the person, the vaults and the permissions. On **Give access**, `sendPlannedInvites` pins the person and runs the vault invite flow. A changed or rejected fingerprint stops it. `buildInvite` refuses a personal vault, and `deliverPendingKeys` never delivers its key. The server never adds anyone to a vault by itself.
+- **Planned vaults:** `GET /families/invitations/sent` returns the caller's accepted invitations from the last 30 days. `usePlannedInvites` lists what is still to send (only vaults of that family), and `PlannedInvites` on S1 asks the user, because the server names the person, the vaults and the permissions. When the invitation is sent, `saveInvitationPlan` keeps the email, vaults and permissions in the encrypted contacts (`plans` section, latest 100). `pendingPlannedInvites` offers only what matches them. **Give access** appears once the fingerprint is compared, and `sendPlannedInvites` runs the vault invite flow. `buildInvite` refuses a personal vault, and `deliverPendingKeys` never delivers its key. The server never adds anyone to a vault by itself.
 - **Emails:** the invitation; `FamilyInvitationAccepted`/`Declined` to the inviter; `AddedToFamily` to the new member.
 - **Audit:** `FamilyInvitationSent`, `FamilyInvitationRevoked`, `FamilyInvitationAccepted`, `FamilyInvitationDeclined`.
 
@@ -1026,12 +1028,12 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 5. Being Owner or Admin does **not** show you family vaults you are not a member of.
 
 #### How it works behind
-- **Creation:** `POST /vaults { type: Family, familyId, … }`. The family's Owner/Admin may create, a plain member gets 403, an outsider 404. The client builds metadata `{type: "family", owner: familyId}` and a roster with the creator as `manage`, as in 7.5. Picked people are then invited with the vault invite flow.
+- **Creation:** `POST /vaults { type: Family, familyId, … }`. The family's Owner/Admin may create, a plain member gets 403, an outsider 404. The client builds metadata `{type: "family", owner: familyId}` and a roster with the creator as `manage`, as in 7.5. Each person is compared when picked, and then invited with the vault invite flow.
 - **Only family members:** `POST /vaults/{id}/members` for a family vault requires the invitee to be an **accepted** member of that family. Otherwise it returns 400 with "Only members of the family can be added to a family vault." (key `UserId`). This is server-enforced (8.1).
 - **Always a manager:** `WouldLoseLastManagerAsync(…, keepOneManager: true)` is used for family vaults in leave, remove and permission change. The last enduring manager can't go even when nobody else is in the vault, because the vault belongs to the family, not to that person. Removing someone from the family and leaving the family are refused for the same reason.
 - **No admin read path:** a family role never grants vault access. `GET /vaults/{id}` returns 404 to an Admin who isn't a member (tested). Cryptography enforces this too: the Admin has no copy of the VK, and the server cannot create one.
 - **Make manager:** the vault permission change (`PUT /vaults/{id}/members/{userId}` with the updated roster).
-- **Key substitution defence** is the same as for shared vaults: fingerprints, pins, roster check before any key is sealed.
+- **Key substitution defence** is the same as for shared vaults: compared fingerprints, pins, and the signed roster checked before any key is sealed.
 - **Lost master password (7.13):** a vault whose only manager forgets their password can no longer be managed. The two-manager nudge exists for this reason.
 
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { aadVaultRoster, decryptJson, fromBase64, keyRing, type VaultRoster } from '~/crypto';
+import { ownFingerprint } from '~/hooks/useContacts';
 import { hasUnfinishedRemoval } from '~/hooks/useVaultSummaries';
 import { api, type RemoveVaultMemberInput } from '~/store';
 import { TEST_OTHER_USER_ID, TEST_USER_ID, unlockTestKeyRing } from '~/test/crypto';
@@ -8,7 +9,11 @@ import { makeTestVault } from '~/test/items';
 
 import { removeFromVault } from '../removal';
 
-const self = { userId: TEST_USER_ID, permission: 'manage' as const, fingerprint: 'fp-self' };
+const self = {
+  userId: TEST_USER_ID,
+  permission: 'manage' as const,
+  fingerprint: '',
+};
 const other = { userId: TEST_OTHER_USER_ID, permission: 'edit' as const, fingerprint: 'fp-other' };
 
 const dispatch = ((action: unknown) =>
@@ -21,6 +26,7 @@ let statuses: number[];
 
 beforeEach(async () => {
   await unlockTestKeyRing();
+  self.fingerprint = ownFingerprint();
   sent = [];
   statuses = [];
   vi.spyOn(
@@ -50,6 +56,7 @@ const setup = () => {
     rosterVersion: 3,
     roster,
     removed: [],
+    history: undefined,
   };
   const rosterOf = (input: RemoveVaultMemberInput) =>
     decryptJson<VaultRoster>(
@@ -71,7 +78,7 @@ describe('removeFromVault', () => {
     expect(result).toBe('done');
     expect(sent).toHaveLength(1);
     expect(sent[0].roster?.rosterVersion).toBe(4);
-    expect(rosterOf(sent[0])).toEqual({
+    expect(rosterOf(sent[0])).toMatchObject({
       members: [self],
       removed: [{ userId: TEST_OTHER_USER_ID, keyVersion: 2 }],
     });

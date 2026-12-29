@@ -1,3 +1,5 @@
+import type { InvitationPlan } from '~/crypto';
+import { type InvitationPlans, normalizeEmail } from '~/hooks/useContacts';
 import type { VaultSummary } from '~/hooks/useVaultSummaries';
 import type {
   PlannedVault,
@@ -51,48 +53,109 @@ export function answerProblem(
 
 export interface PlannedInvite {
   userId: string;
+  email: string;
   vault: VaultSummary;
   permission: VaultPermissionName;
 }
 
+export interface UnconfirmedPlan {
+  userId: string;
+  invitationId: string;
+  familyId: string;
+  email: string;
+}
+
+export interface PendingInvites {
+  invites: PlannedInvite[];
+  unconfirmed: UnconfirmedPlan[];
+}
+
+export const invitationPlan = (
+  email: string,
+  vaults: readonly PlannedVault[],
+  savedAt: string,
+): InvitationPlan => ({
+  email: email.trim(),
+  vaults: Object.fromEntries(
+    vaults.map(({ vaultId, permission }) => [vaultId.toLowerCase(), permission]),
+  ),
+  savedAt,
+});
+
 export function pendingPlannedInvites(
   sent: readonly SentFamilyInvitationResponse[],
   vaults: readonly VaultSummary[],
-): PlannedInvite[] {
+  plans: InvitationPlans,
+): PendingInvites {
   const byId = new Map(vaults.map((vault) => [vault.id.toLowerCase(), vault]));
-  const invites: PlannedInvite[] = [];
+  const pending: PendingInvites = { invites: [], unconfirmed: [] };
   for (const invitation of sent) {
     const userId = invitation.acceptedUserId.toLowerCase();
-    for (const planned of invitation.plannedVaults) {
-      const vault = byId.get(planned.vaultId.toLowerCase());
-      if (
-        !vault ||
-        vault.type !== 'Family' ||
-        vault.ownerFamilyId?.toLowerCase() !== invitation.familyId.toLowerCase() ||
-        vault.problem ||
-        vault.rotationPending ||
-        vault.permission !== 'Manage' ||
-        vault.roster.some((member) => member.userId.toLowerCase() === userId)
-      )
-        continue;
-      invites.push({ userId, vault, permission: planned.permission });
-    }
+    const invitationId = invitation.id.toLowerCase();
+    const plan = plans.get(invitationId);
+    const served = new Map(
+      invitation.plannedVaults.map((planned) => [
+        planned.vaultId.toLowerCase(),
+        planned.permission,
+      ]),
+    );
+    const waiting = [...(plan ? Object.keys(plan.vaults) : served.keys())].flatMap((vaultId) => {
+      const vault = byId.get(vaultId);
+      return vault &&
+        vault.type === 'Family' &&
+        vault.ownerFamilyId?.toLowerCase() === invitation.familyId.toLowerCase() &&
+        !vault.problem &&
+        !vault.rotationPending &&
+        vault.permission === 'Manage' &&
+        !vault.roster.some((member) => member.userId.toLowerCase() === userId)
+        ? [vault]
+        : [];
+    });
+    const confirmed = waiting.flatMap((vault) => {
+      const permission = plan?.vaults[vault.id.toLowerCase()];
+      return plan && permission && served.get(vault.id.toLowerCase()) === permission
+        ? [{ userId, email: plan.email, vault, permission }]
+        : [];
+    });
+    pending.invites.push(...confirmed);
+    if (confirmed.length < waiting.length)
+      pending.unconfirmed.push({
+        userId,
+        invitationId,
+        familyId: invitation.familyId,
+        email: plan?.email ?? '',
+      });
   }
-  return invites;
+  return pending;
 }
 
 export interface PlannedInviteGroup {
   userId: string;
   invites: PlannedInvite[];
+  unconfirmed: UnconfirmedPlan[];
 }
 
-export function groupPlannedInvites(invites: readonly PlannedInvite[]): PlannedInviteGroup[] {
+export function groupPlannedInvites({
+  invites,
+  unconfirmed,
+}: PendingInvites): PlannedInviteGroup[] {
   const groups = new Map<string, PlannedInviteGroup>();
+  const groupOf = (userId: string) => {
+    const group = groups.get(userId) ?? { userId, invites: [], unconfirmed: [] };
+    groups.set(userId, group);
+    return group;
+  };
   for (const invite of invites) {
-    const group = groups.get(invite.userId) ?? { userId: invite.userId, invites: [] };
+    const group = groupOf(invite.userId);
     if (!group.invites.some(({ vault }) => vault.id === invite.vault.id))
       group.invites.push(invite);
-    groups.set(invite.userId, group);
   }
+  for (const plan of unconfirmed) groupOf(plan.userId).unconfirmed.push(plan);
   return [...groups.values()];
 }
+
+export const invitesFor = (invites: readonly PlannedInvite[], email: string | null) =>
+  invites.filter((invite) => {
+    const planned = normalizeEmail(invite.email);
+    return !!planned && planned === normalizeEmail(email);
+  });

@@ -1,16 +1,9 @@
-import { keyRing, type KnownVault, normalizeGuid } from '~/crypto';
+import { keyRing, type KnownVault, managersOf, normalizeGuid } from '~/crypto';
 import { contactsStore, type KnownVaults, updateContactsData } from '~/hooks/useContacts';
-import { type RosterMember, summarizeVault } from '~/hooks/useVaultSummaries';
+import { summarizeVault } from '~/hooks/useVaultSummaries';
 import type { ThunkResult, VaultResponse } from '~/store';
 
 export const MAX_KNOWN_VAULTS_BYTES = 128 * 1024;
-
-export const managersOf = (roster: readonly RosterMember[]): Record<string, string> =>
-  Object.fromEntries(
-    roster
-      .filter((member) => member.permission === 'manage')
-      .map((member) => [normalizeGuid(member.userId), member.fingerprint]),
-  );
 
 export function mergeKnownVaults(
   stored: KnownVaults,
@@ -65,13 +58,14 @@ export const rememberKnownVaults =
     const checked = new Map<string, KnownVault>();
     for (const vault of vaults) {
       if (vault.membership.status !== 'Active') continue;
-      const { problem, roster, currentKeyVersion, rosterVersion } = summarizeVault(vault);
-      if (problem) continue;
+      const { problem, roster, history, currentKeyVersion, rosterVersion } = summarizeVault(vault);
+      if (problem || !history) continue;
       checked.set(normalizeGuid(vault.id), {
         keyVersion: currentKeyVersion,
         rosterVersion,
         keyHash: keyRing.vaultKeyHash(vault.id, currentKeyVersion),
         managers: managersOf(roster),
+        rosterHash: history.previous,
       });
     }
     if (checked.size > 0) await dispatch(saveKnownVaults(checked));

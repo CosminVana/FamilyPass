@@ -3,10 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keyRing, type KnownVault } from '~/crypto';
 import { encryptContactsData } from '~/hooks/useContacts';
 import { api, type VaultResponse } from '~/store';
-import { TEST_USER_ID, TEST_VAULT_ID, unlockTestKeyRing } from '~/test/crypto';
+import {
+  makeTestAccount,
+  TEST_OTHER_USER_ID,
+  TEST_USER_ID,
+  TEST_VAULT_ID,
+  unlockTestKeyRing,
+} from '~/test/crypto';
+import { fingerprintOf, publicKeysOf } from '~/test/grants';
 import { makeTestVault } from '~/test/items';
 
-import { rotateAccount } from '../rotateAccount';
+import { rotateAccount, rotateAccountWithQuestions } from '../rotateAccount';
 
 const VIEWED_VAULT_ID = '99887766-5544-4332-8110-ffeeddccbbaa';
 
@@ -34,6 +41,7 @@ const recordOf = (vaultId: string, overrides: Partial<KnownVault>): [string, Kno
     rosterVersion: 1,
     keyHash: keyRing.vaultKeyHash(vaultId, 1),
     managers: {},
+    rosterHash: 'cd'.repeat(32),
     ...overrides,
   },
 ];
@@ -82,6 +90,46 @@ describe('rotating every key from the state the devices remember', () => {
       result: 'stopped',
       reason,
       name: '',
+    });
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('someone whose keys were never seen, before every key changes', () => {
+  it('is asked about, and nothing is sent when the user cancels', async () => {
+    const bob = makeTestAccount('bob', TEST_OTHER_USER_ID);
+    managed = makeTestVault({
+      roster: [
+        {
+          userId: TEST_USER_ID,
+          permission: 'manage',
+          fingerprint: fingerprintOf(makeTestAccount()),
+        },
+        { userId: TEST_OTHER_USER_ID, permission: 'view', fingerprint: fingerprintOf(bob) },
+      ],
+    }).vault;
+    stub(api.endpoints.vaultRotation, () => ({
+      ...managed,
+      members: [TEST_USER_ID, TEST_OTHER_USER_ID].map((userId) => ({
+        userId,
+        email: 'bob@example.com',
+        status: 'Active',
+      })),
+      items: [],
+      folders: [],
+    }));
+    stub(api.endpoints.userKeys, () => publicKeysOf(bob));
+    const ask = vi.fn().mockResolvedValue('cancel');
+
+    expect(
+      await dispatch(rotateAccountWithQuestions('correct horse battery staple', ask)),
+    ).toMatchObject({ result: 'stopped', reason: 'unpinned' });
+
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls[0][0]).toMatchObject({
+      reason: 'unpinned',
+      vaultId: TEST_VAULT_ID,
+      userId: TEST_OTHER_USER_ID,
     });
     expect(sent).toEqual([]);
   });

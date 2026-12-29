@@ -8,6 +8,7 @@ import {
   aadPrivateKey,
   aadVaultMetadata,
   aadVaultRoster,
+  checkRoster,
   CryptoError,
   decrypt,
   decryptJson,
@@ -152,7 +153,7 @@ describe('buildRegistration', () => {
       type: 'personal',
       owner: userId,
     });
-    expect(roster).toEqual({
+    expect(roster).toMatchObject({
       members: [
         {
           userId,
@@ -164,7 +165,9 @@ describe('buildRegistration', () => {
           ),
         },
       ],
+      proof: { by: userId, previous: null, steps: [] },
     });
+    expect(checkRoster({ vaultId, keyVersion: 1, rosterVersion: 1 }, roster).status).toBe('signed');
     expect((fromBase64(personalVault.encryptedMetadata).length - 41) % 256).toBe(0);
     expect((fromBase64(personalVault.encryptedRoster).length - 41) % 256).toBe(0);
   });

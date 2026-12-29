@@ -15,15 +15,19 @@ export {
   decryptContactsData,
   encryptContactsData,
   encryptContactsFor,
+  type InvitationPlans,
   type KnownVaults,
   openContacts,
 } from './contactsDocument';
 export { ContactsError, type ContactsProblem, contactsProblemOf } from './contactsError';
 export { type ContactsSnapshot, type ContactsStatus, contactsStore } from './contactsStore';
+export { normalizeEmail } from './mergeContacts';
 export {
   canShareWith,
   comparePerson,
   compareWithPin,
+  isCompared,
+  isStillCompared,
   lookupPerson,
   markVerified,
   ownFingerprint,

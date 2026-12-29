@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { aadVaultRoster, decryptJson, fromBase64, keyRing, type VaultRoster } from '~/crypto';
 import {
-  decryptContactsData,
+  aadVaultRoster,
+  decryptJson,
+  fromBase64,
+  keyRing,
+  type PinnedContact,
+  type VaultRoster,
+} from '~/crypto';
+import {
   encryptContactsData,
+  ownFingerprint,
   type PersonState,
   type ResolvedPerson,
 } from '~/hooks/useContacts';
@@ -37,9 +44,24 @@ const stub = (endpoint: { initiate: unknown }, answer: (input: never) => unknown
       unwrap: () => new Promise((resolve) => resolve(answer(input))),
     }));
 
-const noContacts = () => encryptContactsData({ contacts: new Map(), vaults: new Map() });
+const compared = (overrides: Partial<PinnedContact> = {}) =>
+  encryptContactsData({
+    contacts: new Map([
+      [
+        TEST_OTHER_USER_ID,
+        {
+          fingerprint: fingerprintOf(makeTestAccount('bob', TEST_OTHER_USER_ID)),
+          trust: 'verified',
+          pinnedAt: '2026-12-01T10:00:00Z',
+          email: 'bob@example.com',
+          ...overrides,
+        },
+      ],
+    ]),
+    vaults: new Map(),
+  });
 
-const bob = (state: PersonState = 'new'): ResolvedPerson => {
+const bob = (state: PersonState = 'verifiedMatch'): ResolvedPerson => {
   const account = makeTestAccount('bob', TEST_OTHER_USER_ID);
   return {
     userId: TEST_OTHER_USER_ID,
@@ -63,13 +85,15 @@ const planned = (
     type,
     currentKeyVersion: 1,
     rosterVersion: 1,
-    roster: [],
+    roster: [{ userId: TEST_USER_ID, permission: 'manage', fingerprint: ownFingerprint() }],
     removed: [],
+    history: undefined,
   };
   return {
     vaultKey,
     invite: {
       userId: TEST_OTHER_USER_ID,
+      email: 'bob@example.com',
       vault: summary as unknown as VaultSummary,
       permission: 'Edit',
     },
@@ -78,7 +102,7 @@ const planned = (
 
 beforeEach(async () => {
   await unlockTestKeyRing();
-  contactsBlob = noContacts();
+  contactsBlob = compared();
   sent = [];
   inviteFails = false;
   stub(api.endpoints.accountKeys, () => ({
@@ -102,15 +126,11 @@ afterEach(() => {
 });
 
 describe('sendPlannedInvites', () => {
-  it('pins the confirmed person and invites them with the fingerprint that was shown', async () => {
+  it('invites a compared person with the fingerprint that was compared', async () => {
     const { invite, vaultKey } = planned();
 
     expect(await dispatch(sendPlannedInvites(bob(), [invite]))).toBe('done');
 
-    expect(decryptContactsData(contactsBlob).contacts.get(TEST_OTHER_USER_ID)).toMatchObject({
-      fingerprint: bob().fingerprint,
-      trust: 'tofu',
-    });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ userId: TEST_OTHER_USER_ID, permission: 'Edit' });
     expect(
@@ -119,17 +139,48 @@ describe('sendPlannedInvites', () => {
         fromBase64(sent[0].encryptedRoster),
         aadVaultRoster(invite.vault.id, 1, 2),
       ).members,
-    ).toEqual([{ userId: TEST_OTHER_USER_ID, permission: 'edit', fingerprint: bob().fingerprint }]);
+    ).toEqual([
+      { userId: TEST_USER_ID, permission: 'manage', fingerprint: ownFingerprint() },
+      { userId: TEST_OTHER_USER_ID, permission: 'edit', fingerprint: bob().fingerprint },
+    ]);
   });
 
-  it.each(['changed', 'rejected'] as const)(
+  it.each(['new', 'match', 'changed', 'rejected'] as const)(
     'sends nothing when their keys are %s',
     async (state) => {
       expect(await dispatch(sendPlannedInvites(bob(state), [planned().invite]))).toBe('blocked');
       expect(sent).toEqual([]);
-      expect(decryptContactsData(contactsBlob).contacts.size).toBe(0);
     },
   );
+
+  it('sends nothing when the saved contacts say they were not compared', async () => {
+    contactsBlob = compared({ trust: 'tofu' });
+
+    expect(await dispatch(sendPlannedInvites(bob(), [planned().invite]))).toBe('blocked');
+    expect(sent).toEqual([]);
+  });
+
+  it('sends nothing when the plan was made for another email', async () => {
+    const { invite } = planned();
+
+    expect(
+      await dispatch(sendPlannedInvites(bob(), [{ ...invite, email: 'carol@example.com' }])),
+    ).toBe('blocked');
+    expect(sent).toEqual([]);
+  });
+
+  it('adds someone while another member of the vault was never compared', async () => {
+    const { invite } = planned();
+    const carol = {
+      userId: '7a7a7a7a-0000-4000-8000-000000000002',
+      permission: 'edit' as const,
+      fingerprint: fingerprintOf(makeTestAccount('carol')),
+    };
+    const vault = { ...invite.vault, roster: [...invite.vault.roster, carol] };
+
+    expect(await dispatch(sendPlannedInvites(bob(), [{ ...invite, vault }]))).toBe('done');
+    expect(sent).toHaveLength(1);
+  });
 
   it('sends nothing when another device pinned other keys meanwhile', async () => {
     contactsBlob = encryptContactsData({

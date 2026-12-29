@@ -47,7 +47,8 @@ What the goal doesn't cover:
 | User **forgets** the master password | Their copies of all vault keys are lost. Nobody can recover them (7.13) |
 | Removed member | Loses server access at once, and can't decrypt anything new after the key rotation (7.7) |
 | Server swaps in its own vault key | Refused: a sealed key is used only after the signature, fingerprint and roster checks, and a granter the user never dealt with needs their yes (7.6) |
-| Server adds someone nobody invited | Managers' apps give vault keys only to people on the encrypted roster (7.6). Family invitations need the inviter's confirmation |
+| Member who isn't a manager writes a member list | Refused: a roster counts only when a manager of the last accepted roster signed it (5.6, 7.6) |
+| Server adds someone nobody invited | Managers' apps give vault keys only to people on the encrypted roster (7.6). Family invitations need the inviter's confirmation, a fingerprint comparison and a match with the inviter's own record of the invitation |
 | Server sends weak key derivation settings | Ignored: the app has its own defaults and range (5.1) |
 | Altered web app, XSS or a malicious package | **Not prevented by encryption** (1). Reduced by a strict CSP, few dependencies, the lockfile, `min-release-age` and no third-party scripts |
 | Malware on the user's device | Out of scope |
@@ -265,9 +266,13 @@ Signed and hashed inputs are UTF-8 strings built with the same rules as the AAD 
 | Public-key self-signature (Ed25519, by the user) | `fam/v1/sig/keys/{userId}/{accountKeyVersion}/{hex(encPub)}/{hex(sigPub)}` |
 | Vault key grant (Ed25519, by the granting manager) | `fam/v1/sig/grant/{vaultId}/{vaultKeyVersion}/{recipientUserId}/{hex(recipientEncPub)}/{hex(BLAKE2b-256(sealed))}` |
 | Fingerprint (BLAKE2b-256) | `fam/v1/fp/{userId}/{hex(encPub)}/{hex(sigPub)}` |
+| Vault roster (Ed25519, by the manager who saved it) | `fam/v1/sig/roster/{vaultId}/{vaultKeyVersion}/{rosterVersion}/{signerUserId}/{managersHash}/{contentHash}/{previousHash or "none"}` |
+| Roster hash (BLAKE2b-256, for the chain of 5.6 and the known vaults of 7.6) | The signed roster message above |
 | Vault key hash (BLAKE2b-256, for the known vaults of 7.6) | `fam/v1/vkh/{vaultId}/{vaultKeyVersion}/` followed by the 32 raw bytes of VK (not hex) |
 
 The prefix of each string (domain separation) guarantees that a signature made for one purpose is never valid for another. The server can verify the Ed25519 signatures too (it has the public keys) and does, as a sanity check against buggy clients (8.1). Clients never rely on that check.
+
+`managersHash` and `contentHash` are BLAKE2b-256 hashes of JSON arrays: the managers with their fingerprints, sorted by user ID, and every member (user ID, permission, fingerprint, access end) followed by every removed person. `previousHash` is the hash of the roster that this one replaces.
 
 The vault key hash is stored only inside the encrypted contacts and is never sent or logged on its own.
 
@@ -282,13 +287,16 @@ Both are JSON documents, padded and encrypted under the vault key:
 // EncryptedRoster
 {
   "members": [ { "userId": "…", "permission": "manage", "fingerprint": "…", "expiresAt": "2027-01-01T00:00:00.000Z" } ],
-  "removed": [ { "userId": "…", "keyVersion": 3 } ]
+  "removed": [ { "userId": "…", "keyVersion": 3 } ],
+  "proof": { "by": "…", "encPublicKey": "…", "sigPublicKey": "…", "previous": "…", "signature": "…", "steps": [ … ] }
 }
 ```
 
 - `type` and `owner` repeat the plaintext columns of `Vaults`. The client checks that they match, so the server cannot present a shared vault as the user's personal one.
 - The **roster** is the authoritative member list of the vault (7.6). The API lets only `Manage` members upload it, and the server cannot produce one because it has no vault key. `fingerprint` is the recipient's fingerprint as verified by the manager who invited them. `expiresAt` is the access end a manager set, and is left out when there is none.
 - `removed` lists people a manager removed, with the vault's key version at that moment. They may hold that key, whatever status the server gave them. It is left out when empty and keeps the latest 200 people. Inviting someone again takes them off it.
+- `proof` is the signature (5.5) of the manager who saved this roster. Everyone with the vault key can encrypt a roster, so the encryption alone doesn't show that a manager wrote it. The signature covers the vault, both versions, the whole content and the hash of the roster before it, so signed rosters form a chain.
+- `steps` holds the last 20 signed rosters at which the managers changed, without their member lists. A device that was away can follow them from the roster it accepted last to the current one.
 
 ---
 
@@ -497,7 +505,7 @@ Changing a shared password (for example, the Wi-Fi password) is just an item edi
 
 ### 7.5 Creating a shared or family vault
 
-1. 🔒 Generate a vault ID + VK (version 1), encrypt the metadata (with type and owner, 5.6) and a roster containing only the creator as `Manage`, wrap VK under the creator's AK.
+1. 🔒 Generate a vault ID + VK (version 1), encrypt the metadata (with type and owner, 5.6) and a roster containing only the creator as `Manage`, signed by the creator (5.6), wrap VK under the creator's AK.
 2. `POST /vaults` (type `Shared`, or `Family` with `familyId`). For `Family`, the API requires the caller to be a family Owner/Admin. The creator becomes `Manage`, `Active`.
 3. Add members as in 7.6. Members of a family vault must be members of that family.
 
@@ -511,29 +519,31 @@ sequenceDiagram
     participant A as API
     participant R as Recipient (client)
     M->>A: GET X's public keys + self-signature
-    Note over M: verify self-signature<br/>compare fingerprint with pinned contact,<br/>or show it for out-of-band check (first time)
-    Note over M: add {X, permission, fingerprint} to the roster<br/>re-encrypt roster under VK, rosterVersion + 1
+    Note over M: verify self-signature<br/>compare fingerprint with pinned contact,<br/>not compared yet: compare it with X now
+    Note over M: add {X, permission, fingerprint} to the roster<br/>sign it, re-encrypt it under VK, rosterVersion + 1
     M->>A: POST invite X to vault V {permission, encryptedRoster, rosterVersion}
     Note over A: VaultMember(X) = Invited
     A-->>R: notification / pending invitation
     R->>A: accept
     Note over A: VaultMember(X) = PendingKey
     M->>A: GET pending members + their public keys
-    Note over M: X is in the roster and X's recomputed<br/>fingerprint matches the roster entry
+    Note over M: roster signed by a known manager<br/>X is in the roster and X's recomputed<br/>fingerprint matches the roster entry
     Note over M: sealed = crypto_box_seal(vaultId‖version‖VK, X.encPub)<br/>sig = Ed25519(M.sigKey, grant string, 5.5)
     M->>A: PUT member X {sealed, sig, keyVersion}
     Note over A: VaultMember(X) = Active
     R->>A: GET vaults
-    Note over R: verify sig with M's signing key, compare M with the pin<br/>open sealed box, check vaultId & version<br/>check metadata, known vault and roster:<br/>X listed, M listed as Manage<br/>ask the user if M is new<br/>re-wrap VK under own AK (WrapType = AccountKey)
+    Note over R: verify sig with M's signing key, compare M with the pin<br/>open sealed box, check vaultId & version<br/>check metadata, known vault and roster:<br/>signed by a manager, X listed, M listed as Manage<br/>ask the user if M is new<br/>re-wrap VK under own AK (WrapType = AccountKey)
 ```
 
 Two separate things are checked: that the public keys really belong to that person (**fingerprints**), and that a manager really added that person (the **roster**).
 
-- **Fingerprints:** computed as in 5.5, shown as 8 groups of 5 digits or a short word list. Family members can compare them in person once. After that, the client **pins** them in the user's `EncryptedContacts` blob, so pins follow the user across devices. The server cannot read or edit them.
+- **Fingerprints:** computed as in 5.5, shown as 8 groups of 5 digits or a short word list. Family members compare them in person or on a call, once. After that, the client **pins** them in the user's `EncryptedContacts` blob, so pins follow the user across devices. The server cannot read or edit them.
+- **Comparison before adding:** nobody is added to a vault before the user compared fingerprints with them, whatever the permission. This holds for an invitation to a vault, the people picked for a new vault, adding a family member to vaults, and vaults planned in a family invitation. The app shows the fingerprint where the person is picked, and checks the pin again right before it builds the invitation. Adding someone doesn't need a comparison with the other members. Any manager's client can then deliver the key, because the roster records the compared fingerprint.
 - **Known email, other account:** pins are stored by user ID, but the client also compares the email. If a known email leads to another user ID, or to another person the user already knows, the person counts as **changed**: sharing is blocked, the old pin stays, and the user must compare. This also covers an account that was deleted and registered again, and a contact who changed their email. After a comparison the email belongs to the compared account.
 - **Contacts can't be taken away silently:** the contacts document contains a version that rises with every save. It is authenticated with the rest of the document, so the server can't change it. Each device remembers the highest version it has seen and refuses an older document. It also refuses a missing document (registration creates the first one) and one that doesn't open. While the document is refused, nobody is trusted and nothing is shared. The app says so after unlock, and only the user can start a new list or accept the older one. When a save conflicts with another device, both lists are **merged**: a pin, rejection or vault record in memory is never dropped because the other list lacks it, and a decision always wins over trust on first use. A removed pin is recorded as removed, so a merge doesn't bring it back. **A new device, or one whose browser data was cleared, has no remembered version, so it can't tell that a document is old.** It still refuses a missing one.
-- **Trust on first use:** a person whose fingerprint wasn't compared can be pinned, but **only if the user chose them**: someone they look up or pick to share with, or whose vault key they accept. People the **server** names (vault members, granters, accepted family invitations) are looked up and compared, never pinned by that. Otherwise the server could get a stranger pinned and skip the approval below. A **changed** fingerprint for a known contact must show a prominent warning and block automatic confirmation.
+- **Trust on first use:** a person whose fingerprint wasn't compared can be pinned, but **only if the user chose them**: someone they look up or pick to share with, whose vault key they accept, or whom they keep in a vault when its key changes (7.7). Such a pin isn't enough to add them to a vault. People the **server** names (vault members, granters, accepted family invitations) are looked up and compared, never pinned by that. Otherwise the server could get a stranger pinned and skip the approval below. A **changed** fingerprint for a known contact must show a prominent warning and block automatic confirmation.
 - **Roster:** the vault's encrypted member list (5.6) is the authority on who should hold the key.
+  - It counts only with a valid signature (5.6). The client accepts a roster signed by someone who was a manager in the last roster it accepted, either directly or by following `steps`, each signed by a manager of the one before. It refuses a missing or bad signature, a signer who wasn't a manager, and another roster for a version already accepted. The vault then stays closed with its own message, and gets no invitations, keys or rotation from this client.
   - A manager's client wraps the VK **only** for users in the roster whose current fingerprint matches their roster entry. A user the server lists but the roster doesn't is never confirmed, and the client shows a warning. Without this, a malicious server could create a pending membership for a real, pinned user nobody invited (for example a child in "Parents only") and have it confirmed automatically.
   - Every member's client compares the server's `VaultMember` rows (users and permissions) with the roster when it opens the vault, and warns about any user or permission the roster doesn't have. A user on the `removed` list whom the server lists again is flagged as removed. Users the roster lists but the server no longer does left, expired or declined: that is an unfinished removal, and the next rotation drops them (7.7).
   - Permission and access end changes update the roster and the `VaultMember` row in one request. A person whose `expiresAt` has passed gets no key, even if the server still lists them.
@@ -545,15 +555,15 @@ Two separate things are checked: that the public keys really belong to that pers
   2. The grant signature verifies with the granter's signing key for this user, vault and version.
   3. Neither the key version nor the roster version is lower than one already seen.
   4. The box opens for this vault ID and version. If the key of this version is already known, it must be the same key; a key already held is never replaced.
-  5. The metadata opens and matches the vault (5.6). The roster opens, lists the user, and lists the granter as `Manage` with the fingerprint of the keys that signed.
+  5. The metadata opens and matches the vault (5.6). The roster opens, is signed as described above, lists the user, and lists the granter as `Manage` with the fingerprint of the keys that signed. For a new key version of a known vault, a roster signed by the granter whom the client doesn't know as a manager leads to the approval below.
   6. The user approved the granter, where that is needed (next point).
 
   A key that fails is wiped and the vault stays closed, with the reason shown.
 - **Approval:** a valid signature only proves who signed, and the server can invent a person, their keys and a whole vault. So the client asks the user before accepting a key from a granter who isn't pinned, or a **new key version** of a known vault from someone who wasn't one of its recorded managers. The user compares fingerprints, accepts, or leaves the vault closed. Name and email come from the server, so only comparing fingerprints gives full protection. A new key version from a recorded manager with an unchanged fingerprint needs no prompt.
-- **Known vaults:** for each vault that passes its checks, the client records in the `EncryptedContacts` blob the key version, the roster version, the vault key hash (5.5) and the managers with their fingerprints. A record only moves forward. It stays when the server stops listing the vault, or hiding a vault once would erase the memory. It is removed when the user leaves or deletes the vault, or, oldest first, when the records exceed 128 KiB. A record says the vault passed the checks, not that its key was good before these checks existed: a bad key accepted earlier looks like the user's own copy and can't be recognised.
+- **Known vaults:** for each vault that passes its checks, the client records in the `EncryptedContacts` blob the key version, the roster version, the vault key hash and the roster hash (5.5), and the managers with their fingerprints. A record only moves forward. It stays when the server stops listing the vault, or hiding a vault once would erase the memory. It is removed when the user leaves or deletes the vault, or, oldest first, when the records exceed 128 KiB. A record says the vault passed the checks, not that its key was good before these checks existed: a bad key accepted earlier looks like the user's own copy and can't be recognised.
 - **Re-wrap on first use:** once every check passed, the recipient converts the sealed copy to a symmetric copy under their own AK. After that, they no longer depend on the granter's signature. If saving that copy fails, all checks run again at the next vault load.
 - **Who can be invited:** existing accounts only, looked up by exact email. The lookup reveals whether an account exists, so it is rate-limited per user and audited. Family vaults accept only members of that family.
-- **Family invitations** add someone to the **family**, not to vaults. An Admin invites by email (`FamilyInvitations`, hashed token). The invitee registers or logs in and accepts with a **confirmed** email that matches the invitation. From then on they are a family member, and each vault's `Manage` members add them to the vaults they should see (at least the default "Family" vault) with the flow above. When the Admin also manages those vaults, they can plan them in the invitation. After the invitee joined, the Admin's client **asks before it invites them**, showing the person, the vaults and the permissions: all three come back from the server, which could otherwise name an account of its own and be handed a vault key. Only vaults of that family are offered. The confirmation counts as choosing the person (trust on first use, above).
+- **Family invitations** add someone to the **family**, not to vaults. An Admin invites by email (`FamilyInvitations`, hashed token). The invitee registers or logs in and accepts with a **confirmed** email that matches the invitation. From then on they are a family member, and each vault's `Manage` members add them to the vaults they should see (at least the default "Family" vault) with the flow above. When the Admin also manages those vaults, they can plan them in the invitation. After the invitee joined, the Admin's client **asks before it invites them**, showing the person, the vaults and the permissions. The server returns all three, so the client saves the invited email, the vaults and the permissions in `EncryptedContacts` when it sends the invitation, and offers only what matches. For an invitation without such a record, or with a different answer, the Admin chooses the vaults again. Only vaults of that family are offered, and the Admin compares fingerprints before giving access.
 - **Personal vaults are never shared:** the client builds no invitation to one and delivers its key to nobody, whatever the server lists.
 - **Rollback:** a malicious server can serve an older roster or an older key version of a vault. Clients remember the highest `RosterVersion` and `CurrentKeyVersion` they have seen for each vault, during the session and across sessions and devices through the known vaults, and reject lower ones. **Another key for a known version** is treated the same way: the key is wiped and the vault stays closed, with its own message.
 
@@ -563,9 +573,10 @@ Two separate things are checked: that the public keys really belong to that pers
 2. A `Manage` member's client performs the **rotation**: **immediately** if the remover is a manager (it is part of the same UI action), otherwise at the next unlock of any `Manage` member:
    1. 🔒 Generate VK version `n+1`.
    2. 🔒 For every item, **trashed items included**: **generate a new IK and re-encrypt the payload and its revisions**. Family vaults hold tens or hundreds of items, so this is cheap, and it means the removed user's cached IKs become useless.
-   3. 🔒 Re-encrypt folder names, vault metadata and the **roster without the removed user**, who moves to its `removed` list.
+   3. 🔒 Re-encrypt folder names, vault metadata and the **roster without the removed user**, who moves to its `removed` list. The manager signs the new roster (5.6).
    4. 🔒 Wrap VK `n+1` for every remaining member that is both on the server's list and in the roster (own copy under AK; others as sealed + signed grants). If the server lists a member the roster doesn't have, stop and warn (7.6).
       The removed user's ID is passed to the rotation. If the server **still lists** them, or anyone on the `removed` list or past their access end, the client stops, sends no key and names the person. This check runs again on every retry.
+      If someone who would get the key was never pinned, the client asks first: compare fingerprints, keep them as they are, or remove them. Keeping pins them, so the question comes once. If their fingerprint changed or was rejected, it offers comparing or removing. A comparison is never required to change the key, so a person who can't be reached doesn't block it. A personal vault that lists anyone else is not rotated.
    5. Before building anything, the client compares the server's answer with what it remembers (7.6). An older key or roster version, or another key for a known version, stops the rotation and nothing is sent. It also stops when the contacts can't be read, because the memory is in them.
    6. One request: `POST /vaults/{id}/rotate` with `expectedKeyVersion = n` and all of the above. This request can be large, so give this one endpoint a higher request size limit.
 3. API validates **in one transaction**: caller is `Manage`; `expectedKeyVersion` matches; the request contains exactly one envelope per current member and exactly one re-encrypted entry per current item (trashed included), revision and folder; `RosterVersion` increases by exactly 1. Otherwise it rejects with 409 and the client retries. Then it bumps `CurrentKeyVersion` and clears `RotationPending`.
@@ -642,7 +653,7 @@ Pure Identity, **no vault crypto involved**:
 1. 🔒 Decrypt everything needed with the current keys.
 2. 🔒 Generate new AK and new key pairs. Wrap AK under MK' (new master password, built-in KDF defaults). Derive the new AuthK'.
 3. 🔒 Re-wrap the user's own copy of every VK under the new AK. Re-encrypt `EncryptedContacts` under it too, keeping the pins and the known vaults (7.6), with the next document version and the new versions, key hashes and managers of the vaults rotated in step 4.
-4. 🔒 Compare every vault with what the client remembers, as in 7.7: an older state or another key stops everything. For every vault the user **manages**, perform a vault rotation (7.7), updating the user's own roster entry with the new fingerprint. Vaults they don't manage are flagged `RotationPending` so their managers rotate them.
+4. 🔒 Compare every vault with what the client remembers, as in 7.7: an older state or another key stops everything. For every vault the user **manages**, perform a vault rotation (7.7), updating the user's own roster entry with the new fingerprint. The new roster is signed with the **old** signing key, which the other clients know, and the grants with the new one. The questions about people of 7.7 are asked here too. Vaults they don't manage are flagged `RotationPending` so their managers rotate them.
 5. `POST /account/keys/rotate` with the **current** auth key, the new AuthK' and `expectedAccountKeyVersion`. API checks the self-signature, swaps everything in one transaction and bumps `AccountKeyVersion`.
 6. Revoke all other sessions.
 
@@ -731,8 +742,9 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - Run Argon2id in a Web Worker. Pad every plaintext before encryption (5.4).
 - Keep keys and decrypted items **out of Redux / any store that devtools or persistence can see**. Hold keys in a module-scoped key ring object; components get decrypted view models only.
 - **Never persist** the master password, MK, AK, AuthK, private keys, VKs, IKs or plaintext items: no `localStorage`, `sessionStorage`, `IndexedDB`, cookies or URL. The only value kept in browser storage is the highest version of the contacts document seen for each user ID (7.6), which isn't secret. If offline mode comes later, cache **ciphertext only**.
-- On every vault open: compare the server's member list with the roster, and the vault's type and owner with its encrypted metadata. Reject a `RosterVersion` or key version lower than one already seen, in this session or recorded in the known vaults, and another key for a known version. Warn about any difference (7.6), and offer to finish a removal whenever the comparison shows one, whatever `RotationPending` says (7.7).
+- On every vault open: check the roster's signature (5.6), compare the server's member list with the roster, and the vault's type and owner with its encrypted metadata. Reject a `RosterVersion` or key version lower than one already seen, in this session or recorded in the known vaults, and another key for a known version. Warn about any difference (7.6), and offer to finish a removal whenever the comparison shows one, whatever `RotationPending` says (7.7).
 - Open only own copies of vault keys at unlock (7.2). Use a sealed vault key only after every check of 7.6, and never pin a person only because the server named them.
+- Add nobody to a vault before the user compared fingerprints with them (7.6).
 - Auto-lock and wipe keys (7.3). Clear the clipboard ~30 s after copying a password (best effort: browsers only allow it while the page has focus).
 - Strict **Content Security Policy** (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'`), no third-party scripts/analytics/fonts from CDNs, keep `minimumReleaseAge` and `npm ci` with the lockfile. `'unsafe-inline'` is for styles only, because CSS-in-JS libraries inject `<style>` tags; it does not allow inline scripts. Trusted Types makes the browser block raw HTML strings written into the page (`innerHTML` and similar), the usual XSS entry point.
 - Generate passwords with `randombytes_uniform`, never `Math.random`.
@@ -760,7 +772,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 | Topic | Decision |
 |---|---|
 | Passwords | Two: one to sign in, one for the vault (7.11) |
-| Comparing fingerprints | Required before sharing; being introduced (7.6) |
+| Comparing fingerprints | Required before adding anyone to a vault, whatever the permission. Not required to change a key (7.6, 7.7) |
 | Secret Key on each device, needed with the master password | Not for now. Until then, protection of a stolen database depends on the master password's strength |
 | Clients | A website now, a mobile app later. No desktop app or browser extension |
 | Lost master password | No recovery of any kind (7.13). Such an account can't be deleted in the app; the operator can remove it with `deploy/sql/04-delete-locked-account.sql`, a dry run by default |

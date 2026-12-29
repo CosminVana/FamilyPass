@@ -4,22 +4,26 @@ import {
   CryptoError,
   fromBase64,
   keyRing,
+  type RosterHistory,
   type VaultMetadata,
 } from '~/crypto';
 import type { VaultResponse } from '~/store';
 import { type Hue, hueFor, HUES } from '~/theme';
 
 import {
+  acceptedRoster,
   hasSealedGrant,
   hasUnfinishedRemoval,
   isOtherKey,
   isOutdatedKey,
   isRollback,
   metadataMatches,
+  type OpenedRoster,
+  openRoster,
   rememberVersions,
   type RemovedMember,
   type RosterMember,
-  rosterSchema,
+  RosterRefusedError,
   type VaultProblem,
 } from './integrity';
 
@@ -58,6 +62,7 @@ export interface VaultSummary {
   rowVersion: string;
   roster: RosterMember[];
   removed: RemovedMember[];
+  history: RosterHistory | undefined;
   problem?: VaultProblem;
 }
 
@@ -116,6 +121,7 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
     rowVersion: vault.rowVersion,
     roster: [],
     removed: [],
+    history: undefined,
   };
 
   if (isRollback(vault)) return { ...summary, problem: 'rollback' };
@@ -128,8 +134,7 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
   }
 
   let metadata: VaultMetadata;
-  let roster: RosterMember[];
-  let removed: RemovedMember[];
+  let opened: OpenedRoster;
   try {
     metadata = keyRing.decryptJsonWithVaultKey<VaultMetadata>(
       vault.id,
@@ -137,20 +142,33 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
       fromBase64(vault.encryptedMetadata),
       aadVaultMetadata(vault.id, vault.currentKeyVersion),
     );
-    ({ members: roster, removed } = rosterSchema.parse(
+    opened = openRoster(
+      {
+        vaultId: vault.id,
+        keyVersion: vault.currentKeyVersion,
+        rosterVersion: vault.rosterVersion,
+      },
       keyRing.decryptJsonWithVaultKey<unknown>(
         vault.id,
         vault.currentKeyVersion,
         fromBase64(vault.encryptedRoster),
         aadVaultRoster(vault.id, vault.currentKeyVersion, vault.rosterVersion),
       ),
-    ));
-  } catch {
-    return { ...summary, problem: 'unreadable' };
+    );
+  } catch (error) {
+    return {
+      ...summary,
+      problem: error instanceof RosterRefusedError ? 'rosterRefused' : 'unreadable',
+    };
   }
 
   if (!metadataMatches(vault, metadata)) return { ...summary, problem: 'mismatch' };
-  rememberVersions(vault, keyRing.vaultKeyHash(vault.id, vault.currentKeyVersion));
+  const { members: roster, removed, history } = opened;
+  rememberVersions(
+    vault,
+    keyRing.vaultKeyHash(vault.id, vault.currentKeyVersion),
+    acceptedRoster(vault.rosterVersion, roster, history),
+  );
   keyRing.forgetKeysBefore(vault.id, vault.currentKeyVersion);
 
   return {
@@ -162,5 +180,6 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
       vault.rotationPending || hasUnfinishedRemoval({ ...summary, roster, removed }, new Date()),
     roster,
     removed,
+    history,
   };
 }

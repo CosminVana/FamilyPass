@@ -1,15 +1,8 @@
-import {
-  canShareWith,
-  comparePerson,
-  loadContacts,
-  pinOnFirstUse,
-  type ResolvedPerson,
-  updateContacts,
-} from '~/hooks/useContacts';
+import { isCompared, isStillCompared, type ResolvedPerson } from '~/hooks/useContacts';
 import { buildInvite, classifyMemberError } from '~/hooks/useVaultMembers';
 import { api, type ThunkResult } from '~/store';
 
-import type { PlannedInvite } from './invitations';
+import { invitesFor, type PlannedInvite } from './invitations';
 
 export type PlannedInvitesResult = 'done' | 'blocked' | 'partly';
 
@@ -19,13 +12,8 @@ export const sendPlannedInvites =
     invites: readonly PlannedInvite[],
   ): ThunkResult<Promise<PlannedInvitesResult>> =>
   async (dispatch) => {
-    if (person.isSelf || !canShareWith(person.state)) return 'blocked';
-    const pins = await dispatch(
-      person.state === 'new'
-        ? updateContacts((draft) => pinOnFirstUse(draft, person))
-        : loadContacts(),
-    );
-    if (!canShareWith(comparePerson(pins, person, { byEmail: true }).state)) return 'blocked';
+    if (!isCompared(person.state) || !(await dispatch(isStillCompared(person)))) return 'blocked';
+    if (invitesFor(invites, person.email).length < invites.length) return 'blocked';
 
     let failed = 0;
     for (const { userId, vault, permission } of invites) {

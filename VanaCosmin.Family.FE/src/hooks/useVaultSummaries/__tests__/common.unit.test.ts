@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { encryptJson, generateVaultKey, keyRing, toBase64 } from '~/crypto';
+import { ownFingerprint } from '~/hooks/useContacts';
 import { TEST_OTHER_USER_ID, TEST_VAULT_ID, unlockTestKeyRing } from '~/test/crypto';
 import { makeTestVault } from '~/test/items';
 import { HUES } from '~/theme';
 
 import { ensureVaultKey, OtherVaultKeyError, summarizeVault } from '../common';
-import { rememberKnownVersions } from '../integrity';
+import { acceptedRoster, rememberKnownVersions } from '../integrity';
 
 const OTHER_VAULT_ID = '99887766-5544-4332-8110-ffeeddccbbaa';
 
@@ -36,13 +37,15 @@ describe('summarizeVault', () => {
       rotationPending: false,
     });
     expect(summary.problem).toBeUndefined();
-    expect(summary.roster).toEqual([
-      expect.objectContaining({ userId: keyRing.userId, permission: 'edit' }),
-    ]);
+    expect(summary.roster[0]).toMatchObject({ userId: keyRing.userId, permission: 'edit' });
   });
 
   it('reports an unfinished removal when someone on the roster left, although the server says nothing', () => {
-    const self = { userId: keyRing.userId, permission: 'manage' as const, fingerprint: 'f1' };
+    const self = {
+      userId: keyRing.userId,
+      permission: 'manage' as const,
+      fingerprint: ownFingerprint(),
+    };
     const left = { userId: TEST_OTHER_USER_ID, permission: 'edit' as const, fingerprint: 'f2' };
 
     const summary = summarizeVault(makeTestVault({ roster: [self, left], memberCount: 1 }).vault);
@@ -105,14 +108,11 @@ describe('summarizeVault', () => {
 
   it('blocks another key for a version the devices know, and opens again with the right one', () => {
     const { vault } = makeTestVault();
-    const known = {
-      keyVersion: 1,
-      rosterVersion: 1,
-      keyHash: keyRing.vaultKeyHash(TEST_VAULT_ID, 1),
-      managers: {},
-    };
+    const keyHash = keyRing.vaultKeyHash(TEST_VAULT_ID, 1);
     const other = makeTestVault().vault;
-    expect(summarizeVault(other).problem).toBeUndefined();
+    const { problem, roster, history } = summarizeVault(other);
+    expect(problem).toBeUndefined();
+    const known = { keyVersion: 1, keyHash, ...acceptedRoster(1, roster, history!) };
 
     rememberKnownVersions(new Map([[TEST_VAULT_ID, known]]));
 
@@ -124,9 +124,11 @@ describe('summarizeVault', () => {
 
   it('drops the earlier key once the vault opens with a newer one, and does not take it back', () => {
     const { vault: before } = makeTestVault();
-    expect(summarizeVault(before).problem).toBeUndefined();
+    const { problem, history } = summarizeVault(before);
+    expect(problem).toBeUndefined();
 
-    expect(summarizeVault(makeTestVault({ keyVersion: 2 }).vault).problem).toBeUndefined();
+    const { vault: after } = makeTestVault({ keyVersion: 2, rosterVersion: 2, history });
+    expect(summarizeVault(after).problem).toBeUndefined();
     expect(keyRing.hasVaultKey(TEST_VAULT_ID, 1)).toBe(false);
     expect(keyRing.hasVaultKey(TEST_VAULT_ID, 2)).toBe(true);
 

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { KnownVault } from '~/crypto';
+import { type KnownVault, managersOf } from '~/crypto';
 import { TEST_OTHER_USER_ID, TEST_USER_ID, TEST_VAULT_ID } from '~/test/crypto';
 
-import { managersOf, mergeKnownVaults } from '../knownVaults';
+import { mergeKnownVaults } from '../knownVaults';
 
 const OTHER_VAULT = '99999999-8888-4777-8666-555555555555';
 const record = (overrides: Partial<KnownVault> = {}): KnownVault => ({
@@ -11,6 +11,7 @@ const record = (overrides: Partial<KnownVault> = {}): KnownVault => ({
   rosterVersion: 5,
   keyHash: 'aa',
   managers: { [TEST_USER_ID]: 'fp' },
+  rosterHash: 'cc',
   ...overrides,
 });
 const one = (vault: KnownVault, id = TEST_VAULT_ID) => new Map([[id, vault]]);

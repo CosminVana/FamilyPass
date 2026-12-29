@@ -1,4 +1,5 @@
-import type { ResolvedPerson } from '~/hooks/useContacts';
+import type { RosterHistory } from '~/crypto';
+import { isCompared, type ResolvedPerson } from '~/hooks/useContacts';
 import type { RosterMember } from '~/hooks/useVaultSummaries';
 import type { InviteVaultMemberInput, VaultPermissionName, VaultResponse } from '~/store';
 
@@ -30,25 +31,32 @@ export type InviteTarget = RosterTarget & { type: VaultResponse['type'] };
 
 export function buildInvite(
   target: InviteTarget,
-  person: Pick<ResolvedPerson, 'userId' | 'fingerprint'>,
+  person: Pick<ResolvedPerson, 'userId' | 'fingerprint' | 'state'>,
   permission: VaultPermissionName,
   expiresAt: string | null,
-): { request: InviteVaultMemberInput; roster: RosterMember[] } {
+): { request: InviteVaultMemberInput; roster: RosterMember[]; history: RosterHistory } {
   if (target.type === 'Personal') throw new Error('A personal vault is never shared.');
+  if (!isCompared(person.state)) throw new Error('Compare fingerprints before sharing.');
   const roster = withMember(target.roster, {
     userId: person.userId,
     permission: toRosterPermission(permission),
     fingerprint: person.fingerprint,
     ...(expiresAt ? { expiresAt } : {}),
   });
+  const { input, history } = encryptNextRoster(
+    target,
+    roster,
+    withoutRemoved(target.removed, person.userId),
+  );
   return {
     roster,
+    history,
     request: {
       vaultId: target.id,
       userId: person.userId,
       permission,
       expiresAt,
-      ...encryptNextRoster(target, roster, withoutRemoved(target.removed, person.userId)),
+      ...input,
     },
   };
 }

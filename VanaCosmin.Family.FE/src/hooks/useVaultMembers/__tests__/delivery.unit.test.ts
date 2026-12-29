@@ -7,6 +7,7 @@ import {
   keyRing,
   type KnownVault,
   type PinnedContact,
+  signRoster,
   toBase64,
   vaultKeyHash,
 } from '~/crypto';
@@ -21,6 +22,7 @@ import { api, type VaultResponse } from '~/store';
 import {
   fixedBytes,
   makeTestAccount,
+  rosterSignerOf,
   TEST_OTHER_USER_ID,
   TEST_USER_ID,
   TEST_VAULT_ID,
@@ -94,11 +96,19 @@ const saved = () => decryptContactsData(contactsBlob);
 const sealed = (options: Partial<SealedVaultOptions> = {}) =>
   makeSealedVault({ id: TEST_VAULT_ID, granter: bob(), ...options });
 const keyOf = (version: number) => fixedBytes(`sealed-vk/${TEST_VAULT_ID}/${version}`);
+const firstRoster = () =>
+  signRoster(
+    { vaultId: TEST_VAULT_ID, keyVersion: 1, rosterVersion: 1 },
+    sealedRoster(bob()),
+    [],
+    rosterSignerOf(bob()),
+  ).history;
 const known = (overrides: Partial<KnownVault> = {}): KnownVault => ({
   keyVersion: 1,
   rosterVersion: 1,
   keyHash: vaultKeyHash(TEST_VAULT_ID, 1, keyOf(1)),
   managers: { [TEST_OTHER_USER_ID]: fingerprintOf(bob()) },
+  rosterHash: firstRoster().previous,
   ...overrides,
 });
 
@@ -188,6 +198,16 @@ describe('acceptGrant', () => {
       sealed({ roster: [{ ...granter, fingerprint: fingerprintOf(carol()) }, self] }),
       'rosterRefused',
     );
+  });
+
+  it('refuses a member list that nobody signed, or that a member who is not a manager signed', async () => {
+    await expectRefused(sealed({ rosterSigner: null }), 'rosterRefused');
+
+    const roster = [
+      ...sealedRoster(bob()),
+      { userId: CAROL_ID, permission: 'view' as const, fingerprint: fingerprintOf(carol()) },
+    ];
+    await expectRefused(sealed({ roster, rosterSigner: carol() }), 'rosterRefused');
   });
 
   it('refuses a personal vault, another owner, and a grant without a granter', async () => {
@@ -347,12 +367,18 @@ describe('a known vault (across sessions)', () => {
   it('accepts a new key from a manager it knows, pinned or not', async () => {
     serveContacts([], [[TEST_VAULT_ID, known()]]);
 
-    expect((await accept(sealed({ keyVersion: 2, rosterVersion: 2 }))).status).toBe('accepted');
+    const next = sealed({ keyVersion: 2, rosterVersion: 2, history: firstRoster() });
+    expect((await accept(next)).status).toBe('accepted');
   });
 
   it('asks about a new key from anyone else, even a pinned person, and remembers the yes', async () => {
     serveContacts([pin(bob()), pin(carol())], [[TEST_VAULT_ID, known()]]);
-    const vault = sealed({ granter: carol(), keyVersion: 2, rosterVersion: 2 });
+    const vault = sealed({
+      granter: carol(),
+      keyVersion: 2,
+      rosterVersion: 2,
+      history: firstRoster(),
+    });
 
     const asked = await accept(vault);
     expect(asked).toMatchObject({ status: 'needsApproval', reason: 'notKnownManager' });

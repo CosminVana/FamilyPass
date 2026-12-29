@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { acceptVaultKey, confirmEmail, register, relock, signUp, unlock } from '../support/app.ts';
+import { acceptVaultKey, compareFingerprints, confirmEmail, register, relock, signUp, unlock } from '../support/app.ts';
 import { findLink, waitForEmail } from '../support/email.ts';
 import { EMAIL_DIR } from '../support/runEnv.ts';
 import { newAccount, rememberAccount, unique } from '../support/runState.ts';
@@ -44,6 +44,8 @@ test('a family invites a new person, shares its vault, then removes them', async
   await a.page.getByRole('link', { name: 'Review' }).click();
   await expect(a.page.getByText(`${b.account.email} joined your family.`)).toBeVisible();
   await expect(a.page.getByText('Family: Can view')).toBeVisible();
+  await expect(a.page.getByRole('button', { name: 'Give access' })).toHaveCount(0);
+  await compareFingerprints(a.page);
   await a.page.getByRole('button', { name: 'Give access' }).click();
   await expect(a.page.getByRole('button', { name: 'Give access' })).toHaveCount(0);
   await expect(async () => {

@@ -1,11 +1,14 @@
 import { CryptoError, deriveMasterKey, keyRing, normalizeGuid } from '~/crypto';
 import {
+  applyAnswer,
+  type AskAboutPerson,
   openRememberedState,
   resolveRecipients,
   RETRY,
   retryOnConflict,
   RotationStop,
-  type RotationStopReason,
+  stoppedBy,
+  type StoppedRotation,
 } from '~/features/VaultRotation';
 import {
   ContactsError,
@@ -25,7 +28,7 @@ import { noteAccountRotated, planAccountRotation } from './plan';
 
 export type AccountRotationOutcome =
   | { result: 'done' }
-  | { result: 'stopped'; reason: RotationStopReason; name: string }
+  | StoppedRotation
   | { result: 'vaultUnavailable' }
   | { result: 'conflict' }
   | { result: 'failed' };
@@ -71,9 +74,13 @@ export const rotateAccount =
           ).unwrap();
           openRememberedState(vault, snapshot);
           const recipients = await dispatch(resolveRecipients(snapshot));
-          if (recipients instanceof RotationStop)
-            return { result: 'stopped', reason: recipients.reason, name: recipients.personName };
-          managed.push({ vaultId: normalizeGuid(vault.id), snapshot, recipients });
+          if (recipients instanceof RotationStop) return stoppedBy(recipients);
+          managed.push({
+            vaultId: normalizeGuid(vault.id),
+            snapshot,
+            recipients,
+            personal: vault.type === 'Personal',
+          });
         }
 
         onStep?.('encrypting');
@@ -83,8 +90,7 @@ export const rotateAccount =
           deriveMasterKey,
         );
       } catch (error) {
-        if (error instanceof RotationStop)
-          return { result: 'stopped', reason: error.reason, name: error.personName };
+        if (error instanceof RotationStop) return stoppedBy(error);
         if (error instanceof ContactsError)
           return { result: 'stopped', reason: 'contactsUnavailable', name: '' };
         if (error instanceof AccountRotationStop)
@@ -109,3 +115,20 @@ export const rotateAccount =
       keyRing.lock();
       return { result: 'done' };
     });
+
+export const rotateAccountWithQuestions =
+  (
+    newMasterPassword: string,
+    ask: AskAboutPerson,
+    onStep?: (step: AccountRotationStep) => void,
+  ): ThunkResult<Promise<AccountRotationOutcome>> =>
+  async (dispatch) => {
+    for (;;) {
+      const outcome = await dispatch(rotateAccount(newMasterPassword, onStep));
+      if (outcome.result !== 'stopped' || !outcome.question) return outcome;
+      const answer = await ask(outcome.question);
+      if (answer === 'cancel') return outcome;
+      if ((await dispatch(applyAnswer(outcome.question, answer))) !== 'done')
+        return { result: 'failed' };
+    }
+  };

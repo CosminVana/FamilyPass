@@ -17,10 +17,11 @@ type Outcome = 'idle' | 'saving' | 'verified' | 'mismatch' | 'saveFailed';
 type Props = {
   person: ResolvedPerson;
   onChange: (person: ResolvedPerson) => void;
-  doneTo: string;
+  doneTo?: string;
+  onDone?: () => void;
 };
 
-export const VerifyFingerprint = ({ person, onChange, doneTo }: Props) => {
+export const VerifyFingerprint = ({ person, onChange, doneTo, onDone }: Props) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const [outcome, setOutcome] = useState<Outcome>('idle');
@@ -54,8 +55,12 @@ export const VerifyFingerprint = ({ person, onChange, doneTo }: Props) => {
     }
   };
 
-  const done = (
+  const done = doneTo ? (
     <Button variant="contained" component={Link} to={doneTo} sx={{ alignSelf: 'flex-end' }}>
+      {t('verifyKeyDone')}
+    </Button>
+  ) : (
+    <Button variant="contained" onClick={onDone} sx={{ alignSelf: 'flex-end' }}>
       {t('verifyKeyDone')}
     </Button>
   );
@@ -119,11 +124,6 @@ export const VerifyFingerprint = ({ person, onChange, doneTo }: Props) => {
             <Typography variant="body2" color="text.secondary">
               {t('verifyKeyExplanation', { name })}
             </Typography>
-            {person.state === 'match' && (
-              <Typography variant="body2" color="text.secondary">
-                {t('verifyKeySkipNote', { name })}
-              </Typography>
-            )}
 
             {outcome === 'saveFailed' && <Alert severity="error">{t('verifyKeySaveFailed')}</Alert>}
 

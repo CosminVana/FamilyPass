@@ -94,10 +94,16 @@ describe('grants', () => {
   });
 
   it('decrypts the roster with the key in the key ring', () => {
-    const roster = [{ userId: TEST_USER_ID, permission: 'manage' as const, fingerprint: 'fp' }];
+    const roster = [
+      {
+        userId: TEST_USER_ID,
+        permission: 'manage' as const,
+        fingerprint: fingerprint(TEST_USER_ID, keyRing.encPublicKey, keyRing.sigPublicKey),
+      },
+    ];
     const { vault } = makeTestVault({ rosterVersion: 3, roster });
 
-    expect(decryptRoster(vault.id, 1, 3, vault.encryptedRoster)).toEqual({
+    expect(decryptRoster(vault.id, 1, 3, vault.encryptedRoster)).toMatchObject({
       members: roster,
       removed: [],
     });

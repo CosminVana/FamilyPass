@@ -5,16 +5,18 @@ import {
   fingerprint,
   grantSignatureMessage,
   keyRing,
+  type RosterHistory,
   sealVaultKey,
   selfSignatureMessage,
   sign,
   signingKeyPairFromSeed,
+  signRoster,
   toBase64,
   type VaultRoster,
 } from '~/crypto';
 import type { UserPublicKeysResponse, VaultResponse } from '~/store';
 
-import { fixedBytes, type TestAccount } from './crypto';
+import { fixedBytes, rosterSignerOf, type TestAccount } from './crypto';
 
 export const fingerprintOf = (account: TestAccount) =>
   fingerprint(account.userId, account.encPublicKey, account.sigPublicKey);
@@ -43,6 +45,8 @@ export interface SealedVaultOptions {
   vaultKey?: Uint8Array;
   roster?: VaultRoster['members'];
   signer?: TestAccount | null;
+  rosterSigner?: TestAccount | null;
+  history?: RosterHistory;
 }
 
 export const sealedRoster = (granter: TestAccount): VaultRoster['members'] => [
@@ -63,10 +67,21 @@ export function makeSealedVault({
   vaultKey = fixedBytes(`sealed-vk/${id}/${keyVersion}`),
   roster = sealedRoster(granter),
   signer = granter,
+  rosterSigner = granter,
+  history,
 }: SealedVaultOptions): VaultResponse {
   const owner = type === 'Personal' ? keyRing.userId : granter.userId;
   const sealed = sealVaultKey(id, keyVersion, vaultKey, keyRing.encPublicKey);
   const metadata = { name: 'Holidays', colour: '#3366cc', type: type.toLowerCase(), owner };
+  const document = rosterSigner
+    ? signRoster(
+        { vaultId: id, keyVersion, rosterVersion },
+        roster,
+        [],
+        rosterSignerOf(rosterSigner),
+        history,
+      ).document
+    : { members: roster };
   return {
     id,
     type,
@@ -74,7 +89,7 @@ export function makeSealedVault({
     ownerFamilyId: null,
     encryptedMetadata: toBase64(encryptJson(vaultKey, metadata, aadVaultMetadata(id, keyVersion))),
     encryptedRoster: toBase64(
-      encryptJson(vaultKey, { members: roster }, aadVaultRoster(id, keyVersion, rosterVersion)),
+      encryptJson(vaultKey, document, aadVaultRoster(id, keyVersion, rosterVersion)),
     ),
     rosterVersion,
     currentKeyVersion: keyVersion,

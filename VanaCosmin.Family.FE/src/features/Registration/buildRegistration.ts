@@ -20,6 +20,7 @@ import {
   randomBytes,
   selfSignatureMessage,
   sign,
+  signRoster,
   toBase64,
   type VaultMetadata,
   type VaultRoster,
@@ -91,15 +92,23 @@ export async function buildRegistration({
       type: 'personal',
       owner: userId,
     };
-    const roster: VaultRoster = {
-      members: [
+    const { document: roster } = signRoster(
+      { vaultId, keyVersion: INITIAL_VERSION, rosterVersion: INITIAL_VERSION },
+      [
         {
           userId,
           permission: 'manage',
           fingerprint: fingerprint(userId, encryption.publicKey, signing.publicKey),
         },
       ],
-    };
+      [],
+      {
+        userId,
+        encPublicKey: encryption.publicKey,
+        sigPublicKey: signing.publicKey,
+        sign: (message) => sign(message, signing.secretKey),
+      },
+    );
 
     const request: RegistrationRequest = {
       email,

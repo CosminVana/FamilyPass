@@ -1,3 +1,4 @@
+import { FingerprintRounded } from '@mui/icons-material';
 import {
   Alert,
   Button,
@@ -16,7 +17,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { VaultTile } from '~/components/VaultTile';
-import { canShareWith, usePersonResolver } from '~/hooks/useContacts';
+import { CompareDialog, PersonLoadState, usePerson } from '~/features/Contacts';
+import { isCompared } from '~/hooks/useContacts';
 import { useVaultMemberActions } from '~/hooks/useVaultMembers';
 import type { VaultSummary } from '~/hooks/useVaultSummaries';
 import type { VaultPermissionName } from '~/store';
@@ -33,26 +35,29 @@ type Props = {
 
 export const AddToVaultsDialog = ({ open, userId, name, vaults, onClose }: Props) => {
   const { t } = useTranslation();
-  const resolve = usePersonResolver();
+  const { load, retry, setPerson } = usePerson(userId);
+  const person = load.status === 'found' ? load.person : undefined;
+  const compared = !!person && isCompared(person.state);
+  const [comparing, setComparing] = useState(false);
   const { invite } = useVaultMemberActions();
   const [selected, setSelected] = useState<Map<string, VaultPermissionName>>(new Map());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
   const add = async () => {
+    if (!person || !compared) return;
     setBusy(true);
     setError(undefined);
     try {
-      const resolved = await resolve({ userId });
-      if (resolved.status !== 'found' || !canShareWith(resolved.person.state)) {
-        setError('familyAddToVaultsBlocked');
-        return;
-      }
       let added = 0;
       for (const vault of vaults) {
         const permission = selected.get(vault.id);
         if (!permission) continue;
-        const sent = await invite(vault, resolved.person, permission, null);
+        const sent = await invite(vault, person, permission, null);
+        if (sent.result === 'notCompared') {
+          setError('familyAddToVaultsBlocked');
+          return;
+        }
         if (sent.result === 'done') added += 1;
       }
       if (added < selected.size) setError('familyAddToVaultsPartly');
@@ -118,6 +123,39 @@ export const AddToVaultsDialog = ({ open, userId, name, vaults, onClose }: Props
             })}
           </List>
         )}
+        {load.status !== 'found' && <PersonLoadState load={load} onRetry={retry} />}
+        {person && !compared && (
+          <Alert
+            severity="warning"
+            sx={{ mt: 2 }}
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                startIcon={<FingerprintRounded />}
+                onClick={() => setComparing(true)}
+              >
+                {t('grantCompare')}
+              </Button>
+            }
+          >
+            {t(
+              person.state === 'changed' || person.state === 'rejected'
+                ? 'familyAddToVaultsBlocked'
+                : 'inviteBlockedNotCompared',
+              { name },
+            )}
+          </Alert>
+        )}
+        {person && comparing && (
+          <CompareDialog
+            person={person}
+            onClose={(next) => {
+              setComparing(false);
+              setPerson(next);
+            }}
+          />
+        )}
         {error && (
           <Alert severity="warning" sx={{ mt: 2 }}>
             {t(error)}
@@ -128,7 +166,7 @@ export const AddToVaultsDialog = ({ open, userId, name, vaults, onClose }: Props
         <Button onClick={() => onClose()}>{t('cancel')}</Button>
         <Button
           variant="contained"
-          disabled={busy || selected.size === 0}
+          disabled={busy || !compared || selected.size === 0}
           onClick={() => void add()}
         >
           {t('familyAddToVaultsSubmit')}

@@ -7,6 +7,7 @@ export {
   type VaultSummary,
 } from './common';
 export {
+  acceptedRoster,
   accessEnded,
   hasSealedGrant,
   hasUnfinishedRemoval,
@@ -14,12 +15,15 @@ export {
   type MemberIssue,
   metadataMatches,
   missingFromServer,
+  type OpenedRoster,
+  openRoster,
   peopleLosingAccess,
   rememberKnownVersions,
   rememberVersions,
   type RemovedMember,
   rosterIssues,
   type RosterMember,
+  RosterRefusedError,
   rosterSchema,
   type VaultProblem,
 } from './integrity';

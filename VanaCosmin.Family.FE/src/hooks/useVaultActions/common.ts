@@ -7,6 +7,8 @@ import {
   encryptJson,
   generateVaultKey,
   keyRing,
+  type RosterHistory,
+  signRoster,
   toBase64,
   type VaultMetadata,
   type VaultRoster,
@@ -29,6 +31,7 @@ export interface NewVault {
   request: CreateVaultInput;
   vaultKey: Uint8Array;
   roster: VaultRoster;
+  history: RosterHistory;
 }
 
 export function buildNewVault(details: VaultDetails, familyId?: string): NewVault {
@@ -43,12 +46,16 @@ export function buildNewVault(details: VaultDetails, familyId?: string): NewVaul
       type: familyId ? 'family' : 'shared',
       owner: familyId ?? userId,
     };
-    const roster: VaultRoster = {
-      members: [{ userId, permission: 'manage', fingerprint: ownFingerprint() }],
-    };
+    const { document: roster, history } = signRoster(
+      { vaultId: id, keyVersion: INITIAL_VERSION, rosterVersion: INITIAL_VERSION },
+      [{ userId, permission: 'manage', fingerprint: ownFingerprint() }],
+      [],
+      keyRing,
+    );
     return {
       vaultKey,
       roster,
+      history,
       request: {
         id,
         ...(familyId ? { type: 'Family', familyId } : { type: 'Shared' }),

@@ -11,6 +11,7 @@ export const VAULT_PROBLEM_SHORT: Record<VaultProblem, string> = {
   mismatch: 'vaultProblemMismatchShort',
   rollback: 'vaultProblemRollbackShort',
   otherKey: 'vaultProblemOtherKeyShort',
+  rosterRefused: 'vaultProblemRosterRefusedShort',
 };
 
 export const isPendingProblem = (problem: VaultProblem): boolean =>

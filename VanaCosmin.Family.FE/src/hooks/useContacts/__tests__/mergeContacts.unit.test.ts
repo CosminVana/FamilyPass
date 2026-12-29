@@ -22,11 +22,13 @@ const vault = (keyVersion: number, rosterVersion: number): KnownVault => ({
   rosterVersion,
   keyHash: 'ab'.repeat(32),
   managers: {},
+  rosterHash: 'cd'.repeat(32),
 });
 const data = (overrides: Partial<ContactsData> = {}): ContactsData => ({
   contacts: new Map(),
   vaults: new Map(),
   forgotten: new Map(),
+  plans: new Map(),
   version: 1,
   ...overrides,
 });
@@ -35,6 +37,28 @@ const mergedPin = (mine: ContactsData, theirs: ContactsData) =>
   mergeContacts(mine, theirs).data.contacts.get(ANA);
 
 describe('mergeContacts', () => {
+  it('keeps invitation plans of both sides, and the latest version of each', () => {
+    const plan = (at: number, vaults: Record<string, 'View' | 'Manage'>) => ({
+      email: 'bob@example.com',
+      vaults,
+      savedAt: day(at),
+    });
+    const mine = data({
+      plans: new Map([
+        ['a', plan(2, {})],
+        ['b', plan(1, { v: 'View' })],
+      ]),
+    });
+    const theirs = data({ plans: new Map([['a', plan(1, { v: 'Manage' })]]) });
+
+    const merged = mergeContacts(mine, theirs);
+
+    expect(merged.data.plans.get('a')?.vaults).toEqual({});
+    expect(merged.data.plans.get('b')?.vaults).toEqual({ v: 'View' });
+    expect(merged.addsToTheirs).toBe(true);
+    expect(mergeContacts(theirs, mine).addsToTheirs).toBe(false);
+  });
+
   it('keeps the people only one side knows', () => {
     const mine = data({ contacts: new Map([[ANA, pin('verified', 1)]]), version: 2 });
     const theirs = data({ contacts: new Map([[BOB, pin('tofu', 1)]]), version: 5 });

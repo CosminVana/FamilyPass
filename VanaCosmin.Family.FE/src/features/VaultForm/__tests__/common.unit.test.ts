@@ -58,15 +58,16 @@ describe('peoplePickProblem (people step)', () => {
       encPublicKey: new Uint8Array(32),
       sigPublicKey: new Uint8Array(32),
       fingerprint: 'fp',
-      state: 'match' as const,
+      state: 'verifiedMatch' as const,
       isSelf: false,
       ...overrides,
     },
   });
 
-  it('adds people with trusted keys once', () => {
+  it('adds people whose fingerprint was compared, once', () => {
     expect(peoplePickProblem(person(), [])).toBeUndefined();
-    expect(peoplePickProblem(person({ state: 'new' }), [])).toBeUndefined();
+    expect(peoplePickProblem(person({ state: 'new' }), [])).toBe('notCompared');
+    expect(peoplePickProblem(person({ state: 'match' }), [])).toBe('notCompared');
     expect(peoplePickProblem(person(), [{ userId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }])).toBe(
       'duplicate',
     );

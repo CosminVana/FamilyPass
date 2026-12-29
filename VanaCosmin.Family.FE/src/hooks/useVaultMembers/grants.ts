@@ -2,8 +2,10 @@ import {
   aadVaultMetadata,
   aadVaultRoster,
   type CandidateVaultKey,
+  checkRoster,
   fromBase64,
   grantSignatureMessage,
+  isRosterSigner,
   keyRing,
   type KnownVault,
   normalizeGuid,
@@ -16,7 +18,8 @@ import {
   accessEnded,
   isRollback,
   metadataMatches,
-  type RemovedMember,
+  type OpenedRoster,
+  openRoster,
   type RosterMember,
   rosterSchema,
 } from '~/hooks/useVaultSummaries';
@@ -124,6 +127,7 @@ function candidateProblem(
   candidate: CandidateVaultKey,
   vault: VaultResponse,
   granter: ResolvedPerson,
+  known: KnownVault | undefined,
 ): GrantRefusal | undefined {
   const { id, currentKeyVersion: version, rosterVersion } = vault;
   try {
@@ -136,13 +140,21 @@ function candidateProblem(
     return 'metadataMismatch';
   }
   try {
-    const { members } = rosterSchema.parse(
+    const roster = rosterSchema.parse(
       candidate.decryptJson<unknown>(
         fromBase64(vault.encryptedRoster),
         aadVaultRoster(id, version, rosterVersion),
       ),
     );
-    return grantRosterProblem(members, keyRing.userId, granter.userId, granter.fingerprint)
+    const check = checkRoster({ vaultId: id, keyVersion: version, rosterVersion }, roster, known);
+    const approvalDecides =
+      check.status === 'refused' &&
+      check.reason === 'unknownSigner' &&
+      !!known &&
+      version > known.keyVersion &&
+      isRosterSigner(roster, granter.userId, granter.fingerprint);
+    if (check.status !== 'signed' && !approvalDecides) return 'rosterRefused';
+    return grantRosterProblem(roster.members, keyRing.userId, granter.userId, granter.fingerprint)
       ? 'rosterRefused'
       : undefined;
   } catch {
@@ -201,7 +213,7 @@ export function openVerifiedGrant(
 
   let result: GrantCheck = { status: 'accepted' };
   const check = (candidate: CandidateVaultKey) => {
-    const problem = candidateProblem(candidate, vault, granter);
+    const problem = candidateProblem(candidate, vault, granter, known);
     const approval = grantApproval(granter, version, known);
     if (known && version === known.keyVersion && candidate.hash !== known.keyHash)
       result = refused('keyConflict');
@@ -223,8 +235,9 @@ export function decryptRoster(
   keyVersion: number,
   rosterVersion: number,
   encryptedRoster: string,
-): { members: RosterMember[]; removed: RemovedMember[] } {
-  return rosterSchema.parse(
+): OpenedRoster {
+  return openRoster(
+    { vaultId, keyVersion, rosterVersion },
     keyRing.decryptJsonWithVaultKey<unknown>(
       vaultId,
       keyVersion,

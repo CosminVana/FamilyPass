@@ -40,7 +40,6 @@ export {
 } from './invite';
 export {
   forgetKnownVault,
-  managersOf,
   mergeKnownVaults,
   rememberKnownVaults,
   saveKnownVaults,
@@ -48,8 +47,8 @@ export {
 export { classifyMemberError, type MemberActionResult } from './memberErrors';
 export { recordDepartures, removeFromVault } from './removal';
 export {
+  canSignRoster,
   encryptNextRoster,
-  rosterDocument,
   type RosterTarget,
   toRosterPermission,
   withMember,
@@ -57,4 +56,4 @@ export {
   withRemoved,
 } from './roster';
 export { useVaultKeyDelivery } from './useVaultKeyDelivery';
-export { useVaultMemberActions } from './useVaultMemberActions';
+export { type InviteResult, useVaultMemberActions } from './useVaultMemberActions';

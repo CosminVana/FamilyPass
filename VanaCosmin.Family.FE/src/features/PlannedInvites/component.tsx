@@ -4,18 +4,17 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
-import { personName, usePerson } from '~/features/Contacts';
-import { canShareWith, type ResolvedPerson } from '~/hooks/useContacts';
+import { CompareDialog, personName, usePerson } from '~/features/Contacts';
+import { isCompared, type ResolvedPerson } from '~/hooks/useContacts';
 import {
+  dismissInvitationPlans,
+  invitesFor,
   type PlannedInviteGroup,
   type PlannedInvitesResult,
   sendPlannedInvites,
   usePlannedInvites,
 } from '~/hooks/useFamilies';
 import { useAppDispatch } from '~/store';
-
-const verifyPath = (userId: string) =>
-  `/people/${encodeURIComponent(userId)}/verify?${new URLSearchParams({ returnTo: '/vaults' }).toString()}`;
 
 export const PlannedInvites = () => {
   const { t } = useTranslation();
@@ -45,7 +44,8 @@ export const PlannedInvites = () => {
 const PlannedInviteCard = ({ group }: { group: PlannedInviteGroup }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const { load, retry } = usePerson(group.userId);
+  const { load, retry, setPerson } = usePerson(group.userId);
+  const [comparing, setComparing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Exclude<PlannedInvitesResult, 'done'> | 'failed'>();
 
@@ -67,13 +67,17 @@ const PlannedInviteCard = ({ group }: { group: PlannedInviteGroup }) => {
   const { person } = load;
   const name = personName(person, t('personUnknown'));
   const who = person.email && person.email !== name ? `${name} (${person.email})` : name;
-  const allowed = canShareWith(person.state) && problem !== 'blocked';
+  const invites = invitesFor(group.invites, person.email);
+  const chooseAgain = group.unconfirmed.length > 0 || invites.length < group.invites.length;
+  const compared = isCompared(person.state);
+  const blocked =
+    person.state === 'changed' || person.state === 'rejected' || problem === 'blocked';
 
   const confirm = async (confirmed: ResolvedPerson) => {
     setBusy(true);
     setProblem(undefined);
     try {
-      const result = await dispatch(sendPlannedInvites(confirmed, group.invites));
+      const result = await dispatch(sendPlannedInvites(confirmed, invites));
       if (result !== 'done') setProblem(result);
     } catch {
       setProblem('failed');
@@ -82,12 +86,48 @@ const PlannedInviteCard = ({ group }: { group: PlannedInviteGroup }) => {
     }
   };
 
+  const dismiss = async () => {
+    setBusy(true);
+    try {
+      await dispatch(
+        dismissInvitationPlans(
+          group.unconfirmed.map((plan) => plan.invitationId),
+          person.email ?? '',
+        ),
+      );
+    } catch {
+      setProblem('failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chooseAgainNote = chooseAgain && (
+    <Alert severity="warning">
+      <Typography variant="body2">{t('plannedInvitesChooseAgain', { who })}</Typography>
+      <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1 }}>
+        {[...new Set(group.unconfirmed.map((plan) => plan.familyId))].map((familyId) => (
+          <Button key={familyId} size="small" component={Link} to={`/families/${familyId}/members`}>
+            {t('plannedInvitesChooseVaults')}
+          </Button>
+        ))}
+        {group.unconfirmed.length > 0 && (
+          <Button size="small" color="inherit" disabled={busy} onClick={() => void dismiss()}>
+            {t('plannedInvitesDismiss')}
+          </Button>
+        )}
+      </Stack>
+    </Alert>
+  );
+
+  if (invites.length === 0) return chooseAgainNote || null;
+
   return (
     <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
       <Stack gap={2}>
         <Typography>{t('plannedInvitesQuestion', { who })}</Typography>
         <Box component="ul" sx={{ m: 0, pl: 3 }}>
-          {group.invites.map(({ vault, permission }) => (
+          {invites.map(({ vault, permission }) => (
             <li key={vault.id}>
               {t('plannedInvitesVault', {
                 vault: vault.name ?? t('vaultUnnamed'),
@@ -96,34 +136,44 @@ const PlannedInviteCard = ({ group }: { group: PlannedInviteGroup }) => {
             </li>
           ))}
         </Box>
-        {allowed ? (
-          <Typography variant="body2" color="text.secondary">
-            {t('plannedInvitesHint')}
-          </Typography>
-        ) : (
+        {blocked ? (
           <Alert severity="warning">{t('familyAddToVaultsBlocked')}</Alert>
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            {t(compared ? 'plannedInvitesHint' : 'plannedInvitesCompareFirst')}
+          </Typography>
         )}
+        {chooseAgainNote}
         {(problem === 'partly' || problem === 'failed') && (
           <Alert severity="error">{t('plannedInvitesFailed')}</Alert>
         )}
         <Stack direction={{ xs: 'column-reverse', sm: 'row' }} justifyContent="flex-end" gap={1.5}>
-          {person.state !== 'verifiedMatch' && (
+          {(!compared || blocked) && (
             <Button
-              variant="outlined"
-              component={Link}
-              to={verifyPath(person.userId)}
+              variant="contained"
+              onClick={() => setComparing(true)}
               startIcon={<FingerprintRounded />}
             >
               {t('grantCompare')}
             </Button>
           )}
-          {allowed && (
+          {compared && !blocked && (
             <Button variant="contained" disabled={busy} onClick={() => void confirm(person)}>
               {t('plannedInvitesConfirm')}
             </Button>
           )}
         </Stack>
       </Stack>
+      {comparing && (
+        <CompareDialog
+          person={person}
+          onClose={(next) => {
+            setComparing(false);
+            setProblem(undefined);
+            setPerson(next);
+          }}
+        />
+      )}
     </Paper>
   );
 };

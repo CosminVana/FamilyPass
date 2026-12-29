@@ -12,6 +12,7 @@ export * from './keys';
 export * from './memory';
 export * from './padding';
 export * from './random';
+export * from './roster';
 export * from './seal';
 export * from './signing';
 export { initSodium } from './sodium';

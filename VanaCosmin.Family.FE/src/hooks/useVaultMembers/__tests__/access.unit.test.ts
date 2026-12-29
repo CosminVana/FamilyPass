@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { aadVaultRoster, decryptJson, fromBase64, keyRing, type VaultRoster } from '~/crypto';
+import { ownFingerprint } from '~/hooks/useContacts';
 import { TEST_OTHER_USER_ID, TEST_USER_ID, unlockTestKeyRing } from '~/test/crypto';
 import { makeTestVault } from '~/test/items';
 
@@ -87,13 +88,15 @@ describe('accessChangeProblem', () => {
 describe('buildAccessChange', () => {
   it('changes the permission and access end in the roster and encrypts it as the next version', () => {
     const gone = { userId: THIRD, keyVersion: 1 };
-    const { vault, vaultKey } = makeTestVault({ rosterVersion: 2, roster });
+    const signed = [{ ...roster[0], fingerprint: ownFingerprint() }, roster[1]];
+    const { vault, vaultKey } = makeTestVault({ rosterVersion: 2, roster: signed });
     const target = {
       id: vault.id,
       currentKeyVersion: 1,
       rosterVersion: 2,
-      roster,
+      roster: signed,
       removed: [gone],
+      history: undefined,
     };
 
     const built = buildAccessChange(
@@ -104,7 +107,7 @@ describe('buildAccessChange', () => {
     );
 
     const expected = [
-      roster[0],
+      signed[0],
       { ...roster[1], permission: 'view', expiresAt: '2027-01-01T00:00:00.000Z' },
     ];
     expect(built.roster).toEqual(expected);
@@ -120,7 +123,7 @@ describe('buildAccessChange', () => {
         fromBase64(built.request.encryptedRoster),
         aadVaultRoster(vault.id, 1, 3),
       ),
-    ).toEqual({ members: expected, removed: [gone] });
+    ).toMatchObject({ members: expected, removed: [gone], proof: { by: TEST_USER_ID } });
 
     const unlimited = buildAccessChange(
       { ...target, roster: built.roster },

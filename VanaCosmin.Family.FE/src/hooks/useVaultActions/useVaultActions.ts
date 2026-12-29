@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-import { keyRing, type VaultRoster, wipe } from '~/crypto';
+import { keyRing, type RosterHistory, type VaultRoster, wipe } from '~/crypto';
 import { forgetKnownVault } from '~/hooks/useVaultMembers';
 import type { VaultSummary } from '~/hooks/useVaultSummaries';
 import {
@@ -38,7 +38,12 @@ export function useVaultActions() {
       details: VaultDetails,
       familyId?: string,
     ): Promise<
-      | { result: 'done'; vaultId: string; roster: VaultRoster['members'] }
+      | {
+          result: 'done';
+          vaultId: string;
+          roster: VaultRoster['members'];
+          history: RosterHistory;
+        }
       | { result: Exclude<VaultActionResult, 'done'> }
     > => {
       let vaultKey: Uint8Array | undefined;
@@ -48,7 +53,12 @@ export function useVaultActions() {
         await createVault(built.request).unwrap();
         keyRing.addVaultKey(built.request.id, 1, vaultKey);
         vaultKey = undefined;
-        return { result: 'done', vaultId: built.request.id, roster: built.roster.members };
+        return {
+          result: 'done',
+          vaultId: built.request.id,
+          roster: built.roster.members,
+          history: built.history,
+        };
       } catch (error) {
         return { result: classify(error) };
       } finally {

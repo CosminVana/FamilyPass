@@ -5,6 +5,10 @@ import {
   fingerprint,
   generateVaultKey,
   keyRing,
+  managersOf,
+  type RosterHistory,
+  type RosterSigner,
+  signRoster,
   toBase64,
   type VaultMetadata,
   type VaultRoster,
@@ -13,7 +17,9 @@ import type { VaultSummary } from '~/hooks/useVaultSummaries';
 import type { CreateItemInput, ItemResponse, VaultResponse } from '~/store';
 import { HUES } from '~/theme';
 
-import { TEST_USER_ID, TEST_VAULT_ID } from './crypto';
+import { makeTestAccount, rosterSignerOf, TEST_USER_ID, TEST_VAULT_ID } from './crypto';
+
+const TEST_MANAGER_ID = 'eeeeeeee-0000-4000-8000-000000000005';
 
 export interface TestVault {
   vault: VaultResponse;
@@ -31,7 +37,9 @@ export function makeTestVault({
   icon,
   roster,
   removed,
-  memberCount = roster?.length ?? 1,
+  signer,
+  history,
+  memberCount,
 }: {
   id?: string;
   keyVersion?: number;
@@ -44,6 +52,8 @@ export function makeTestVault({
   memberCount?: number;
   roster?: VaultRoster['members'];
   removed?: VaultRoster['removed'];
+  signer?: RosterSigner | null;
+  history?: RosterHistory;
 } = {}): TestVault {
   const vaultKey = generateVaultKey();
   keyRing.addVaultKey(id, keyVersion, vaultKey.slice());
@@ -55,13 +65,36 @@ export function makeTestVault({
     owner: TEST_USER_ID,
     ...(icon ? { icon } : {}),
   };
+  const ownFingerprint = fingerprint(keyRing.userId, keyRing.encPublicKey, keyRing.sigPublicKey);
+  const manager =
+    !roster && signer === undefined && permission !== 'Manage'
+      ? rosterSignerOf(makeTestAccount('manager', TEST_MANAGER_ID))
+      : undefined;
   const members = roster ?? [
     {
       userId: keyRing.userId,
       permission: permission.toLowerCase() as 'view' | 'edit' | 'manage',
-      fingerprint: fingerprint(keyRing.userId, keyRing.encPublicKey, keyRing.sigPublicKey),
+      fingerprint: ownFingerprint,
     },
+    ...(manager
+      ? [
+          {
+            userId: manager.userId,
+            permission: 'manage' as const,
+            fingerprint: fingerprint(manager.userId, manager.encPublicKey, manager.sigPublicKey),
+          },
+        ]
+      : []),
   ];
+
+  const signedBy =
+    signer === undefined && managersOf(members)[keyRing.userId] === ownFingerprint
+      ? keyRing
+      : (signer ?? manager);
+  const place = { vaultId: id, keyVersion, rosterVersion };
+  const document = signedBy
+    ? signRoster(place, members, removed ?? [], signedBy, history).document
+    : { members, removed };
 
   return {
     vaultKey,
@@ -74,12 +107,12 @@ export function makeTestVault({
         encryptJson(vaultKey, metadata, aadVaultMetadata(id, keyVersion)),
       ),
       encryptedRoster: toBase64(
-        encryptJson(vaultKey, { members, removed }, aadVaultRoster(id, keyVersion, rosterVersion)),
+        encryptJson(vaultKey, document, aadVaultRoster(id, keyVersion, rosterVersion)),
       ),
       rosterVersion,
       currentKeyVersion: keyVersion,
       rotationPending: false,
-      memberCount,
+      memberCount: memberCount ?? members.length,
       rowVersion: 'AAAAAAAAB9M=',
       membership: {
         permission,
@@ -113,6 +146,7 @@ export const testVaultSummary = (overrides: Partial<VaultSummary> = {}): VaultSu
   rowVersion: 'AAAAAAAAB9M=',
   roster: [],
   removed: [],
+  history: undefined,
   ...overrides,
 });
 

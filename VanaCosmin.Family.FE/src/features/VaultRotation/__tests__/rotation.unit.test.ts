@@ -7,6 +7,7 @@ import {
   aadOwnVaultKey,
   aadVaultMetadata,
   aadVaultRoster,
+  checkRoster,
   decrypt,
   decryptJson,
   encrypt,
@@ -22,6 +23,7 @@ import {
   type VaultRoster,
   verify,
 } from '~/crypto';
+import { ownFingerprint } from '~/hooks/useContacts';
 import type { VaultRotationSnapshotResponse } from '~/store';
 import {
   makeTestAccount,
@@ -63,7 +65,7 @@ const member = (userId: string, status: 'Active' | 'PendingKey' | 'Invited' = 'A
 
 function setup() {
   const roster: VaultRoster['members'] = [
-    { userId: TEST_USER_ID, permission: 'manage', fingerprint: 'fp-alice' },
+    { userId: TEST_USER_ID, permission: 'manage', fingerprint: ownFingerprint() },
     { userId: TEST_OTHER_USER_ID, permission: 'edit', fingerprint: bobFingerprint() },
     { userId: CAROL, permission: 'view', fingerprint: 'fp-carol' },
   ];
@@ -111,6 +113,7 @@ function setup() {
       {
         userId: TEST_OTHER_USER_ID,
         name: 'Bob',
+        email: 'bob@example.com',
         encPublicKey: bob().encPublicKey,
         fingerprint: bobFingerprint(),
         state: 'match',
@@ -235,7 +238,7 @@ describe('buildRotation', () => {
   it('only gives copies to members who hold the key', () => {
     const { snapshot, recipients } = setup();
     const roster = [
-      { userId: TEST_USER_ID, permission: 'manage' as const, fingerprint: 'fp-alice' },
+      { userId: TEST_USER_ID, permission: 'manage' as const, fingerprint: ownFingerprint() },
       { userId: TEST_OTHER_USER_ID, permission: 'edit' as const, fingerprint: bobFingerprint() },
       { userId: CAROL, permission: 'view' as const, fingerprint: 'fp-carol' },
     ];
@@ -294,10 +297,70 @@ describe('buildRotation', () => {
     );
   });
 
+  it('asks about someone whose keys were never seen, and gives them nothing', () => {
+    const { snapshot, recipients } = setup();
+    const unknown = { ...recipients.get(TEST_OTHER_USER_ID)!, state: 'new' as const };
+
+    let stopped: unknown;
+    try {
+      buildRotation(TEST_VAULT_ID, snapshot, new Map([[TEST_OTHER_USER_ID, unknown]]));
+    } catch (error) {
+      stopped = error;
+    }
+
+    expect(stopped).toMatchObject({
+      reason: 'unpinned',
+      question: { vaultId: TEST_VAULT_ID, userId: TEST_OTHER_USER_ID, recipient: unknown },
+    });
+  });
+
+  it.each(['the server', 'the vault itself'])(
+    'never rotates a personal vault that lists anyone else, when %s says it is personal',
+    (source) => {
+      const { snapshot, recipients } = setup();
+      const roster = [
+        { userId: TEST_USER_ID, permission: 'manage' as const, fingerprint: ownFingerprint() },
+        { userId: TEST_OTHER_USER_ID, permission: 'edit' as const, fingerprint: bobFingerprint() },
+      ];
+      const inVault = source === 'the vault itself';
+      const { vault } = makeTestVault({
+        rosterVersion: 4,
+        roster,
+        type: inVault ? 'Personal' : 'Shared',
+      });
+      const personal = {
+        ...snapshot,
+        encryptedMetadata: vault.encryptedMetadata,
+        encryptedRoster: vault.encryptedRoster,
+      };
+
+      expect(() =>
+        buildRotation(TEST_VAULT_ID, personal, recipients, undefined, { personal: !inVault }),
+      ).toThrow('personalShared');
+    },
+  );
+
+  it('signs the new member list so that a device knowing the old one accepts it', () => {
+    const { snapshot, recipients } = setup();
+    const accepted = { rosterVersion: 4, managers: { [TEST_USER_ID]: ownFingerprint() } };
+
+    const { request, vaultKey, history } = buildRotation(TEST_VAULT_ID, snapshot, recipients);
+
+    const roster = decryptJson<VaultRoster>(
+      vaultKey,
+      fromBase64(request.encryptedRoster),
+      aadVaultRoster(TEST_VAULT_ID, 2, 5),
+    );
+    const place = { vaultId: TEST_VAULT_ID, keyVersion: 2, rosterVersion: 5 };
+    expect(
+      checkRoster(place, roster, { ...accepted, rosterHash: roster.proof!.previous! }),
+    ).toMatchObject({ status: 'signed', history });
+  });
+
   it('does not carry items and folders of an earlier key version into the new key', () => {
     const { snapshot, recipients } = setup();
     const roster: VaultRoster['members'] = [
-      { userId: TEST_USER_ID, permission: 'manage', fingerprint: 'fp-alice' },
+      { userId: TEST_USER_ID, permission: 'manage', fingerprint: ownFingerprint() },
       { userId: TEST_OTHER_USER_ID, permission: 'edit', fingerprint: bobFingerprint() },
     ];
     const { vault } = makeTestVault({ keyVersion: 2, rosterVersion: 5, roster });

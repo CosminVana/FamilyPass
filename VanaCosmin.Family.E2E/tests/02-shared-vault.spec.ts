@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { acceptVaultKey, escapeRegExp, relock, signUp } from '../support/app.ts';
+import { acceptVaultKey, compareFingerprints, escapeRegExp, relock, signUp } from '../support/app.ts';
 import { rememberSecret, unique } from '../support/runState.ts';
 
 test('two users share a vault, then the owner removes the other', async ({ browser }) => {
@@ -28,6 +28,8 @@ test('two users share a vault, then the owner removes the other', async ({ brows
   await a.page.getByLabel('Email').fill(b.account.email);
   await a.page.getByRole('button', { name: 'Find' }).click();
   await a.page.getByRole('radio', { name: /^Can edit/ }).check();
+  await expect(a.page.getByRole('button', { name: 'Send invitation' })).toBeDisabled();
+  await compareFingerprints(a.page);
   await a.page.getByRole('button', { name: 'Send invitation' }).click();
   await expect(a.page.getByText('Invitation sent. They get the key once they accept.')).toBeVisible();
 

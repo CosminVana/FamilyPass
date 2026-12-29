@@ -86,7 +86,7 @@ export function buildAccessChange(
       userId,
       permission,
       expiresAt,
-      ...encryptNextRoster(target, roster, target.removed),
+      ...encryptNextRoster(target, roster, target.removed).input,
     },
   };
 }

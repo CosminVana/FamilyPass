@@ -50,6 +50,7 @@ const vault = {
   rosterVersion: 1,
   roster: [entry(TEST_USER_ID), entry(TEST_OTHER_USER_ID), entry(CAROL_ID)],
   removed: [],
+  history: undefined,
 };
 
 let members: VaultMemberResponse[];

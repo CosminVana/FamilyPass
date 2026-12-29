@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import type { InvitationPlans } from '~/hooks/useContacts';
 import type { VaultSummary } from '~/hooks/useVaultSummaries';
 import type { SentFamilyInvitationResponse } from '~/store';
 
 import {
   answerProblem,
   groupPlannedInvites,
+  invitationPlan,
   invitationProblem,
   inviteEmailProblem,
+  invitesFor,
   pendingPlannedInvites,
   plannableVaults,
   plannedVaults,
@@ -95,6 +98,21 @@ describe('invitationProblem', () => {
 });
 
 describe('pendingPlannedInvites', () => {
+  const plansFor = (
+    vaultIds: string[],
+    permission: 'View' | 'Edit' | 'Manage' = 'Edit',
+  ): InvitationPlans =>
+    new Map([
+      [
+        'i',
+        invitationPlan(
+          'bob@example.com',
+          vaultIds.map((vaultId) => ({ vaultId, permission })),
+          '2026-06-01T12:00:00Z',
+        ),
+      ],
+    ]);
+
   const sent = (plannedVaultIds: string[]): SentFamilyInvitationResponse => ({
     id: 'i',
     familyId: FAMILY,
@@ -104,7 +122,13 @@ describe('pendingPlannedInvites', () => {
   });
 
   it('queues the planned vaults whose roster does not list the new member yet', () => {
-    const invites = pendingPlannedInvites([sent(['a', 'B'])], [vault('a'), vault('b')]);
+    const { invites, unconfirmed } = pendingPlannedInvites(
+      [sent(['a', 'B'])],
+      [vault('a'), vault('b')],
+      plansFor(['A', 'b']),
+    );
+
+    expect(unconfirmed).toEqual([]);
 
     expect(invites.map((i) => [i.userId, i.vault.id, i.permission])).toEqual([
       [BOB, 'a', 'Edit'],
@@ -127,9 +151,10 @@ describe('pendingPlannedInvites', () => {
         vault('c', { problem: 'rollback' }),
         vault('d', { rotationPending: true }),
       ],
+      plansFor(['a', 'b', 'c', 'd', 'missing']),
     );
 
-    expect(invites).toEqual([]);
+    expect(invites).toEqual({ invites: [], unconfirmed: [] });
   });
 
   it('never offers a personal or shared vault, or one of another family, whatever the server lists', () => {
@@ -140,15 +165,70 @@ describe('pendingPlannedInvites', () => {
         vault('b', { type: 'Shared', ownerFamilyId: null }),
         vault('c', { ownerFamilyId: ME }),
       ],
+      plansFor(['a', 'b', 'c']),
     );
 
-    expect(invites).toEqual([]);
+    expect(invites).toEqual({ invites: [], unconfirmed: [] });
+  });
+
+  it("doesn't offer a planned permission that differs from the saved plan", () => {
+    const { invites, unconfirmed } = pendingPlannedInvites(
+      [
+        {
+          ...sent([]),
+          plannedVaults: [
+            { vaultId: 'a', permission: 'Manage' },
+            { vaultId: 'b', permission: 'View' },
+          ],
+        },
+      ],
+      [vault('a'), vault('b')],
+      plansFor(['a', 'b'], 'View'),
+    );
+
+    expect(invites.map((i) => [i.vault.id, i.permission])).toEqual([['b', 'View']]);
+    expect(unconfirmed).toMatchObject([{ userId: BOB, invitationId: 'i', familyId: FAMILY }]);
+  });
+
+  it('ignores a vault the server added, and reports one it left out', () => {
+    const vaults = [vault('a'), vault('b')];
+
+    expect(pendingPlannedInvites([sent(['a', 'b'])], vaults, plansFor(['a']))).toMatchObject({
+      invites: [{ vault: { id: 'a' } }],
+      unconfirmed: [],
+    });
+    expect(pendingPlannedInvites([sent(['a'])], vaults, plansFor(['a', 'b']))).toMatchObject({
+      invites: [{ vault: { id: 'a' } }],
+      unconfirmed: [{ invitationId: 'i' }],
+    });
+  });
+
+  it('offers nothing without a saved plan, until the user dismisses it', () => {
+    const vaults = [vault('a')];
+
+    expect(pendingPlannedInvites([sent(['a'])], vaults, new Map())).toMatchObject({
+      invites: [],
+      unconfirmed: [{ invitationId: 'i' }],
+    });
+    expect(pendingPlannedInvites([sent(['a'])], vaults, plansFor([]))).toEqual({
+      invites: [],
+      unconfirmed: [],
+    });
+  });
+
+  it('keeps only the vaults planned for the email the person has', () => {
+    const { invites } = pendingPlannedInvites([sent(['a'])], [vault('a')], plansFor(['a']));
+
+    expect(invitesFor(invites, ' Bob@Example.com ')).toEqual(invites);
+    expect(invitesFor(invites, 'mallory@example.com')).toEqual([]);
+    expect(invitesFor(invites, null)).toEqual([]);
   });
 
   it('asks once per person, with each vault once', () => {
     const invites = pendingPlannedInvites(
       [sent(['a']), sent(['a', 'b']), { ...sent(['a']), acceptedUserId: ME.replace('b', 'c') }],
       [vault('a'), vault('b')],
+      plansFor(['a', 'b']),
     );
 
     expect(groupPlannedInvites(invites).map((g) => g.invites.map((i) => i.vault.id))).toEqual([

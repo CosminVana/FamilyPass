@@ -1,12 +1,12 @@
 import { z } from 'zod';
 
 import { normalizeGuid } from '~/crypto';
-import { canShareWith, type ResolvedPerson } from '~/hooks/useContacts';
+import { isCompared, type ResolvedPerson } from '~/hooks/useContacts';
 import type { VaultMemberResponse, VaultPermissionName } from '~/store';
 
 export const PERMISSIONS: VaultPermissionName[] = ['View', 'Edit', 'Manage'];
 
-export type InviteBlocker = 'self' | 'alreadyMember' | 'keyChanged' | 'rejected';
+export type InviteBlocker = 'self' | 'alreadyMember' | 'notCompared' | 'keyChanged' | 'rejected';
 
 export function inviteBlocker(
   person: Pick<ResolvedPerson, 'userId' | 'state' | 'isSelf'>,
@@ -15,8 +15,9 @@ export function inviteBlocker(
   if (person.isSelf) return 'self';
   if (members.some((member) => normalizeGuid(member.userId) === normalizeGuid(person.userId)))
     return 'alreadyMember';
-  if (canShareWith(person.state)) return undefined;
-  return person.state === 'rejected' ? 'rejected' : 'keyChanged';
+  if (isCompared(person.state)) return undefined;
+  if (person.state === 'rejected') return 'rejected';
+  return person.state === 'changed' ? 'keyChanged' : 'notCompared';
 }
 
 export const inviteEmailSchema = z.object({

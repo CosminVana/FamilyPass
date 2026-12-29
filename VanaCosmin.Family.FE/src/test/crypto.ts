@@ -1,6 +1,6 @@
 import sodium from 'libsodium-wrappers-sumo';
 
-import { initSodium, keyRing } from '~/crypto';
+import { initSodium, keyRing, type RosterSigner, sign, signingKeyPairFromSeed } from '~/crypto';
 import type { AccountSecrets } from '~/crypto/keyRing';
 
 export const TEST_USER_ID = '11111111-2222-4333-8444-555555555555';
@@ -32,6 +32,13 @@ export function makeTestAccount(label = 'alice', userId = TEST_USER_ID): TestAcc
     sigPublicKey: sig.publicKey,
   };
 }
+
+export const rosterSignerOf = (account: TestAccount): RosterSigner => ({
+  userId: account.userId,
+  encPublicKey: account.encPublicKey,
+  sigPublicKey: account.sigPublicKey,
+  sign: (message) => sign(message, signingKeyPairFromSeed(account.sigSeed).secretKey),
+});
 
 export { deriveMasterKeyLowCost, LOW_COST_KDF, mockKdfModule } from './lowCostKdf';
 

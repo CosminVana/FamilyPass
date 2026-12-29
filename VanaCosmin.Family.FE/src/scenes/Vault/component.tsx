@@ -55,6 +55,7 @@ import {
   type RotationLimits,
   type RotationOutcome,
   RotationProgressDialog,
+  RotationQuestionDialog,
   rotationStopText,
   saveRemovalReport,
   useVaultRotation,
@@ -155,7 +156,7 @@ export const Vault = () => {
   const data = useAllDecryptedItems();
   const { rename, remove } = useVaultActions();
   const { changeAccess, removeMember, leave } = useVaultMemberActions();
-  const { rotate, progress } = useVaultRotation();
+  const { rotate, progress, question } = useVaultRotation();
   const [removing, setRemoving] = useState<VaultMemberResponse>();
   const [leaving, setLeaving] = useState(false);
   const [finishing, setFinishing] = useState<RemovalPreview>();
@@ -669,6 +670,7 @@ export const Vault = () => {
         {notice && t(notice, { name: noticeName })}
       </AppSnackbar>
       {progress && <RotationProgressDialog itemCount={progress.itemCount} />}
+      {question && <RotationQuestionDialog {...question} />}
       {finishing && (
         <FinishRemovalDialog
           preview={finishing}

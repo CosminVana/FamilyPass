@@ -6,6 +6,7 @@ import {
   fromBase64,
   keyRing,
   type KnownVault,
+  type PinnedContact,
   type VaultRoster,
 } from '~/crypto';
 import { decryptContactsData, encryptContactsData } from '~/hooks/useContacts';
@@ -65,8 +66,16 @@ let stores: boolean;
 let failingReads: number;
 let contactsBlob: string;
 
-const serveContacts = (vaults: [string, KnownVault][] = []) => {
-  contactsBlob = encryptContactsData({ contacts: new Map(), vaults: new Map(vaults) });
+const pin = (account: TestAccount): [string, PinnedContact] => [
+  account.userId,
+  { fingerprint: fingerprintOf(account), trust: 'tofu', pinnedAt: '2026-12-01T10:00:00Z' },
+];
+
+const serveContacts = (
+  vaults: [string, KnownVault][] = [],
+  pins: [string, PinnedContact][] = [pin(bob()), pin(carol())],
+) => {
+  contactsBlob = encryptContactsData({ contacts: new Map(pins), vaults: new Map(vaults) });
 };
 
 const afterRotation = (input: RotateVaultInput): VaultResponse => ({
@@ -217,11 +226,14 @@ describe('checking that the new key was saved', () => {
   it('remembers the new versions, key and managers once it is saved', async () => {
     expect((await rotate()).result).toBe('done');
 
+    const { history } = summarizeVault(served);
+    expect(history).toBeDefined();
     expect(decryptContactsData(contactsBlob).vaults.get(TEST_VAULT_ID)).toEqual({
       keyVersion: 2,
       rosterVersion: 2,
       keyHash: keyRing.vaultKeyHash(TEST_VAULT_ID, 2),
       managers: { [TEST_USER_ID]: fingerprintOf(alice()) },
+      rosterHash: history!.previous,
     });
   });
 
@@ -241,6 +253,7 @@ describe('starting from the state the devices remember', () => {
     rosterVersion: 1,
     keyHash: keyRing.vaultKeyHash(TEST_VAULT_ID, 1),
     managers: {},
+    rosterHash: 'cd'.repeat(32),
     ...overrides,
   });
   beforeEach(() => {

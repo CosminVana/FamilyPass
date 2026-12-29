@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 
-import type { ResolvedPerson } from '~/hooks/useContacts';
+import type { RosterHistory } from '~/crypto';
+import { isStillCompared, type ResolvedPerson } from '~/hooks/useContacts';
 import type { RosterMember } from '~/hooks/useVaultSummaries';
 import {
   useAcceptVaultInvitationMutation,
@@ -19,6 +20,8 @@ import { classifyMemberError, type MemberActionResult } from './memberErrors';
 import { removeFromVault } from './removal';
 import type { RosterTarget } from './roster';
 
+export type InviteResult = MemberActionResult | 'notCompared';
+
 export function useVaultMemberActions() {
   const dispatch = useAppDispatch();
   const [inviteMember] = useInviteVaultMemberMutation();
@@ -29,21 +32,23 @@ export function useVaultMemberActions() {
   const invite = useCallback(
     async (
       target: InviteTarget,
-      person: Pick<ResolvedPerson, 'userId' | 'fingerprint'>,
+      person: ResolvedPerson,
       permission: VaultPermissionName,
       expiresAt: string | null,
     ): Promise<
-      { result: 'done'; roster: RosterMember[] } | { result: Exclude<MemberActionResult, 'done'> }
+      | { result: 'done'; roster: RosterMember[]; history: RosterHistory }
+      | { result: Exclude<InviteResult, 'done'> }
     > => {
       try {
+        if (!(await dispatch(isStillCompared(person)))) return { result: 'notCompared' };
         const built = buildInvite(target, person, permission, expiresAt);
         await inviteMember(built.request).unwrap();
-        return { result: 'done', roster: built.roster };
+        return { result: 'done', roster: built.roster, history: built.history };
       } catch (error) {
         return { result: classifyMemberError(error) };
       }
     },
-    [inviteMember],
+    [dispatch, inviteMember],
   );
 
   const changeAccess = useCallback(

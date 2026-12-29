@@ -92,6 +92,7 @@ function setup() {
       {
         userId: TEST_OTHER_USER_ID,
         name: 'Bob',
+        email: 'bob@example.com',
         encPublicKey: bob().encPublicKey,
         fingerprint: bobFingerprint(),
         state: 'match',
@@ -270,6 +271,7 @@ describe('buildAccountRotation', () => {
       rosterVersion: 1,
       keyHash: 'ab'.repeat(32),
       managers: { [TEST_OTHER_USER_ID]: FINGERPRINT },
+      rosterHash: 'cd'.repeat(32),
     });
     const document = {
       ...contactsDocument,
@@ -320,6 +322,7 @@ describe('buildAccountRotation', () => {
           rosterVersion: 4,
           keyHash: vaultKeyHash(MANAGED, 2, vaultKey),
           managers: { [TEST_USER_ID]: built.fingerprint },
+          rosterHash: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
         },
         [VIEWED]: record(4),
       },

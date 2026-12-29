@@ -91,7 +91,6 @@ export const VaultInvite = () => {
   return page(
     <InviteForm
       members={members.data}
-      returnTo={`/vaults/${vault.id}/invite`}
       onCancel={() => void navigate(back)}
       candidates={
         familyId

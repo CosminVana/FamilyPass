@@ -1,8 +1,9 @@
-import type { KnownVault, PinnedContact } from '~/crypto';
+import type { InvitationPlan, KnownVault, PinnedContact } from '~/crypto';
 
-import type { Contacts, ContactsData, KnownVaults } from './contactsDocument';
+import type { Contacts, ContactsData, InvitationPlans, KnownVaults } from './contactsDocument';
 
 export const MAX_FORGOTTEN = 200;
+export const MAX_INVITATION_PLANS = 100;
 
 export const normalizeEmail = (email: string | null | undefined) =>
   email?.trim().toLowerCase() || undefined;
@@ -47,6 +48,17 @@ export function latestForgotten(...lists: ReadonlyMap<string, string>[]): Map<st
   for (const [userId, at] of lists.flatMap((list) => [...list]))
     if (at > (latest.get(userId) ?? '')) latest.set(userId, at);
   return new Map([...latest].sort((a, b) => a[1].localeCompare(b[1])).slice(-MAX_FORGOTTEN));
+}
+
+export function latestPlans(...lists: InvitationPlans[]): Map<string, InvitationPlan> {
+  const latest = new Map<string, InvitationPlan>();
+  for (const [id, plan] of lists.flatMap((list) => [...list]))
+    if (plan.savedAt > (latest.get(id)?.savedAt ?? '')) latest.set(id, plan);
+  return new Map(
+    [...latest]
+      .sort((a, b) => a[1].savedAt.localeCompare(b[1].savedAt))
+      .slice(-MAX_INVITATION_PLANS),
+  );
 }
 
 function mergePins(mine: ContactsData, theirs: ContactsData, forgotten: Map<string, string>) {
@@ -94,8 +106,12 @@ export function mergeContacts(mine: ContactsData, theirs: ContactsData) {
   const forgotten = latestForgotten(mine.forgotten, theirs.forgotten);
   const contacts: Contacts = mergePins(mine, theirs, forgotten);
   const vaults = mergeVaults(mine.vaults, theirs.vaults);
+  const plans = latestPlans(mine.plans, theirs.plans);
   return {
-    data: { contacts, vaults, forgotten, version: Math.max(mine.version, theirs.version) },
-    addsToTheirs: !sameEntries(contacts, theirs.contacts) || !sameEntries(vaults, theirs.vaults),
+    data: { contacts, vaults, forgotten, plans, version: Math.max(mine.version, theirs.version) },
+    addsToTheirs:
+      !sameEntries(contacts, theirs.contacts) ||
+      !sameEntries(vaults, theirs.vaults) ||
+      !sameEntries(plans, theirs.plans),
   };
 }

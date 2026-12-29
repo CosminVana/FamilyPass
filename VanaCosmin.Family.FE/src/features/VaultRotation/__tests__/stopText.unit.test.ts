@@ -12,6 +12,16 @@ describe('rotationAlarm', () => {
       'rotationStoppedOutdated',
     ],
     ['another key', { result: 'stopped', reason: 'otherKey', name: '' }, 'rotationStoppedOtherKey'],
+    [
+      'an unsigned or wrongly signed member list',
+      { result: 'stopped', reason: 'rosterRefused', name: '' },
+      'rotationStoppedRosterRefused',
+    ],
+    [
+      'other people in a personal vault',
+      { result: 'stopped', reason: 'personalShared', name: '' },
+      'rotationStoppedPersonalShared',
+    ],
     ['a changed key', { result: 'stopped', reason: 'keyChanged', name: 'Bob' }, undefined],
     ['a finished rotation', { result: 'done', report: [], unreadable: 0 }, undefined],
   ])('answers %s', (_, outcome, text) => {
