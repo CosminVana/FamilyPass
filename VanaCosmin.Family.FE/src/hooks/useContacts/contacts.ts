@@ -1,4 +1,5 @@
 import { keyRing, type KnownVault, normalizeGuid, type PinnedContact } from '~/crypto';
+import { rememberKnownVersions } from '~/hooks/useVaultSummaries/integrity';
 import { api, contactsConflict, type ThunkResult } from '~/store';
 
 import {
@@ -28,6 +29,7 @@ export const mergeWithMemory = (data: ContactsData) =>
 
 const keep = (data: ContactsData, rowVersion: string, needsSaving = false) => {
   rememberContactsVersion(keyRing.userId, data.version);
+  rememberKnownVersions(data.vaults);
   contactsStore.setData(data, rowVersion, needsSaving);
   return data;
 };

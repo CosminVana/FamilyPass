@@ -796,6 +796,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - The decrypted `type`/`owner` must match the plaintext columns. Otherwise the server could present a shared vault as your personal one.
   - The server's member list is compared with the roster. Extra users or different permissions are flagged in red.
   - The highest `RosterVersion` and `CurrentKeyVersion` seen are remembered, and a lower one is rejected as a rollback. They are also saved in the encrypted contacts (`vaults` section, `rememberKnownVaults`) with a hash of the vault key and the managers' fingerprints, so this works across sessions and devices. A missing or older contacts document is refused (see [pinned contacts](#public-keys-fingerprints-and-pinned-contacts)); only a new device can't tell that it is older.
+  - Another key for a version already known blocks the vault too ("The server sent a different key for this vault…").
 - **Item counts** are counted on the client from the ciphertext list. The server provides none.
 - **Audit:** `VaultCreated`, `VaultUpdated`, `VaultDeleted`. The details hold only the vault type.
 
@@ -869,7 +870,8 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 3. S8 ("After removing someone") then says "{name} had access to these N items. Change these passwords at the actual services." It lists the items (with **Open website** and an **In the trash** marker). Tap **Done**. The list exists only in memory. After a reload or lock it says "This list is no longer available".
 4. **Member leaves:** in the **Vault** section of S2 tap **Leave** and confirm. The last enduring manager is refused: "You can't leave yet. Make someone else a manager first."
 5. If the key change didn't happen yet (someone left, expired, declined an invitation, or a removal stopped halfway), S2 shows a banner. Managers see **Finish removing**. It first shows "Will get the new key: …" and "Will lose access: …", and starts after **Change the key**. Members read "The vault gets a new key as soon as a manager finishes it." S1 shows **Removal not finished** to managers.
-6. If the rotation finds a problem it stops. Examples: "Stopped: {name} is listed by the server but wasn't added by a manager…", "Stopped: the server still lists {name}, although they were removed or their access ended…", or a changed fingerprint. No new key is sent.
+6. If the rotation finds a problem it stops. Examples: "Stopped: {name} is listed by the server but wasn't added by a manager…", "Stopped: the server still lists {name}, although they were removed or their access ended…", "Stopped: the server sent an older version of this vault…", or a changed fingerprint. No new key is sent.
+7. The app then reads the vault again. If that doesn't show the new key, it says "The server said the new key was saved, but reading the vault again didn't confirm it…" instead of finishing.
 
 #### How it works behind
 - **Removal API:** `DELETE /vaults/{id}/members/{userId}` needs Manage. The client sends the roster with the person moved to `removed` (`removeFromVault`). The roster is optional: after a 409 the client repeats the removal without it, and the rotation brings it. `DELETE /vaults/{id}/members/me` is leave. Both use `VaultMemberRemoval`:
@@ -887,6 +889,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   4. The new VK is wrapped for each `Active` member: your own copy under AK, the others sealed and signed as in the vault invite flow.
   5. The client stops if the server lists someone the roster lacks, someone who was removed or whose access end passed, or key holders other than the ones confirmed in **Finish removing** (`memberListStop`). It also stops if a key holder's fingerprint doesn't match the roster or your pins.
   6. A blob that doesn't open (already damaged, or not under the current key version) is kept as it was.
+  7. Before building, `openRememberedState` stops on an older state or another key than the devices remember. **Rotate all keys** does the same for every vault. After the server's answer, `confirmRotation` reads the vault again (up to 3 times) and `saveKnownVaults` records the new versions and key hash.
 - **`POST /vaults/{id}/rotate`** (Manage). This endpoint alone accepts up to 20 MiB. In one transaction it checks that:
   - `expectedKeyVersion` is current and `newKeyVersion` is current + 1;
   - the roster version is exactly +1;

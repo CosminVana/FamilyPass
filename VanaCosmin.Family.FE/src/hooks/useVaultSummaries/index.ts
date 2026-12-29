@@ -1,5 +1,6 @@
 export {
   ensureVaultKey,
+  OtherVaultKeyError,
   summarizeVault,
   VAULT_ICONS,
   type VaultIcon,
@@ -14,6 +15,7 @@ export {
   metadataMatches,
   missingFromServer,
   peopleLosingAccess,
+  rememberKnownVersions,
   rememberVersions,
   type RemovedMember,
   rosterIssues,

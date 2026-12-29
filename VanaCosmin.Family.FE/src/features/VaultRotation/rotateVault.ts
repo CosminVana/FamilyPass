@@ -1,9 +1,16 @@
 import { keyRing, normalizeGuid, wipe } from '~/crypto';
-import { ContactsError, lookupPerson } from '~/hooks/useContacts';
-import { classifyMemberError, type MemberActionResult } from '~/hooks/useVaultMembers';
-import { ensureVaultKey } from '~/hooks/useVaultSummaries';
+import { ContactsError, loadContactsData, lookupPerson } from '~/hooks/useContacts';
+import {
+  classifyMemberError,
+  managersOf,
+  type MemberActionResult,
+  saveKnownVaults,
+} from '~/hooks/useVaultMembers';
+import { rememberVersions } from '~/hooks/useVaultSummaries';
 import { api, type ThunkResult, type VaultRotationSnapshotResponse } from '~/store';
 
+import { confirmRotation } from './confirmRotation';
+import { openRememberedState } from './rememberedState';
 import {
   buildRotation,
   type ReportItem,
@@ -16,6 +23,7 @@ import {
 export type RotationOutcome =
   | { result: 'done'; report: ReportItem[]; unreadable: number }
   | { result: 'stopped'; reason: RotationStopReason; name: string }
+  | { result: 'unconfirmed' }
   | { result: Exclude<MemberActionResult, 'done'> };
 
 export const MAX_ROTATION_ATTEMPTS = 3;
@@ -78,6 +86,7 @@ export const rotateVault =
     retryOnConflict(async (): Promise<RotationOutcome | typeof RETRY> => {
       let built;
       try {
+        await dispatch(loadContactsData());
         const [snapshot, vaults] = await Promise.all([
           dispatch(
             api.endpoints.vaultRotation.initiate(vaultId, { subscribe: false, forceRefetch: true }),
@@ -88,7 +97,7 @@ export const rotateVault =
         ]);
         const vault = vaults.find((v) => normalizeGuid(v.id) === normalizeGuid(vaultId));
         if (!vault) return { result: 'forbidden' };
-        ensureVaultKey(vault, snapshot.currentKeyVersion);
+        openRememberedState(vault, snapshot);
         onStart?.(snapshot.items.length);
 
         const recipients = await dispatch(resolveRecipients(snapshot));
@@ -100,6 +109,8 @@ export const rotateVault =
       } catch (error) {
         if (error instanceof RotationStop)
           return { result: 'stopped', reason: error.reason, name: error.personName };
+        if (error instanceof ContactsError && keyRing.isUnlocked())
+          return { result: 'stopped', reason: 'contactsUnavailable', name: '' };
         return { result: classifyMemberError(error) };
       }
 
@@ -111,10 +122,24 @@ export const rotateVault =
         return { result: classifyMemberError(error) };
       }
 
-      const { newKeyVersion } = built.request;
+      const { newKeyVersion, rosterVersion } = built.request;
       keyRing.addVaultKey(vaultId, newKeyVersion, built.vaultKey);
       for (const [itemId, itemKey] of built.itemKeys)
         keyRing.addItemKey(vaultId, newKeyVersion, itemId, itemKey);
       keyRing.forgetKeysBefore(vaultId, newKeyVersion);
+      const keyHash = keyRing.vaultKeyHash(vaultId, newKeyVersion);
+      rememberVersions({ id: vaultId, currentKeyVersion: newKeyVersion, rosterVersion }, keyHash);
+
+      const confirmed = await dispatch(confirmRotation(built.request, keyHash));
+      const record = {
+        keyVersion: newKeyVersion,
+        rosterVersion,
+        keyHash,
+        managers: managersOf(built.roster),
+      };
+      await dispatch(saveKnownVaults(new Map([[normalizeGuid(vaultId), record]]))).catch(
+        () => undefined,
+      );
+      if (!confirmed) return { result: 'unconfirmed' };
       return { result: 'done', report: built.report, unreadable: built.unreadable };
     });

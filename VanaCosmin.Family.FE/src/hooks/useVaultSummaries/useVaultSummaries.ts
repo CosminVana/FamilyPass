@@ -1,11 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
+import { contactsStore } from '~/hooks/useContacts/contactsStore';
 import { useKeyRingUnlocked } from '~/hooks/useKeyRingUnlocked';
 import { useGrantOutcomes } from '~/hooks/useVaultMembers/grantOutcomes';
 import { grantProblem } from '~/hooks/useVaultMembers/grantProblem';
 import { useVaultsQuery, type VaultResponse } from '~/store';
 
 import { summarizeVault, type VaultSummary } from './common';
+import { rememberKnownVersions } from './integrity';
 
 export interface VaultSummaries {
   vaults: VaultSummary[];
@@ -20,8 +22,13 @@ export function useVaultSummaries(): VaultSummaries {
   const unlocked = useKeyRingUnlocked();
   const { data, isLoading, isError } = useVaultsQuery();
   const outcomes = useGrantOutcomes();
+  const known = useSyncExternalStore(
+    contactsStore.subscribe,
+    () => contactsStore.getSnapshot().vaults,
+  );
 
   const checked = useMemo(() => {
+    if (unlocked) rememberKnownVersions(known);
     const active =
       unlocked && data ? data.filter((vault) => vault.membership.status === 'Active') : [];
     const all = active.map((vault) => {
@@ -42,7 +49,7 @@ export function useVaultSummaries(): VaultSummaries {
       blocked: all.filter((summary) => !!summary.problem),
       usable: active.filter((vault) => okIds.has(vault.id)),
     };
-  }, [unlocked, data, outcomes]);
+  }, [unlocked, data, outcomes, known]);
 
   return { ...checked, isLoading, isError };
 }

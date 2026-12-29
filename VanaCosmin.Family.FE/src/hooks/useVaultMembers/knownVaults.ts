@@ -45,10 +45,23 @@ export function mergeKnownVaults(
   return merged;
 }
 
+export const saveKnownVaults =
+  (checked: ReadonlyMap<string, KnownVault>): ThunkResult<Promise<void>> =>
+  async (dispatch) => {
+    const session = contactsStore.session;
+    await dispatch(
+      updateContactsData((draft) => {
+        if (contactsStore.session !== session) return false;
+        const merged = mergeKnownVaults(draft.vaults, checked);
+        if (!merged) return false;
+        draft.vaults = merged;
+      }),
+    );
+  };
+
 export const rememberKnownVaults =
   (vaults: readonly VaultResponse[]): ThunkResult<Promise<void>> =>
   async (dispatch) => {
-    const session = contactsStore.session;
     const checked = new Map<string, KnownVault>();
     for (const vault of vaults) {
       if (vault.membership.status !== 'Active') continue;
@@ -61,15 +74,7 @@ export const rememberKnownVaults =
         managers: managersOf(roster),
       });
     }
-    if (checked.size === 0) return;
-    await dispatch(
-      updateContactsData((draft) => {
-        if (contactsStore.session !== session) return false;
-        const merged = mergeKnownVaults(draft.vaults, checked);
-        if (!merged) return false;
-        draft.vaults = merged;
-      }),
-    );
+    if (checked.size > 0) await dispatch(saveKnownVaults(checked));
   };
 
 export const forgetKnownVault = (vaultId: string): ThunkResult<Promise<unknown>> =>

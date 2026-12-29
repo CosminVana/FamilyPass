@@ -122,7 +122,10 @@ const LEAVE_RESULT: Record<MemberActionResult, string> = {
 const rotationNotice = (outcome: Exclude<RotationOutcome, { result: 'done' }>) =>
   outcome.result === 'stopped'
     ? { key: rotationStopText(outcome.reason), name: outcome.name }
-    : { key: MEMBER_RESULT[outcome.result] };
+    : {
+        key:
+          outcome.result === 'unconfirmed' ? 'rotationUnconfirmed' : MEMBER_RESULT[outcome.result],
+      };
 
 const SUCCESS_NOTICES = new Set([
   'inviteSent',

@@ -12,6 +12,7 @@ import { type Hue, hueFor, HUES } from '~/theme';
 import {
   hasSealedGrant,
   hasUnfinishedRemoval,
+  isOtherKey,
   isOutdatedKey,
   isRollback,
   metadataMatches,
@@ -60,10 +61,23 @@ export interface VaultSummary {
   problem?: VaultProblem;
 }
 
+export class OtherVaultKeyError extends CryptoError {
+  constructor() {
+    super('Another key is known for this version of the vault.');
+    this.name = 'OtherVaultKeyError';
+  }
+}
+
 export function ensureVaultKey(vault: VaultResponse, version: number) {
   if (isOutdatedKey(vault.id, version)) throw new CryptoError('The vault has a newer key.');
-  if (keyRing.hasVaultKey(vault.id, version)) return;
+  if (!keyRing.hasVaultKey(vault.id, version)) loadVaultKey(vault, version);
+  if (isOtherKey(vault.id, version, keyRing.vaultKeyHash(vault.id, version))) {
+    keyRing.forgetVaultKey(vault.id, version);
+    throw new OtherVaultKeyError();
+  }
+}
 
+function loadVaultKey(vault: VaultResponse, version: number) {
   const membership = vault.membership;
   if (
     membership.status !== 'Active' ||
@@ -104,12 +118,13 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
     removed: [],
   };
 
-  if (isOutdatedKey(vault.id, vault.currentKeyVersion)) return { ...summary, problem: 'rollback' };
+  if (isRollback(vault)) return { ...summary, problem: 'rollback' };
 
   try {
     ensureVaultKey(vault, vault.currentKeyVersion);
-  } catch {
-    return { ...summary, problem: hasSealedGrant(vault) ? 'checkingKey' : 'noKey' };
+  } catch (error) {
+    if (hasSealedGrant(vault)) return { ...summary, problem: 'checkingKey' };
+    return { ...summary, problem: error instanceof OtherVaultKeyError ? 'otherKey' : 'noKey' };
   }
 
   let metadata: VaultMetadata;
@@ -135,8 +150,7 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
   }
 
   if (!metadataMatches(vault, metadata)) return { ...summary, problem: 'mismatch' };
-  if (isRollback(vault)) return { ...summary, problem: 'rollback' };
-  rememberVersions(vault);
+  rememberVersions(vault, keyRing.vaultKeyHash(vault.id, vault.currentKeyVersion));
   keyRing.forgetKeysBefore(vault.id, vault.currentKeyVersion);
 
   return {

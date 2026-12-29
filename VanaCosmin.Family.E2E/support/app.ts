@@ -27,7 +27,7 @@ export async function register(page: Page, account: Account) {
   await page.getByRole('button', { name: 'Continue' }).click();
 
   await expect(page).toHaveURL(/\/register\/master-password/);
-  await page.getByLabel(/^Master password \*$/).fill(account.masterPassword);
+  await page.getByLabel(/^Master password\s\*$/).fill(account.masterPassword);
   await page.getByLabel(/^Confirm master password/).fill(account.masterPassword);
   await page.getByRole('checkbox', { name: /forgotten master password cannot be recovered/ }).check();
   const create = page.getByRole('button', { name: 'Create account' });
@@ -41,6 +41,8 @@ export async function confirmEmail(page: Page, account: Account) {
   const link = findLink(email.text, '/confirm-email');
   expect(link, 'confirmation link in the email').toBeTruthy();
   await page.goto(link!);
+  await page.getByLabel(/^Login password/).fill(account.loginPassword);
+  await page.getByRole('button', { name: 'Confirm email' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Email confirmed' })).toBeVisible();
 }
 

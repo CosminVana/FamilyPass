@@ -53,6 +53,11 @@ function requireSession(): Session {
   return session;
 }
 
+function openOwnVaultKey(vaultId: string, version: number, wrapped: Uint8Array): Uint8Array {
+  const s = requireSession();
+  return decrypt(s.accountKey, wrapped, aadOwnVaultKey(vaultId, version, s.userId));
+}
+
 function requireVaultKey(vaultId: string, version: number): Uint8Array {
   const key = heldVaultKey(vaultId, version);
   if (!key) throw new CryptoError('Vault key not available.');
@@ -63,6 +68,20 @@ function requireItemKey(itemId: string): Uint8Array {
   const held = itemKeys.get(normalizeGuid(itemId));
   if (!held) throw new CryptoError('Item key not available.');
   return held.key;
+}
+
+function forgetVaultKeys(vaultId: string, matches: (version: number) => boolean) {
+  const id = normalizeGuid(vaultId);
+  vaultKeys.get(id)?.forEach((key, held, versions) => {
+    if (!matches(held)) return;
+    getSodium().memzero(key);
+    versions.delete(held);
+  });
+  itemKeys.forEach((held, itemId) => {
+    if (held.vaultId !== id || !matches(held.vaultKeyVersion)) return;
+    getSodium().memzero(held.key);
+    itemKeys.delete(itemId);
+  });
 }
 
 function forgetEveryKey() {
@@ -167,9 +186,16 @@ export const keyRing = {
   },
 
   loadOwnVaultKey(vaultId: string, version: number, wrapped: Uint8Array): void {
-    const s = requireSession();
-    const vk = decrypt(s.accountKey, wrapped, aadOwnVaultKey(vaultId, version, s.userId));
-    keyRing.addVaultKey(vaultId, version, vk);
+    keyRing.addVaultKey(vaultId, version, openOwnVaultKey(vaultId, version, wrapped));
+  },
+
+  ownVaultKeyHash(vaultId: string, version: number, wrapped: Uint8Array): string {
+    const vaultKey = openOwnVaultKey(vaultId, version, wrapped);
+    try {
+      return vaultKeyHash(vaultId, version, vaultKey);
+    } finally {
+      getSodium().memzero(vaultKey);
+    }
   },
 
   acceptSealedVaultKey(
@@ -207,19 +233,11 @@ export const keyRing = {
     return sealVaultKey(vaultId, version, requireVaultKey(vaultId, version), recipientEncPublicKey);
   },
 
-  forgetKeysBefore(vaultId: string, version: number): void {
-    const id = normalizeGuid(vaultId);
-    vaultKeys.get(id)?.forEach((key, held, versions) => {
-      if (held >= version) return;
-      getSodium().memzero(key);
-      versions.delete(held);
-    });
-    itemKeys.forEach((held, itemId) => {
-      if (held.vaultId !== id || held.vaultKeyVersion >= version) return;
-      getSodium().memzero(held.key);
-      itemKeys.delete(itemId);
-    });
-  },
+  forgetKeysBefore: (vaultId: string, version: number): void =>
+    forgetVaultKeys(vaultId, (held) => held < version),
+
+  forgetVaultKey: (vaultId: string, version: number): void =>
+    forgetVaultKeys(vaultId, (held) => held === version),
 
   wrapVaultKeyForSelf(vaultId: string, version: number): Uint8Array {
     const s = requireSession();

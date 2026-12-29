@@ -83,6 +83,8 @@ describe('mergeContacts', () => {
 
     expect(merge(vault(2, 1), vault(1, 9))).toEqual(vault(2, 1));
     expect(merge(vault(2, 1), vault(2, 3))).toEqual(vault(2, 3));
+    const saved = { ...vault(2, 1), keyHash: 'cd'.repeat(32) };
+    expect(merge(vault(2, 5), saved)).toEqual(saved);
   });
 });
 

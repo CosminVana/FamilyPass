@@ -13,10 +13,10 @@ export type UserPublicKeysResponse = {
 export const endpoints = (builder: ApiEndpointBuilder) => ({
   lookupUser: builder.query<UserPublicKeysResponse, string>({
     query: (email) => ({ url: '/users/lookup', method: 'GET', params: { email } }),
-    keepUnusedDataFor: 0,
+    keepUnusedDataFor: 30,
   }),
   userKeys: builder.query<UserPublicKeysResponse, string>({
     query: (userId) => ({ url: `/users/${encodeURIComponent(userId)}/keys`, method: 'GET' }),
-    keepUnusedDataFor: 0,
+    keepUnusedDataFor: 30,
   }),
 });

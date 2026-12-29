@@ -36,6 +36,7 @@ test('a new user registers and keeps an item', async ({ browser }) => {
   await page.getByLabel('Password', { exact: true }).fill(newPassword);
   await page.getByRole('button', { name: 'Save item' }).click();
   await expect(page).toHaveURL(/\/items\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 2, name: title })).toBeVisible();
 
   await lockButton(page).click();
   await expect(page).toHaveURL(/\/unlock/);

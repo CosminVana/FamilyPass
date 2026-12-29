@@ -189,6 +189,32 @@ describe('keyRing', () => {
     expect(() => keyRing.encryptItem(TEST_USER_ID, 1, {})).not.toThrow();
   });
 
+  it('forgetVaultKey() drops one version and the item keys under it', () => {
+    keyRing.unlock({ ...makeTestAccount() });
+    const dropped = generateVaultKey();
+    keyRing.addVaultKey(TEST_VAULT_ID, 1, generateVaultKey());
+    keyRing.addVaultKey(TEST_VAULT_ID, 2, dropped);
+    keyRing.addItemKey(TEST_VAULT_ID, 2, TEST_ITEM_ID, generateItemKey());
+
+    keyRing.forgetVaultKey(TEST_VAULT_ID.toUpperCase(), 2);
+
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 1)).toBe(true);
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 2)).toBe(false);
+    expect(dropped.every((byte) => byte === 0)).toBe(true);
+    expect(() => keyRing.encryptItem(TEST_ITEM_ID, 1, {})).toThrow(/not available/);
+  });
+
+  it('ownVaultKeyHash() hashes a wrapped copy without loading it', () => {
+    keyRing.unlock({ ...makeTestAccount() });
+    keyRing.addVaultKey(TEST_VAULT_ID, 1, generateVaultKey());
+    const hash = keyRing.vaultKeyHash(TEST_VAULT_ID, 1);
+    const wrapped = keyRing.wrapVaultKeyForSelf(TEST_VAULT_ID, 1);
+    keyRing.forgetVaultKey(TEST_VAULT_ID, 1);
+
+    expect(keyRing.ownVaultKeyHash(TEST_VAULT_ID, 1, wrapped)).toBe(hash);
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 1)).toBe(false);
+  });
+
   it('lock() zeroes every buffer, drops the keys and emits locked', () => {
     const secrets = makeTestAccount();
     const buffers = [secrets.accountKey, secrets.encPrivateKey, secrets.sigSeed];

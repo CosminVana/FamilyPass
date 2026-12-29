@@ -30,8 +30,8 @@ import { keyRing } from '~/crypto';
 import { AppPage } from '~/features/AppShell';
 import { FamilyHeader } from '~/features/FamilyHeader';
 import {
+  rotationAlarm,
   RotationProgressDialog,
-  rotationStopText,
   saveRemovalReport,
   useVaultRotation,
 } from '~/features/VaultRotation';
@@ -114,7 +114,7 @@ export const FamilyMembers = () => {
     }
     const done: typeof reports = [];
     let stopped = 0;
-    let stillListed = false;
+    let alarm: string | undefined;
     for (const vault of vaultsToRotate(vaultIds, vaults)) {
       await dispatch(recordDepartures(vault.id, [member.userId]));
       const outcome = await rotate(vault.id, { removed: [member.userId] });
@@ -130,13 +130,13 @@ export const FamilyMembers = () => {
         });
       } else {
         stopped += 1;
-        stillListed ||= outcome.result === 'stopped' && outcome.reason === 'stillListed';
+        alarm ??= rotationAlarm(outcome);
       }
     }
     setReports(done);
-    if (stillListed) {
+    if (alarm) {
       setNotice({
-        key: rotationStopText('stillListed'),
+        key: alarm,
         severity: 'warning',
         name: memberName(member),
       });

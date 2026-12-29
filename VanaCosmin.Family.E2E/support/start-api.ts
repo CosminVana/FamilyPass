@@ -17,7 +17,7 @@ const migrate = spawnSync(
     '-s', 'VanaCosmin.Family.Api',
     '--connection', CONNECTION_STRING,
   ],
-  { cwd: solution, env, stdio: 'inherit', shell: process.platform === 'win32' },
+  { cwd: solution, env, stdio: 'inherit' },
 );
 if (migrate.status !== 0) {
   console.error('E2E: creating the database failed (is the SQL Server in E2E_SQL_SERVER running, and dotnet-ef installed?).');
@@ -28,7 +28,7 @@ const log = createWriteStream(API_LOG, { flags: 'a' });
 const api = spawn(
   'dotnet',
   ['run', '--project', 'VanaCosmin.Family.Api', '--no-launch-profile'],
-  { cwd: solution, env, shell: process.platform === 'win32' },
+  { cwd: solution, env },
 );
 api.stdout.on('data', (chunk: Buffer) => {
   log.write(chunk);

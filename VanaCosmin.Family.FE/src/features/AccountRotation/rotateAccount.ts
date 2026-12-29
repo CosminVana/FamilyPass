@@ -1,5 +1,6 @@
 import { CryptoError, deriveMasterKey, keyRing, normalizeGuid } from '~/crypto';
 import {
+  openRememberedState,
   resolveRecipients,
   RETRY,
   retryOnConflict,
@@ -9,9 +10,9 @@ import {
 import {
   ContactsError,
   expectedContactsVersion,
+  loadContactsData,
   rememberContactsVersion,
 } from '~/hooks/useContacts';
-import { ensureVaultKey } from '~/hooks/useVaultSummaries';
 import { api, type ThunkResult } from '~/store';
 
 import {
@@ -46,6 +47,7 @@ export const rotateAccount =
       let built: BuiltAccountRotation;
       try {
         onStep?.('reading');
+        await dispatch(loadContactsData());
         const expectedContacts = expectedContactsVersion();
         const [keys, vaults] = await Promise.all([
           dispatch(
@@ -57,6 +59,8 @@ export const rotateAccount =
         ]);
         const plan = planAccountRotation(vaults);
 
+        for (const vault of plan.others) openRememberedState(vault, vault);
+
         const managed: ManagedVaultRotation[] = [];
         for (const vault of plan.managed) {
           const snapshot = await dispatch(
@@ -65,7 +69,7 @@ export const rotateAccount =
               forceRefetch: true,
             }),
           ).unwrap();
-          ensureVaultKey(vault, snapshot.currentKeyVersion);
+          openRememberedState(vault, snapshot);
           const recipients = await dispatch(resolveRecipients(snapshot));
           if (recipients instanceof RotationStop)
             return { result: 'stopped', reason: recipients.reason, name: recipients.personName };

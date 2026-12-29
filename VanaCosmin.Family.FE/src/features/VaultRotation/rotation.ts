@@ -44,7 +44,9 @@ export type RotationStopReason =
   | 'keyChanged'
   | 'stillListed'
   | 'listChanged'
-  | 'contactsUnavailable';
+  | 'contactsUnavailable'
+  | 'outdated'
+  | 'otherKey';
 
 export class RotationStop extends Error {
   readonly reason: RotationStopReason;

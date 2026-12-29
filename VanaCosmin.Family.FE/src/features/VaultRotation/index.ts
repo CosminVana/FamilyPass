@@ -1,5 +1,6 @@
 export { FinishRemovalDialog } from './FinishRemovalDialog';
 export { previewRemoval, type RemovalPreview } from './preview';
+export { openRememberedState } from './rememberedState';
 export {
   clearRemovalReport,
   getRemovalReport,
@@ -25,5 +26,5 @@ export {
   type RotationStopReason,
 } from './rotation';
 export { RotationProgressDialog } from './RotationProgressDialog';
-export { rotationStopText } from './stopText';
+export { rotationAlarm, rotationStopText } from './stopText';
 export { useVaultRotation } from './useVaultRotation';

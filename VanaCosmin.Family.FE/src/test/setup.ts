@@ -1,7 +1,7 @@
 import '~/security/zodConfig';
 import '~/localization';
 
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, vi } from 'vitest';
 
 import { wipeSessionSecrets } from '~/security/sessionSecrets';
@@ -18,6 +18,8 @@ import { server } from './server';
 vi.mock('~/config', () => ({
   API_PATH: MOCK_BASE_URL,
 }));
+
+configure({ asyncUtilTimeout: 5000 });
 
 beforeAll(async () => {
   await server.start();

@@ -5,7 +5,8 @@ import { TEST_OTHER_USER_ID, TEST_VAULT_ID, unlockTestKeyRing } from '~/test/cry
 import { makeTestVault } from '~/test/items';
 import { HUES } from '~/theme';
 
-import { ensureVaultKey, summarizeVault } from '../common';
+import { ensureVaultKey, OtherVaultKeyError, summarizeVault } from '../common';
+import { rememberKnownVersions } from '../integrity';
 
 const OTHER_VAULT_ID = '99887766-5544-4332-8110-ffeeddccbbaa';
 
@@ -100,6 +101,25 @@ describe('summarizeVault', () => {
     expect(summarizeVault(makeTestVault({ keyVersion: 2 }).vault).problem).toBeUndefined();
 
     expect(summarizeVault(makeTestVault({ keyVersion: 1 }).vault).problem).toBe('rollback');
+  });
+
+  it('blocks another key for a version the devices know, and opens again with the right one', () => {
+    const { vault } = makeTestVault();
+    const known = {
+      keyVersion: 1,
+      rosterVersion: 1,
+      keyHash: keyRing.vaultKeyHash(TEST_VAULT_ID, 1),
+      managers: {},
+    };
+    const other = makeTestVault().vault;
+    expect(summarizeVault(other).problem).toBeUndefined();
+
+    rememberKnownVersions(new Map([[TEST_VAULT_ID, known]]));
+
+    expect(summarizeVault(other).problem).toBe('otherKey');
+    expect(() => ensureVaultKey(other, 1)).toThrow(OtherVaultKeyError);
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 1)).toBe(false);
+    expect(summarizeVault(vault).problem).toBeUndefined();
   });
 
   it('drops the earlier key once the vault opens with a newer one, and does not take it back', () => {

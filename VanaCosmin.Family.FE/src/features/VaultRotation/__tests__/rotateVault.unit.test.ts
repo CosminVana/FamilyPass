@@ -1,8 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { aadVaultRoster, decryptJson, fromBase64, keyRing, type VaultRoster } from '~/crypto';
-import { encryptContactsData } from '~/hooks/useContacts';
-import { api, type RotateVaultInput, type VaultMemberResponse } from '~/store';
+import {
+  aadVaultRoster,
+  decryptJson,
+  fromBase64,
+  keyRing,
+  type KnownVault,
+  type VaultRoster,
+} from '~/crypto';
+import { decryptContactsData, encryptContactsData } from '~/hooks/useContacts';
+import { summarizeVault } from '~/hooks/useVaultSummaries';
+import { api, type RotateVaultInput, type VaultMemberResponse, type VaultResponse } from '~/store';
 import {
   makeTestAccount,
   TEST_OTHER_USER_ID,
@@ -52,22 +60,55 @@ const row = (userId: string, displayName: string): VaultMemberResponse => ({
 let listed: VaultMemberResponse[];
 let sent: RotateVaultInput[];
 let conflicts: number;
+let served: VaultResponse;
+let stores: boolean;
+let failingReads: number;
+let contactsBlob: string;
+
+const serveContacts = (vaults: [string, KnownVault][] = []) => {
+  contactsBlob = encryptContactsData({ contacts: new Map(), vaults: new Map(vaults) });
+};
+
+const afterRotation = (input: RotateVaultInput): VaultResponse => ({
+  ...served,
+  currentKeyVersion: input.newKeyVersion,
+  rosterVersion: input.rosterVersion,
+  encryptedMetadata: input.encryptedMetadata,
+  encryptedRoster: input.encryptedRoster,
+  memberCount: input.members.length,
+  membership: {
+    ...served.membership,
+    keyVersion: input.newKeyVersion,
+    encryptedVaultKey: input.members.find((member) => member.userId === TEST_USER_ID)!
+      .encryptedVaultKey,
+  },
+});
 
 beforeEach(async () => {
   await unlockTestKeyRing();
   sent = [];
   conflicts = 0;
+  stores = true;
+  failingReads = 0;
+  serveContacts();
   const { vault } = makeTestVault({
     roster: [entry(alice(), 'manage'), entry(bob(), 'edit'), entry(carol(), 'edit')],
   });
+  served = vault;
   const people = new Map([bob(), carol()].map((account) => [account.userId, account]));
 
-  stub(api.endpoints.vaults, () => [vault]);
+  stub(api.endpoints.vaults, () => {
+    if (sent.length > 0 && failingReads > 0) {
+      failingReads -= 1;
+      throw Object.assign(new Error('HTTP 503'), { status: 503 });
+    }
+    return [served];
+  });
   stub(api.endpoints.vaultRotation, () => ({
-    currentKeyVersion: 1,
-    rosterVersion: 1,
-    encryptedMetadata: vault.encryptedMetadata,
-    encryptedRoster: vault.encryptedRoster,
+    currentKeyVersion: served.currentKeyVersion,
+    rosterVersion: served.rosterVersion,
+    encryptedMetadata: served.encryptedMetadata,
+    encryptedRoster: served.encryptedRoster,
     members: listed,
     items: [],
     folders: [],
@@ -76,9 +117,13 @@ beforeEach(async () => {
   stub(api.endpoints.accountKeys, () => ({
     userId: TEST_USER_ID,
     accountKeyVersion: 1,
-    encryptedContacts: encryptContactsData({ contacts: new Map(), vaults: new Map() }),
+    encryptedContacts: contactsBlob,
     rowVersion: 'v1',
   }));
+  stub(api.endpoints.updateContacts, (input: { encryptedContacts: string }) => {
+    contactsBlob = input.encryptedContacts;
+    return { rowVersion: 'v2' };
+  });
   stub(api.endpoints.rotateVault, (input: RotateVaultInput) => {
     sent.push(input);
     if (conflicts > 0) {
@@ -86,6 +131,7 @@ beforeEach(async () => {
       listed = [...listed, row(TEST_OTHER_USER_ID, 'Bob')];
       throw Object.assign(new Error('HTTP 409'), { status: 409 });
     }
+    if (stores) served = afterRotation(input);
   });
 });
 afterEach(() => {
@@ -138,5 +184,102 @@ describe('rotating after a removal', () => {
     );
     expect(roster.members.map((member) => member.userId)).toEqual([TEST_USER_ID, CAROL_ID]);
     expect(roster.removed).toEqual([{ userId: TEST_OTHER_USER_ID, keyVersion: 1 }]);
+  });
+});
+
+describe('checking that the new key was saved', () => {
+  beforeEach(() => {
+    listed = [row(TEST_USER_ID, 'Alice'), row(CAROL_ID, 'Carol')];
+  });
+  const rotate = () => dispatch(rotateVault(TEST_VAULT_ID, { removed: [TEST_OTHER_USER_ID] }));
+
+  it('is not done when the server confirms the rotation but drops it, and blocks the vault', async () => {
+    stores = false;
+
+    expect(await rotate()).toEqual({ result: 'unconfirmed' });
+
+    expect(summarizeVault(served).problem).toBe('rollback');
+    expect(decryptContactsData(contactsBlob).vaults.get(TEST_VAULT_ID)).toMatchObject({
+      keyVersion: 2,
+      rosterVersion: 2,
+    });
+  });
+
+  it('is not done when the server returns another key for the user than the one sent', async () => {
+    const own = served.membership.encryptedVaultKey;
+    stub(api.endpoints.vaults, () => [
+      { ...served, membership: { ...served.membership, encryptedVaultKey: own } },
+    ]);
+
+    expect((await rotate()).result).toBe('unconfirmed');
+  });
+
+  it('remembers the new versions, key and managers once it is saved', async () => {
+    expect((await rotate()).result).toBe('done');
+
+    expect(decryptContactsData(contactsBlob).vaults.get(TEST_VAULT_ID)).toEqual({
+      keyVersion: 2,
+      rosterVersion: 2,
+      keyHash: keyRing.vaultKeyHash(TEST_VAULT_ID, 2),
+      managers: { [TEST_USER_ID]: fingerprintOf(alice()) },
+    });
+  });
+
+  it('reads again after a failed read, and gives up after three', async () => {
+    failingReads = 2;
+    expect((await rotate()).result).toBe('done');
+
+    sent = [];
+    failingReads = 3;
+    expect((await dispatch(rotateVault(TEST_VAULT_ID))).result).toBe('unconfirmed');
+  });
+});
+
+describe('starting from the state the devices remember', () => {
+  const known = (overrides: Partial<KnownVault> = {}): KnownVault => ({
+    keyVersion: 1,
+    rosterVersion: 1,
+    keyHash: keyRing.vaultKeyHash(TEST_VAULT_ID, 1),
+    managers: {},
+    ...overrides,
+  });
+  beforeEach(() => {
+    listed = [row(TEST_USER_ID, 'Alice'), row(CAROL_ID, 'Carol')];
+  });
+
+  it.each([
+    ['an older key', { keyVersion: 2, rosterVersion: 2 }, 'outdated'],
+    ['an older member list', { rosterVersion: 2 }, 'outdated'],
+    ['another key for the same version', { keyHash: 'ab'.repeat(32) }, 'otherKey'],
+  ])('sends nothing when the server answers with %s', async (_, record, reason) => {
+    serveContacts([[TEST_VAULT_ID, known(record)]]);
+
+    expect(await dispatch(rotateVault(TEST_VAULT_ID))).toEqual({
+      result: 'stopped',
+      reason,
+      name: '',
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('sends nothing when the remembered state cannot be read', async () => {
+    contactsBlob = 'AAAA';
+    listed = [row(TEST_USER_ID, 'Alice')];
+
+    expect(await dispatch(rotateVault(TEST_VAULT_ID))).toMatchObject({
+      reason: 'contactsUnavailable',
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('refuses the state from before an earlier removal', async () => {
+    const before = served;
+    await dispatch(rotateVault(TEST_VAULT_ID, { removed: [TEST_OTHER_USER_ID] }));
+    served = before;
+    listed = [...listed, row(TEST_OTHER_USER_ID, 'Bob')];
+    sent = [];
+
+    expect(await dispatch(rotateVault(TEST_VAULT_ID))).toMatchObject({ reason: 'outdated' });
+    expect(sent).toEqual([]);
   });
 });

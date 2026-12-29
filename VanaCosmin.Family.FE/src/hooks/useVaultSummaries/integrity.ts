@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import { keyRing, normalizeGuid, type VaultMetadata, type VaultRoster } from '~/crypto';
+import {
+  keyRing,
+  type KnownVault,
+  normalizeGuid,
+  type VaultMetadata,
+  type VaultRoster,
+} from '~/crypto';
 import type { VaultMemberResponse, VaultResponse } from '~/store';
 
 export type VaultProblem =
@@ -12,7 +18,8 @@ export type VaultProblem =
   | 'keyRefused'
   | 'unreadable'
   | 'mismatch'
-  | 'rollback';
+  | 'rollback'
+  | 'otherKey';
 
 export type RosterMember = VaultRoster['members'][number];
 export type RemovedMember = NonNullable<VaultRoster['removed']>[number];
@@ -95,7 +102,13 @@ export function metadataMatches(vault: VaultResponse, metadata: VaultMetadata): 
   );
 }
 
-const seen = new Map<string, { roster: number; key: number }>();
+interface SeenVault {
+  roster: number;
+  key: number;
+  keyHash?: string;
+}
+
+const seen = new Map<string, SeenVault>();
 
 keyRing.onLocked(() => seen.clear());
 keyRing.onUnlocked(() => seen.clear());
@@ -112,15 +125,31 @@ export function isRollback(
 export const isOutdatedKey = (vaultId: string, version: number) =>
   version < (seen.get(normalizeGuid(vaultId))?.key ?? 0);
 
+export function isOtherKey(vaultId: string, version: number, keyHash: string) {
+  const highest = seen.get(normalizeGuid(vaultId));
+  return highest?.key === version && !!highest.keyHash && highest.keyHash !== keyHash;
+}
+
 export function rememberVersions(
   vault: Pick<VaultResponse, 'id' | 'rosterVersion' | 'currentKeyVersion'>,
+  keyHash: string,
 ) {
   const id = normalizeGuid(vault.id);
   const highest = seen.get(id);
+  const isNewerKey = vault.currentKeyVersion > (highest?.key ?? 0);
   seen.set(id, {
     roster: Math.max(highest?.roster ?? 0, vault.rosterVersion),
     key: Math.max(highest?.key ?? 0, vault.currentKeyVersion),
+    keyHash: isNewerKey ? keyHash : highest?.keyHash,
   });
+}
+
+export function rememberKnownVersions(vaults: ReadonlyMap<string, KnownVault>) {
+  for (const [id, { keyVersion, rosterVersion, keyHash }] of vaults) {
+    rememberVersions({ id, rosterVersion, currentKeyVersion: keyVersion }, keyHash);
+    const highest = seen.get(normalizeGuid(id));
+    if (highest?.key === keyVersion) highest.keyHash = keyHash;
+  }
 }
 
 export type MemberIssue = 'notInRoster' | 'permissionDiffers' | 'removed';

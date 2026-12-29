@@ -24,6 +24,7 @@ import {
   useStrengthEstimate,
 } from '~/features/MasterPassword';
 import { opensAccount } from '~/features/Unlock';
+import { type RotationStopReason } from '~/features/VaultRotation';
 import { useStepUp } from '~/hooks/useStepUp';
 import { MIN_MASTER_PASSWORD_SCORE, toStrengthLevel } from '~/security/passwordStrength';
 import { useAppDispatch, useLazyAccountKeysQuery, useVaultsQuery } from '~/store';
@@ -43,12 +44,20 @@ const STEP_TEXT: Record<AccountRotationStep, string> = {
   sending: 'rotateKeysStepSending',
 };
 
+const STOP_TEXT: Record<RotationStopReason, string> = {
+  notInRoster: 'rotateKeysNotInRoster',
+  keyChanged: 'rotateKeysKeyChanged',
+  stillListed: 'rotateKeysStillListed',
+  listChanged: 'rotateKeysConflict',
+  contactsUnavailable: 'rotateKeysContactsUnavailable',
+  outdated: 'rotateKeysOutdated',
+  otherKey: 'rotateKeysOtherKey',
+};
+
 const outcomeText = (outcome: Exclude<AccountRotationOutcome, { result: 'done' }>) => {
   switch (outcome.result) {
     case 'stopped':
-      if (outcome.reason === 'stillListed') return 'rotateKeysStillListed';
-      if (outcome.reason === 'contactsUnavailable') return 'rotateKeysContactsUnavailable';
-      return outcome.reason === 'notInRoster' ? 'rotateKeysNotInRoster' : 'rotateKeysKeyChanged';
+      return STOP_TEXT[outcome.reason];
     case 'vaultUnavailable':
       return 'rotateKeysVaultUnavailable';
     case 'conflict':

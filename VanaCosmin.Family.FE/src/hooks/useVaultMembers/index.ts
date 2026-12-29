@@ -38,7 +38,13 @@ export {
   buildInvite,
   type InviteTarget,
 } from './invite';
-export { forgetKnownVault, managersOf, mergeKnownVaults, rememberKnownVaults } from './knownVaults';
+export {
+  forgetKnownVault,
+  managersOf,
+  mergeKnownVaults,
+  rememberKnownVaults,
+  saveKnownVaults,
+} from './knownVaults';
 export { classifyMemberError, type MemberActionResult } from './memberErrors';
 export { recordDepartures, removeFromVault } from './removal';
 export {

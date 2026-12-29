@@ -62,15 +62,16 @@ function mergePins(mine: ContactsData, theirs: ContactsData, forgotten: Map<stri
   return settleEmails(merged);
 }
 
-const isNewer = (a: KnownVault, b: KnownVault) =>
-  a.keyVersion > b.keyVersion ||
-  (a.keyVersion === b.keyVersion && a.rosterVersion > b.rosterVersion);
+const replaces = (theirs: KnownVault, mine: KnownVault) =>
+  theirs.keyVersion > mine.keyVersion ||
+  (theirs.keyVersion === mine.keyVersion &&
+    (theirs.keyHash !== mine.keyHash || theirs.rosterVersion > mine.rosterVersion));
 
 function mergeVaults(mine: KnownVaults, theirs: KnownVaults) {
   const merged = new Map(theirs);
   for (const [id, vault] of mine) {
     const other = merged.get(id);
-    if (!other || !isNewer(other, vault)) merged.set(id, vault);
+    if (!other || !replaces(other, vault)) merged.set(id, vault);
   }
   return merged;
 }

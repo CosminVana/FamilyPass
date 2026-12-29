@@ -17,7 +17,7 @@ import {
   wipe,
 } from '~/crypto';
 import { decryptContactsData } from '~/hooks/useContacts';
-import { rememberVersions } from '~/hooks/useVaultSummaries';
+import { rememberKnownVersions } from '~/hooks/useVaultSummaries';
 import type { PendingUnlock } from '~/security/sessionSecrets';
 import type { AccountKeysResponse, VaultResponse } from '~/store';
 
@@ -86,7 +86,7 @@ export async function prepareUnlock(
         openVaults.forEach(({ vaultId, keyVersion, key }) =>
           keyRing.addVaultKey(vaultId, keyVersion, key),
         );
-        rememberKnownVersions(keys.encryptedContacts);
+        rememberSavedVersions(keys.encryptedContacts);
       },
       discard: () => wipe(...kept),
     };
@@ -98,14 +98,9 @@ export async function prepareUnlock(
   }
 }
 
-function rememberKnownVersions(encryptedContacts: string | null) {
+function rememberSavedVersions(encryptedContacts: string | null) {
   try {
-    for (const [id, known] of decryptContactsData(encryptedContacts).vaults)
-      rememberVersions({
-        id,
-        rosterVersion: known.rosterVersion,
-        currentKeyVersion: known.keyVersion,
-      });
+    rememberKnownVersions(decryptContactsData(encryptedContacts).vaults);
   } catch {}
 }
 
