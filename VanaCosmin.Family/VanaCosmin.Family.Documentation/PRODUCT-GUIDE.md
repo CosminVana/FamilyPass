@@ -1318,7 +1318,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 *Screens: all · SECURITY-GUIDE.md: 2, 7*
 
 #### How to use
-1. The **developer** opens `VanaCosmin.Family.E2E/` and runs `npm ci`, then `npm run e2e`. Use `npm run e2e:headed` to watch the browser. This needs Windows with SQL Server LocalDB or another SQL Server, the .NET SDK and `dotnet-ef`.
+1. The **developer** opens `VanaCosmin.Family.E2E/` and runs `npm ci`, then `npm run e2e`. Use `npm run e2e:headed` to watch the browser. This needs Windows with a local SQL Server (or another one, set in `E2E_SQL_SERVER`), the .NET SDK and `dotnet-ef`.
 2. Playwright then:
    - creates and migrates a fresh database `VanaCosmin.Family-E2E-<run id>`;
    - starts the API on https://localhost:7111 and the web app on port 5174;

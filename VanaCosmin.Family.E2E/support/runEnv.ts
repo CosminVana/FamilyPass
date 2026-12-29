@@ -14,7 +14,7 @@ export const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 5174);
 export const API_URL = `https://localhost:${API_PORT}`;
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 
-export const SQL_SERVER = process.env.E2E_SQL_SERVER ?? '(localdb)\\MSSQLLocalDB';
+export const SQL_SERVER = process.env.E2E_SQL_SERVER ?? 'localhost';
 export const DATABASE = `VanaCosmin.Family-E2E-${RUN_ID}`;
 export const CONNECTION_STRING =
   `Server=${SQL_SERVER};Database=${DATABASE};Integrated Security=True;MultipleActiveResultSets=true;` +

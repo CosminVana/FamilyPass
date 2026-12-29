@@ -33,7 +33,7 @@ http://localhost:5174 and proxies `/api` to it. The global teardown drops the da
 
 | Environment variable | Default | Use |
 |---|---|---|
-| `E2E_SQL_SERVER` | `(localdb)\MSSQLLocalDB` | SQL Server instance for the throwaway database (e.g. your machine name). |
+| `E2E_SQL_SERVER` | `localhost` | SQL Server instance for the throwaway database (e.g. `(localdb)\MSSQLLocalDB`). |
 | `E2E_API_PORT`, `E2E_WEB_PORT` | 7111, 5174 | Ports, if those are taken. |
 | `E2E_KEEP_DB` | unset | Keep the database after the run (to look at it after a failure). |
 

@@ -50,7 +50,7 @@ All checks run locally. The browser and E2E suites run before a release.
 `VanaCosmin.Family.E2E/` holds Playwright smoke tests of the critical multi-user flows. They start the API
 with a throwaway database and the web app themselves: `cd VanaCosmin.Family.E2E`, `npm ci`, once
 `npx playwright install chromium`, then `npm run e2e`. They need a SQL Server reachable with Windows authentication
-(`E2E_SQL_SERVER`, default LocalDB). Scenario 5 is the main privacy check: no plaintext secret in any table or in the
+(`E2E_SQL_SERVER`, default `localhost`). Scenario 5 is the main privacy check: no plaintext secret in any table or in the
 API log. Details: [VanaCosmin.Family.E2E/README.md](VanaCosmin.Family.E2E/README.md).
 
 ## Secrets
