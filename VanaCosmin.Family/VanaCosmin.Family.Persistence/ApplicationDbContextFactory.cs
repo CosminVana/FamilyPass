@@ -11,6 +11,8 @@ public class ApplicationDbContextFactory : IDesignTimeDbContextFactory<Applicati
         var configuration = new ConfigurationBuilder()
             .SetBasePath(Path.Combine(Directory.GetCurrentDirectory(), "..", "VanaCosmin.Family.Api"))
             .AddJsonFile("appsettings.json")
+            .AddUserSecrets<ApplicationDbContextFactory>(optional: true)
+            .AddEnvironmentVariables()
             .Build();
 
         var optionsBuilder = new DbContextOptionsBuilder<ApplicationDbContext>();
