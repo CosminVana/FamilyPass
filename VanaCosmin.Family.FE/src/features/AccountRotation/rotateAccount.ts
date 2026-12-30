@@ -16,6 +16,7 @@ import {
   loadContactsData,
   rememberContactsVersion,
 } from '~/hooks/useContacts';
+import { summarizeVault } from '~/hooks/useVaultSummaries';
 import { api, type ThunkResult } from '~/store';
 
 import {
@@ -30,6 +31,7 @@ export type AccountRotationOutcome =
   | { result: 'done' }
   | StoppedRotation
   | { result: 'vaultUnavailable' }
+  | { result: 'accessDiffers' }
   | { result: 'conflict' }
   | { result: 'failed' };
 
@@ -60,6 +62,8 @@ export const rotateAccount =
             api.endpoints.vaults.initiate(undefined, { subscribe: false, forceRefetch: true }),
           ).unwrap(),
         ]);
+        if (vaults.some((vault) => summarizeVault(vault).problem === 'accessDiffers'))
+          return { result: 'accessDiffers' };
         const plan = planAccountRotation(vaults);
 
         for (const vault of plan.others) openRememberedState(vault, vault);

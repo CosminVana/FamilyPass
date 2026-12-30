@@ -1,5 +1,5 @@
 import type { RotationOutcome } from './rotateVault';
-import type { RotationStopReason } from './rotation';
+import type { RotationQuestion, RotationStopReason } from './rotation';
 
 const STOP_TEXT: Record<RotationStopReason, string> = {
   notInRoster: 'rotationStoppedNotInRoster',
@@ -13,6 +13,7 @@ const STOP_TEXT: Record<RotationStopReason, string> = {
   rosterRefused: 'rotationStoppedRosterRefused',
   notManager: 'rotationStoppedNotManager',
   personalShared: 'rotationStoppedPersonalShared',
+  damaged: 'rotationStoppedDamaged',
 };
 
 export const rotationStopText = (reason: RotationStopReason) => STOP_TEXT[reason];
@@ -31,3 +32,12 @@ export function rotationAlarm(outcome: RotationOutcome): string | undefined {
     ? rotationStopText(outcome.reason)
     : undefined;
 }
+
+export const rotationQuestionText = (
+  reason: RotationQuestion['reason'],
+  aboutOwner: boolean,
+): string => {
+  if (reason === 'unpinned')
+    return aboutOwner ? 'rotationAskUnpinnedOwnerText' : 'rotationAskUnpinnedText';
+  return aboutOwner ? 'rotationAskChangedOwnerText' : 'rotationAskChangedText';
+};

@@ -8,10 +8,11 @@ import {
   useAppDispatch,
   useCreateVaultMutation,
   useDeleteVaultMutation,
+  useLeaveVaultMutation,
   useUpdateVaultMetadataMutation,
 } from '~/store';
 
-import { buildNewVault, encryptVaultMetadata, type VaultDetails } from './common';
+import { buildHandOver, buildNewVault, encryptVaultMetadata, type VaultDetails } from './common';
 
 export type VaultActionResult = 'done' | 'locked' | 'forbidden' | 'conflict' | 'failed';
 
@@ -32,6 +33,7 @@ export function useVaultActions() {
   const [createVault] = useCreateVaultMutation();
   const [updateMetadata] = useUpdateVaultMetadataMutation();
   const [deleteVault] = useDeleteVaultMutation();
+  const [leaveVault] = useLeaveVaultMutation();
 
   const create = useCallback(
     async (
@@ -98,5 +100,18 @@ export function useVaultActions() {
     [deleteVault, dispatch],
   );
 
-  return { create, rename, remove };
+  const handOver = useCallback(
+    async (vault: VaultSummary, newOwnerUserId: string): Promise<VaultActionResult> => {
+      try {
+        await leaveVault(buildHandOver(vault, newOwnerUserId)).unwrap();
+        dispatch(forgetKnownVault(vault.id)).catch(() => undefined);
+        return 'done';
+      } catch (error) {
+        return classify(error);
+      }
+    },
+    [leaveVault, dispatch],
+  );
+
+  return { create, rename, remove, handOver };
 }

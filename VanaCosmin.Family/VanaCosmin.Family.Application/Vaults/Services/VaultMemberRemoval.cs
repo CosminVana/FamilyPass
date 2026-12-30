@@ -28,6 +28,8 @@ public static class VaultMemberRemoval
         applicationDbContext.VaultMembers.Remove(member);
         if (member.Status == VaultMemberStatus.Active)
             vault.RotationPending = true;
+        if (vault.Type == VaultType.Shared)
+            applicationDbContext.Vaults.Update(vault);
 
         var favorites = await applicationDbContext.UserItemPreferences
             .Where(p => p.UserId == member.UserId && p.Item.VaultId == vault.Id)

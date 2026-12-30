@@ -69,10 +69,11 @@ public sealed class VaultMemberUpdateAndExpiryTests : IDisposable
         return new UpdateVaultMemberCommandHandler(_context, Access, _audit, _time).Handle(command, CancellationToken.None);
     }
 
-    private async Task<VaultMember?> MemberAsync(Guid userId)
+    private async Task<VaultMember?> MemberAsync(Guid userId, Guid? vaultId = null)
     {
+        var id = vaultId ?? _vault.Id;
         await using var fresh = _factory.CreateContext();
-        return await fresh.VaultMembers.AsNoTracking().SingleOrDefaultAsync(m => m.VaultId == _vault.Id && m.UserId == userId);
+        return await fresh.VaultMembers.AsNoTracking().SingleOrDefaultAsync(m => m.VaultId == id && m.UserId == userId);
     }
 
     private async Task<Vault> VaultAsync()
@@ -120,16 +121,38 @@ public sealed class VaultMemberUpdateAndExpiryTests : IDisposable
     [TestMethod]
     public async Task The_last_manager_cannot_step_down_or_expire_while_others_remain()
     {
-        var downgrade = await UpdateAsync(_owner, _owner, VaultPermission.Edit);
-        var expiring = await UpdateAsync(_owner, _owner, VaultPermission.Manage, _time.GetUtcNow().UtcDateTime.AddDays(1));
+        var family = _context.AddFamily(_owner);
+        var vaultId = _context.AddFamilyVault(family.Id, _owner, new VaultSeeding.Member(_editor, VaultPermission.Edit)).Id;
+
+        var downgrade = await UpdateAsync(_owner, _owner, VaultPermission.Edit, vaultId: vaultId);
+        var expiring = await UpdateAsync(_owner, _owner, VaultPermission.Manage, _time.GetUtcNow().UtcDateTime.AddDays(1), vaultId: vaultId);
 
         Assert.AreEqual(VaultErrors.LastManager, downgrade!.Errors![nameof(VaultMemberUpdateDto.Permission)].Single());
         Assert.IsFalse(expiring!.IsValid);
-        Assert.AreEqual(VaultPermission.Manage, (await MemberAsync(_owner))!.Permission);
+        Assert.AreEqual(VaultPermission.Manage, (await MemberAsync(_owner, vaultId))!.Permission);
 
+        Assert.IsTrue((await UpdateAsync(_owner, _editor, VaultPermission.Manage, vaultId: vaultId))!.IsValid);
+        Assert.IsTrue((await UpdateAsync(_owner, _owner, VaultPermission.Edit, rosterVersion: 3, vaultId: vaultId))!.IsValid);
+        Assert.AreEqual(VaultPermission.Edit, (await MemberAsync(_owner, vaultId))!.Permission);
+    }
+
+    [TestMethod]
+    [DataRow(VaultPermission.Edit, false)]
+    [DataRow(VaultPermission.View, false)]
+    [DataRow(VaultPermission.Manage, true)]
+    public async Task Nobody_lowers_the_owner_or_sets_an_end_for_them(VaultPermission permission, bool ends)
+    {
         Assert.IsTrue((await UpdateAsync(_owner, _editor, VaultPermission.Manage))!.IsValid);
-        Assert.IsTrue((await UpdateAsync(_owner, _owner, VaultPermission.Edit, rosterVersion: 3))!.IsValid);
-        Assert.AreEqual(VaultPermission.Edit, (await MemberAsync(_owner))!.Permission);
+        DateTime? end = ends ? _time.GetUtcNow().UtcDateTime.AddDays(1) : null;
+
+        var byManager = await UpdateAsync(_editor, _owner, permission, end, rosterVersion: 3);
+        var byOwner = await UpdateAsync(_owner, _owner, permission, end, rosterVersion: 3);
+
+        Assert.AreEqual(VaultErrors.OwnerAccess, byManager!.Errors![nameof(VaultMemberUpdateDto.Permission)].Single());
+        Assert.AreEqual(VaultErrors.OwnerAccess, byOwner!.Errors![nameof(VaultMemberUpdateDto.Permission)].Single());
+        var owner = await MemberAsync(_owner);
+        Assert.AreEqual((VaultPermission.Manage, (DateTime?)null), (owner!.Permission, owner.ExpiresAt));
+        Assert.AreEqual(2, (await VaultAsync()).RosterVersion);
     }
 
     [TestMethod]

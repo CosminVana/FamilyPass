@@ -30,9 +30,10 @@ import {
 } from '~/features/AccountDeletion';
 import { AppPage } from '~/features/AppShell';
 import { ConfirmationDialog } from '~/features/ConfirmationDialog';
+import { HandOverDialog } from '~/features/VaultPeople';
 import { useVaultActions } from '~/hooks/useVaultActions';
 import { useVaultMemberActions } from '~/hooks/useVaultMembers';
-import { useVaultSummaries } from '~/hooks/useVaultSummaries';
+import { useVaultSummaries, type VaultSummary } from '~/hooks/useVaultSummaries';
 import { useAccountDeletionBlockersQuery, useAccountDetailsQuery } from '~/store';
 
 const STEP_TITLE: Record<DeletionStep['key'], string> = {
@@ -53,11 +54,12 @@ export const DeleteAccount = () => {
   const { data: blockers, isLoading, isError, refetch } = useAccountDeletionBlockersQuery();
   const { data: account } = useAccountDetailsQuery();
   const { vaults } = useVaultSummaries();
-  const { remove } = useVaultActions();
+  const { remove, handOver } = useVaultActions();
   const { leave } = useVaultMemberActions();
   const deleteAccount = useDeleteAccount();
 
   const [confirmVault, setConfirmVault] = useState<{ vaultId: string; name: string }>();
+  const [handingOver, setHandingOver] = useState<VaultSummary>();
   const [pending, setPending] = useState<string>();
   const [stepFailed, setStepFailed] = useState(false);
   const [typedEmail, setTypedEmail] = useState('');
@@ -65,7 +67,8 @@ export const DeleteAccount = () => {
   const [deleting, setDeleting] = useState(false);
   const [result, setResult] = useState<DeleteAccountResult>();
 
-  const nameOf = (vaultId: string) => vaults.find((vault) => vault.id === vaultId)?.name;
+  const vaultOf = (vaultId: string) => vaults.find((vault) => vault.id === vaultId);
+  const nameOf = (vaultId: string) => vaultOf(vaultId)?.name;
   const vaultName = (name: string | undefined) => name || t('deleteAccountUnnamedVault');
 
   const runStep = async (id: string, action: () => Promise<string>) => {
@@ -91,17 +94,28 @@ export const DeleteAccount = () => {
   const entryAction = (entry: DeletionEntry) => {
     const busy = pending !== undefined || deleting;
     switch (entry.kind) {
-      case 'ownedVault':
+      case 'ownedVault': {
+        const vault = vaultOf(entry.vaultId);
         return (
-          <Button
-            size="small"
-            color="error"
-            disabled={busy}
-            onClick={() => setConfirmVault({ vaultId: entry.vaultId, name: vaultName(entry.name) })}
-          >
-            {t('deleteAccountDeleteVault')}
-          </Button>
+          <Stack direction="row" gap={1}>
+            {vault && vault.memberCount > 1 && (
+              <Button size="small" disabled={busy} onClick={() => setHandingOver(vault)}>
+                {t('deleteAccountHandOverVault')}
+              </Button>
+            )}
+            <Button
+              size="small"
+              color="error"
+              disabled={busy}
+              onClick={() =>
+                setConfirmVault({ vaultId: entry.vaultId, name: vaultName(entry.name) })
+              }
+            >
+              {t('deleteAccountDeleteVault')}
+            </Button>
+          </Stack>
         );
+      }
       case 'membership':
         if (entry.action === 'wait') return null;
         if (entry.action === 'handOver')
@@ -302,6 +316,16 @@ export const DeleteAccount = () => {
   return (
     <AppPage title={t('screenDeleteAccount')} backTo="/settings">
       <Box sx={{ maxWidth: 720, mx: 'auto' }}>{body()}</Box>
+      {handingOver && (
+        <HandOverDialog
+          vault={handingOver}
+          onCancel={() => setHandingOver(undefined)}
+          onConfirm={(newOwnerUserId) => {
+            setHandingOver(undefined);
+            void runStep(handingOver.id, () => handOver(handingOver, newOwnerUserId));
+          }}
+        />
+      )}
       {confirmVault && (
         <ConfirmationDialog
           open

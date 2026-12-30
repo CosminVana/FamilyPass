@@ -3,6 +3,7 @@ using NSec.Cryptography;
 using NSubstitute;
 using System.Security.Cryptography;
 using System.Text;
+using VanaCosmin.Family.Application.Account.Services;
 using VanaCosmin.Family.Application.Mediator;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Audit;
@@ -109,9 +110,37 @@ public sealed class VaultRemovalAndRotationTests : IDisposable
         new RemoveVaultMemberCommandHandler(_context, Access, _audit, _email, _time)
             .Handle(As(new RemoveVaultMemberCommand { VaultId = _vault.Id, UserId = userId, Roster = roster }, caller), CancellationToken.None);
 
-    private Task<CommandResponse?> LeaveAsync(Guid caller) =>
-        new LeaveVaultCommandHandler(_context, _audit, _email, _time)
-            .Handle(As(new LeaveVaultCommand { VaultId = _vault.Id }, caller), CancellationToken.None);
+    private Task<CommandResponse?> LeaveAsync(Guid caller, VaultHandOverDto? handOver = null, ApplicationDbContext? context = null) =>
+        new LeaveVaultCommandHandler(context ?? _context, _audit, _email, _time)
+            .Handle(As(new LeaveVaultCommand { VaultId = _vault.Id, HandOver = handOver }, caller), CancellationToken.None);
+
+    private VaultHandOverDto HandOverTo(Guid newOwner) => new()
+    {
+        NewOwnerUserId = newOwner,
+        EncryptedMetadata = CryptoBlobFactory.Create(200),
+        KeyVersion = 1,
+        RowVersion = _context.Vaults.AsNoTracking().Single(v => v.Id == _vault.Id).RowVersion,
+    };
+
+    private void ChangeMember(Guid userId, Action<VaultMember> change)
+    {
+        using var context = _factory.CreateContext();
+        change(context.VaultMembers.Single(m => m.VaultId == _vault.Id && m.UserId == userId));
+        context.SaveChanges();
+    }
+
+    private void LeaveRotationPending()
+    {
+        using var context = _factory.CreateContext();
+        context.Vaults.Single(v => v.Id == _vault.Id).RotationPending = true;
+        context.SaveChanges();
+    }
+
+    private void InAnotherRequest(Func<ApplicationDbContext, Task<CommandResponse?>> request)
+    {
+        using var context = _factory.CreateContext();
+        Assert.IsTrue(request(context).GetAwaiter().GetResult()!.IsValid);
+    }
 
     private Task<CommandResponse?> RotateAsync(VaultRotationDto dto, Guid? caller = null, ApplicationDbContext? context = null)
     {
@@ -245,18 +274,129 @@ public sealed class VaultRemovalAndRotationTests : IDisposable
         Assert.IsTrue((await RemoveAsync(_owner, _editor))!.IsValid);
         _context.ChangeTracker.Clear();
         Assert.IsTrue((await LeaveAsync(_viewer))!.IsValid);
-        Assert.IsTrue((await LeaveAsync(_owner))!.IsValid, "the last manager may leave a vault nobody else is in");
     }
 
     [TestMethod]
-    public async Task The_last_manager_cannot_leave_while_others_remain()
+    public async Task Another_manager_cannot_remove_the_owner()
     {
+        var response = await RemoveAsync(_editor, _owner, new VaultRosterDto { EncryptedRoster = CryptoBlobFactory.Create(400), RosterVersion = 2 });
+
+        Assert.AreEqual(VaultErrors.OwnerStays, response!.Errors!.Values.Single().Single());
+        Assert.IsNotNull(await MemberAsync(_owner));
+        Assert.AreEqual(1, (await VaultAsync()).RosterVersion);
+    }
+
+    [TestMethod]
+    public async Task The_owner_cannot_leave_without_a_new_owner_even_when_nobody_else_is_left()
+    {
+        var withOthers = await LeaveAsync(_owner);
         Assert.IsTrue((await RemoveAsync(_owner, _editor))!.IsValid);
+        Assert.IsTrue((await RemoveAsync(_owner, _viewer))!.IsValid);
         _context.ChangeTracker.Clear();
+        var alone = await LeaveAsync(_owner);
 
-        var response = await LeaveAsync(_owner);
+        Assert.AreEqual(VaultErrors.OwnerHandsOver, withOthers!.Errors!.Values.Single().Single());
+        Assert.AreEqual(VaultErrors.OwnerHandsOver, alone!.Errors!.Values.Single().Single());
+        Assert.IsNotNull(await MemberAsync(_owner));
+    }
 
-        Assert.AreEqual(VaultErrors.LastManager, response!.Errors!.Values.Single().Single());
+    [TestMethod]
+    public async Task The_owner_leaves_and_hands_the_vault_over_in_one_step()
+    {
+        var handOver = HandOverTo(_editor);
+
+        Assert.IsTrue((await LeaveAsync(_owner, handOver))!.IsValid);
+
+        var vault = await VaultAsync();
+        Assert.AreEqual(((Guid?)_editor, true, 1), (vault.OwnerUserId, vault.RotationPending, vault.RosterVersion));
+        CollectionAssert.AreEqual(handOver.EncryptedMetadata, vault.EncryptedMetadata);
+        Assert.IsNull(await MemberAsync(_owner));
+        await _audit.Received(1).LogAsync(AuditAction.VaultOwnershipTransferred, AuditTargetType.Vault, _vault.Id,
+            new VaultMemberAuditDetails(_editor, "Manage"), _owner, Arg.Any<CancellationToken>());
+        await _audit.Received(1).LogAsync(AuditAction.VaultLeft, AuditTargetType.Vault, _vault.Id,
+            Arg.Any<VaultMemberAuditDetails>(), _owner, Arg.Any<CancellationToken>());
+        _email.Received(1).Enqueue(Arg.Is<EmailMessage>(m => m.To == "editor@example.com" && m.Subject.Contains("owner")));
+        Assert.IsEmpty((await AccountDeletionBlockers.LoadAsync(_context, _owner, _time.GetUtcNow().UtcDateTime, CancellationToken.None)).OwnedVaultIds);
+    }
+
+    [TestMethod]
+    [DataRow("viewer")]
+    [DataRow("self")]
+    [DataRow("stranger")]
+    [DataRow("editing")]
+    [DataRow("ending")]
+    [DataRow("waiting for the key")]
+    public async Task Only_another_active_manager_without_an_end_date_takes_the_vault_over(string who)
+    {
+        var newOwner = who switch
+        {
+            "viewer" => _viewer,
+            "self" => _owner,
+            "stranger" => _context.AddUser("stranger@example.com"),
+            _ => _editor,
+        };
+        if (who == "editing")
+            ChangeMember(_editor, m => m.Permission = VaultPermission.Edit);
+        if (who == "ending")
+            ChangeMember(_editor, m => m.ExpiresAt = _time.GetUtcNow().UtcDateTime.AddDays(1));
+        if (who == "waiting for the key")
+            ChangeMember(_editor, m => m.Status = VaultMemberStatus.PendingKey);
+
+        var response = await LeaveAsync(_owner, HandOverTo(newOwner));
+
+        Assert.AreEqual(VaultErrors.NewOwner, response!.Errors![nameof(VaultHandOverDto.NewOwnerUserId)].Single());
+        await AssertNothingHandedOverAsync();
+    }
+
+    [TestMethod]
+    public async Task Only_the_owner_hands_the_vault_over()
+    {
+        var response = await LeaveAsync(_viewer, HandOverTo(_editor));
+
+        Assert.AreEqual(VaultErrors.NotOwner, response!.Errors!.Values.Single().Single());
+        Assert.IsNotNull(await MemberAsync(_viewer));
+        await AssertNothingHandedOverAsync();
+    }
+
+    [TestMethod]
+    public async Task Handing_over_an_outdated_vault_is_a_conflict()
+    {
+        var current = HandOverTo(_editor);
+
+        Assert.IsTrue(IsConflict(await LeaveAsync(_owner, current with { RowVersion = CryptoBlobFactory.Create(48)[..8] })));
+        Assert.IsTrue(IsConflict(await LeaveAsync(_owner, current with { KeyVersion = 2 })));
+
+        await AssertNothingHandedOverAsync();
+    }
+
+    [TestMethod]
+    public async Task A_vault_is_not_handed_to_someone_who_leaves_at_the_same_moment()
+    {
+        LeaveRotationPending();
+        await using var racing = new RacingContext(_factory.Options, () => InAnotherRequest(context => LeaveAsync(_editor, context: context)));
+
+        Assert.IsTrue(IsConflict(await LeaveAsync(_owner, HandOverTo(_editor), racing)));
+
+        await AssertNothingHandedOverAsync();
+    }
+
+    [TestMethod]
+    public async Task Someone_who_was_just_made_the_owner_does_not_leave_without_handing_over()
+    {
+        LeaveRotationPending();
+        await using var racing = new RacingContext(_factory.Options, () => InAnotherRequest(context => LeaveAsync(_owner, HandOverTo(_editor), context)));
+
+        Assert.IsTrue(IsConflict(await LeaveAsync(_editor, context: racing)));
+
+        Assert.AreEqual(_editor, (await VaultAsync()).OwnerUserId);
+        Assert.IsNotNull(await MemberAsync(_editor));
+    }
+
+    private async Task AssertNothingHandedOverAsync()
+    {
+        var vault = await VaultAsync();
+        Assert.AreEqual(_owner, vault.OwnerUserId);
+        CollectionAssert.AreEqual(_vault.EncryptedMetadata, vault.EncryptedMetadata);
         Assert.IsNotNull(await MemberAsync(_owner));
     }
 

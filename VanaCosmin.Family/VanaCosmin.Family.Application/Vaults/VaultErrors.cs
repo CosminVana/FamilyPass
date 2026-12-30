@@ -46,6 +46,11 @@ public static class VaultErrors
     public const string RotationFolders = "Every folder of the vault must be re-encrypted exactly once.";
     public const string RotationWrap = "Your own copy must be a 73-byte wrapped key; other members' copies 100-byte sealed boxes with a grant signature.";
     public const string LastManager = "A vault with other people needs another manager first. Make someone else a manager, then try again.";
+    public const string OwnerStays = "The owner of a vault can't be removed. They leave it themselves and choose who takes it over.";
+    public const string OwnerAccess = "The owner of a vault always manages it, without an end date.";
+    public const string OwnerHandsOver = "You own this vault. Hand it over to another manager when you leave, or delete it.";
+    public const string NewOwner = "The new owner must be another manager of the vault, without an end date.";
+    public const string NotOwner = "Only the owner of a shared vault can hand it over.";
     public const string OwnerOfPersonal = "The owner of a personal vault always manages it.";
     public static readonly string Metadata = $"The metadata must be an encrypted blob of at most {MaxEncryptedMetadataLength} bytes.";
     public static readonly string Roster = $"The roster must be an encrypted blob of at most {MaxEncryptedRosterLength} bytes.";

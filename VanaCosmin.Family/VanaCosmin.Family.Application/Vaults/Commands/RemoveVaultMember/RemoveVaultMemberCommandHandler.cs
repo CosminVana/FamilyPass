@@ -34,6 +34,8 @@ public class RemoveVaultMemberCommandHandler(
             return null;
         if (member.UserId == userId)
             return Failed(nameof(request.UserId), VaultErrors.UseLeave);
+        if (member.UserId == vault.OwnerUserId)
+            return Failed(nameof(request.UserId), VaultErrors.OwnerStays);
 
         if (member.Status == VaultMemberStatus.Invited)
         {

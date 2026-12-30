@@ -95,6 +95,20 @@ describe('rotating every key from the state the devices remember', () => {
   });
 });
 
+describe('a vault for which the server states another access than the member list', () => {
+  it.each<[string, Partial<VaultResponse['membership']>]>([
+    ['a manager is told View', { permission: 'View' }],
+    ['a manager is told that their access ended', { expiresAt: '2020-01-01T00:00:00Z' }],
+  ])('stops and sends nothing when %s', async (_, served) => {
+    managed = { ...managed, membership: { ...managed.membership, ...served } };
+
+    expect(await dispatch(rotateAccount('correct horse battery staple'))).toEqual({
+      result: 'accessDiffers',
+    });
+    expect(sent).toEqual([]);
+  });
+});
+
 describe('someone whose keys were never seen, before every key changes', () => {
   it('is asked about, and nothing is sent when the user cancels', async () => {
     const bob = makeTestAccount('bob', TEST_OTHER_USER_ID);

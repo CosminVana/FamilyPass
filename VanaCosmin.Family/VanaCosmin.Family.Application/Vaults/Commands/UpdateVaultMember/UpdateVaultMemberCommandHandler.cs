@@ -40,6 +40,8 @@ public class UpdateVaultMemberCommandHandler(
             return Failed(nameof(dto.ExpiresAt), VaultErrors.ExpiresInPast);
 
         var staysEnduringManager = dto.Permission == VaultPermission.Manage && expiresAt is null;
+        if (member.UserId == vault.OwnerUserId && !staysEnduringManager)
+            return Failed(nameof(dto.Permission), VaultErrors.OwnerAccess);
         var wasEnduringManager = member.Permission == VaultPermission.Manage
             && member.Status == VaultMemberStatus.Active
             && member.ExpiresAt is null;

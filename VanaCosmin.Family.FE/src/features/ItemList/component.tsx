@@ -452,15 +452,23 @@ export const ItemList = ({
           {matches.map((item) => tile(item, 'all'))}
           {!searching &&
             shownDamaged.map(({ id }) => (
-              <ListItem key={id} sx={{ minHeight: 68 }}>
-                <ListItemIcon>
-                  <ErrorOutlineRounded color="warning" />
-                </ListItemIcon>
-                <ListItemText
-                  primary={t('itemDamagedTitle')}
-                  secondary={t('itemDamagedText')}
-                  slotProps={{ primary: { variant: 'subtitle1' } }}
-                />
+              <ListItem key={id} disablePadding>
+                <ListItemButton
+                  component={Link}
+                  to={itemTo(id)}
+                  selected={id === selectedId}
+                  aria-current={id === selectedId ? 'page' : undefined}
+                  sx={{ minHeight: 68 }}
+                >
+                  <ListItemIcon>
+                    <ErrorOutlineRounded color="warning" />
+                  </ListItemIcon>
+                  <ListItemText
+                    primary={t('itemDamagedTitle')}
+                    secondary={t('itemDamagedText')}
+                    slotProps={{ primary: { variant: 'subtitle1' } }}
+                  />
+                </ListItemButton>
               </ListItem>
             ))}
         </List>

@@ -31,6 +31,17 @@ public sealed record VaultMetadataUpdateDto
     public byte[] RowVersion { get; init; } = [];
 }
 
+public sealed record VaultHandOverDto
+{
+    public Guid NewOwnerUserId { get; init; }
+
+    public byte[] EncryptedMetadata { get; init; } = [];
+
+    public int KeyVersion { get; init; }
+
+    public byte[] RowVersion { get; init; } = [];
+}
+
 public sealed record VaultMemberDto
 {
     public Guid UserId { get; init; }

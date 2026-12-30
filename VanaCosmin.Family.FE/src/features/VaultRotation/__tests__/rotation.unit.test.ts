@@ -35,6 +35,7 @@ import {
 } from '~/test/crypto';
 import { makeTestVault } from '~/test/items';
 
+import type { VaultDamage } from '../damage';
 import { RETRY, retryOnConflict } from '../rotateVault';
 import { buildRotation, memberListStop, type RotationRecipient, RotationStop } from '../rotation';
 
@@ -123,6 +124,16 @@ function setup() {
   return { vaultKey, itemKey, snapshot, recipients };
 }
 
+const stopOf = (build: () => unknown): RotationStop => {
+  try {
+    build();
+  } catch (error) {
+    if (error instanceof RotationStop) return error;
+    throw error;
+  }
+  throw new Error('The rotation was built.');
+};
+
 describe('buildRotation', () => {
   it('re-encrypts everything under a new key that the old keys cannot open', () => {
     const { vaultKey: oldVaultKey, itemKey: oldItemKey, snapshot, recipients } = setup();
@@ -201,7 +212,6 @@ describe('buildRotation', () => {
         deleted: false,
       },
     ]);
-    expect(built.unreadable).toBe(0);
   });
 
   it('wraps the new key for the user under AK and seals it with a signed grant for the others', () => {
@@ -248,8 +258,11 @@ describe('buildRotation', () => {
       TEST_VAULT_ID,
       {
         ...snapshot,
+        encryptedMetadata: vault.encryptedMetadata,
         encryptedRoster: vault.encryptedRoster,
         members: [...snapshot.members, member(CAROL, 'PendingKey')],
+        items: [],
+        folders: [],
       },
       recipients,
     );
@@ -357,7 +370,7 @@ describe('buildRotation', () => {
     ).toMatchObject({ status: 'signed', history });
   });
 
-  it('does not carry items and folders of an earlier key version into the new key', () => {
+  it('stops for items and folders of an earlier key version', () => {
     const { snapshot, recipients } = setup();
     const roster: VaultRoster['members'] = [
       { userId: TEST_USER_ID, permission: 'manage', fingerprint: ownFingerprint() },
@@ -365,38 +378,110 @@ describe('buildRotation', () => {
     ];
     const { vault } = makeTestVault({ keyVersion: 2, rosterVersion: 5, roster });
 
-    const built = buildRotation(
-      TEST_VAULT_ID,
-      {
-        ...snapshot,
-        currentKeyVersion: 2,
-        rosterVersion: 5,
-        encryptedMetadata: vault.encryptedMetadata,
-        encryptedRoster: vault.encryptedRoster,
-      },
-      recipients,
+    const stopped = stopOf(() =>
+      buildRotation(
+        TEST_VAULT_ID,
+        {
+          ...snapshot,
+          currentKeyVersion: 2,
+          rosterVersion: 5,
+          encryptedMetadata: vault.encryptedMetadata,
+          encryptedRoster: vault.encryptedRoster,
+        },
+        recipients,
+      ),
     );
 
-    const [item] = snapshot.items;
-    expect(built.report).toEqual([]);
-    expect(built.unreadable).toBe(3);
-    expect(built.request.items[0].encryptedPayload).toBe(item.encryptedPayload);
-    expect(built.request.items[0].revisions).toEqual(item.revisions);
-    expect(built.request.folders[0].encryptedName).toBe(snapshot.folders[0].encryptedName);
+    expect(stopped.reason).toBe('damaged');
+    expect(stopped.damage).toMatchObject({
+      items: [{ id: TEST_ITEM_ID, title: null, part: 'content', deleted: false }],
+      folderIds: [FOLDER],
+      details: false,
+    });
   });
 
-  it('keeps blobs that were already unreadable as they are', () => {
-    const { snapshot, recipients } = setup();
-    const damaged = { revision: 1, encryptedPayload: toBase64(new Uint8Array(80).fill(1)) };
+  const garbage = btoa('x'.repeat(80));
+  const damagedItem = (
+    snapshot: VaultRotationSnapshotResponse,
+    change: Partial<VaultRotationSnapshotResponse['items'][number]>,
+  ) => ({ ...snapshot, items: [{ ...snapshot.items[0], ...change }] });
+  const nothingDamaged = { items: [], folderIds: [], details: false };
 
-    const built = buildRotation(
+  it.each<
+    [
+      string,
+      (snapshot: VaultRotationSnapshotResponse) => VaultRotationSnapshotResponse,
+      Partial<VaultDamage>,
+    ]
+  >([
+    [
+      "an item's key",
+      (snapshot) => damagedItem(snapshot, { encryptedItemKey: garbage }),
+      { items: [{ id: TEST_ITEM_ID, title: null, part: 'content', deleted: false }] },
+    ],
+    [
+      'an item',
+      (snapshot) => damagedItem(snapshot, { encryptedPayload: garbage }),
+      { items: [{ id: TEST_ITEM_ID, title: null, part: 'content', deleted: false }] },
+    ],
+    [
+      'an item in the trash',
+      (snapshot) =>
+        damagedItem(snapshot, { encryptedPayload: garbage, deletedAt: '2026-12-30T10:00:00Z' }),
+      { items: [{ id: TEST_ITEM_ID, title: null, part: 'content', deleted: true }] },
+    ],
+    [
+      'an older version of an item',
+      (snapshot) =>
+        damagedItem(snapshot, { revisions: [{ revision: 1, encryptedPayload: garbage }] }),
+      { items: [{ id: TEST_ITEM_ID, title: 'Netflix', part: 'history', deleted: false }] },
+    ],
+    [
+      'a folder name',
+      (snapshot) => ({
+        ...snapshot,
+        folders: [{ ...snapshot.folders[0], encryptedName: garbage }],
+      }),
+      { folderIds: [FOLDER] },
+    ],
+    [
+      "the vault's own details",
+      (snapshot) => ({ ...snapshot, encryptedMetadata: garbage }),
+      { details: true, vaultName: null },
+    ],
+  ])('stops and says what is damaged when %s does not open', (_, damage, expected) => {
+    const { snapshot, recipients } = setup();
+
+    const stopped = stopOf(() => buildRotation(TEST_VAULT_ID, damage(snapshot), recipients));
+
+    expect(stopped.reason).toBe('damaged');
+    expect(stopped.damage).toMatchObject({
+      vaultId: TEST_VAULT_ID,
+      ...nothingDamaged,
+      ...expected,
+    });
+  });
+
+  it('carries over content that opens but has an unknown format', () => {
+    const { itemKey, snapshot, recipients } = setup();
+    const unknown = { type: 'passkey', title: 'From a newer app' };
+    const encryptedPayload = toBase64(encryptJson(itemKey, unknown, aadItem(TEST_ITEM_ID, 2)));
+
+    const { request, vaultKey } = buildRotation(
       TEST_VAULT_ID,
-      { ...snapshot, items: [{ ...snapshot.items[0], revisions: [damaged] }] },
+      damagedItem(snapshot, { encryptedPayload }),
       recipients,
     );
 
-    expect(built.unreadable).toBe(1);
-    expect(built.request.items[0].revisions[0].encryptedPayload).toBe(damaged.encryptedPayload);
+    const [item] = request.items;
+    const newItemKey = decrypt(
+      vaultKey,
+      fromBase64(item.encryptedItemKey),
+      aadItemKey(TEST_VAULT_ID, TEST_ITEM_ID, 2),
+    );
+    expect(
+      decryptJson(newItemKey, fromBase64(item.encryptedPayload), aadItem(TEST_ITEM_ID, 2)),
+    ).toEqual(unknown);
   });
 });
 
@@ -451,9 +536,7 @@ describe('retryOnConflict', () => {
     let calls = 0;
     const done = await retryOnConflict(() => {
       calls += 1;
-      return Promise.resolve(
-        calls < 2 ? RETRY : { result: 'done' as const, report: [], unreadable: 0 },
-      );
+      return Promise.resolve(calls < 2 ? RETRY : { result: 'done' as const, report: [] });
     });
     expect(done.result).toBe('done');
     expect(calls).toBe(2);

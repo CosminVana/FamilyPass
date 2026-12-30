@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using VanaCosmin.Family.Application.Account.Services;
 using VanaCosmin.Family.Domain.Entities;
 using VanaCosmin.Family.Persistence;
 using VanaCosmin.Family.UnitTests.TestHelpers;
@@ -190,6 +191,31 @@ public sealed class VaultEndpointsTests : IDisposable
         await ReadAsync(await SendAsync(eve, HttpMethod.Delete, $"/vaults/{vault.Id}"), HttpStatusCode.NotFound);
 
         Assert.IsTrue(await InDatabaseAsync(c => c.Vaults.AnyAsync(v => v.Id == vault.Id)));
+    }
+
+    [TestMethod]
+    public async Task The_owner_hands_the_vault_over_when_leaving_and_then_nothing_holds_their_account_back()
+    {
+        var ana = await RegisterAndSignInAsync("ana@example.com");
+        var ben = await RegisterAndSignInAsync("ben@example.com");
+        var vault = AddSharedVault(ana, new VaultSeeding.Member(ben.UserId, VaultPermission.Manage));
+        var before = await ReadAsync(await ana.Client.GetAsync($"/vaults/{vault.Id}"), HttpStatusCode.OK);
+        var metadata = CryptoBlobFactory.Create(256);
+        object HandOver(string rowVersion) => new { newOwnerUserId = ben.UserId, encryptedMetadata = metadata, keyVersion = 1, rowVersion };
+        var url = $"/vaults/{vault.Id}/members/me";
+
+        await ReadAsync(await SendAsync(ben, HttpMethod.Delete, $"/vaults/{vault.Id}/members/{ana.UserId}"), HttpStatusCode.BadRequest);
+        await ReadAsync(await SendAsync(ana, HttpMethod.Delete, url), HttpStatusCode.BadRequest);
+        await ReadAsync(await SendAsync(ana, HttpMethod.Delete, url, HandOver(Convert.ToBase64String(new byte[8]))), HttpStatusCode.Conflict);
+        await ReadAsync(await SendAsync(ana, HttpMethod.Delete, url, HandOver(before.GetProperty("rowVersion").GetString()!)), HttpStatusCode.NoContent);
+
+        await ReadAsync(await ana.Client.GetAsync($"/vaults/{vault.Id}"), HttpStatusCode.NotFound);
+        var after = await ReadAsync(await ben.Client.GetAsync($"/vaults/{vault.Id}"), HttpStatusCode.OK);
+        Assert.AreEqual(ben.UserId, after.GetProperty("ownerUserId").GetGuid());
+        CollectionAssert.AreEqual(metadata, after.GetProperty("encryptedMetadata").GetBytesFromBase64());
+        var blockers = await InDatabaseAsync(context =>
+            AccountDeletionBlockers.LoadAsync(context, ana.UserId, DateTime.UtcNow, CancellationToken.None));
+        Assert.DoesNotContain(vault.Id, blockers.OwnedVaultIds);
     }
 
     [TestMethod]

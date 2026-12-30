@@ -85,8 +85,8 @@ public class VaultsController : BaseController
     [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.BadRequest)]
     [ProducesResponseType((int)HttpStatusCode.NotFound)]
     [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.Conflict)]
-    public async Task<IActionResult> Leave(Guid id) =>
-        ToResult(await Mediator.SendAsync(new LeaveVaultCommand { VaultId = id }));
+    public async Task<IActionResult> Leave(Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] VaultHandOverDto? handOver) =>
+        ToResult(await Mediator.SendAsync(new LeaveVaultCommand { VaultId = id, HandOver = handOver }));
 
     [HttpPut("{id:guid}/members/me/key")]
     [ProducesResponseType((int)HttpStatusCode.NoContent)]

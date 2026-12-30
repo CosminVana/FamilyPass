@@ -57,7 +57,7 @@ public sealed partial class AuditCoverageTests
         ["CreateVaultCommand"] = ["VaultCreated"],
         ["DeleteVaultCommand"] = ["VaultDeleted"],
         ["InviteVaultMemberCommand"] = ["VaultMemberInvited"],
-        ["LeaveVaultCommand"] = ["VaultInvitationDeclined", "VaultLeft"],
+        ["LeaveVaultCommand"] = ["VaultInvitationDeclined", "VaultLeft", "VaultOwnershipTransferred"],
         ["RemoveVaultMemberCommand"] = ["VaultInvitationCancelled", "VaultMemberRemoved"],
         ["RotateVaultCommand"] = ["VaultKeyRotated"],
         ["UpdateOwnVaultKeyCommand"] = [],

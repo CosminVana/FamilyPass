@@ -31,6 +31,7 @@ export {
   openVerifiedGrant,
   verifyGrant,
 } from './grants';
+export { handOverCandidates, isVaultOwner } from './handOver';
 export {
   ACCESS_ENDS,
   type AccessEnd,

@@ -220,8 +220,12 @@ describe('Items', () => {
     renderItems();
 
     expect(await screen.findByText('Netflix')).toBeInTheDocument();
-    expect(titles()).toEqual(['Netflix']);
-    expect(screen.getByText("This item can't be opened")).toBeInTheDocument();
+    expect(titles()).toContain('Netflix');
+    expect(screen.queryByText('GitHub')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /This item can't be opened/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining(records[0].id),
+    );
   });
 
   it('copies a password from the list', async () => {

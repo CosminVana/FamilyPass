@@ -26,6 +26,7 @@ import { type PersonState, usePersonResolver } from '~/hooks/useContacts';
 import {
   type AccessChangeProblem,
   accessChangeProblem,
+  isVaultOwner,
   needsSecondManager,
   secondManagerCandidate,
 } from '~/hooks/useVaultMembers';
@@ -205,6 +206,7 @@ export const VaultPeople = ({
           {data.map((member) => {
             const issue = issues.get(member.userId.toLowerCase());
             const you = sameId(member.userId, currentUserId);
+            const editable = !!onChangeAccess && !isVaultOwner(vault, member.userId);
             const name = you ? t('vaultMemberYou', { name: nameOf(member) }) : nameOf(member);
             return (
               <ListItem
@@ -222,7 +224,7 @@ export const VaultPeople = ({
                         {t('vaultCancelInvitation')}
                       </Button>
                     )}
-                    {!onChangeAccess && (
+                    {!editable && (
                       <PermissionChip
                         permission={member.permission.toLowerCase() as 'view' | 'edit' | 'manage'}
                       />
@@ -267,15 +269,10 @@ export const VaultPeople = ({
                     </>
                   }
                   sx={{
-                    pr:
-                      member.status === 'Invited' && onCancelInvitation
-                        ? 12
-                        : onChangeAccess
-                          ? 0
-                          : 12,
+                    pr: member.status === 'Invited' && onCancelInvitation ? 12 : editable ? 0 : 12,
                   }}
                 />
-                {onChangeAccess && (
+                {editable && (
                   <Stack
                     direction="row"
                     alignItems="center"

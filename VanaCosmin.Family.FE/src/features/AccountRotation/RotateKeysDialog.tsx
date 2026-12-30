@@ -26,9 +26,11 @@ import {
 } from '~/features/MasterPassword';
 import { opensAccount } from '~/features/Unlock';
 import {
+  DamageList,
   RotationQuestionDialog,
   type RotationStopReason,
   useRotationQuestion,
+  type VaultDamage,
 } from '~/features/VaultRotation';
 import { useStepUp } from '~/hooks/useStepUp';
 import { toStrengthLevel } from '~/security/passwordStrength';
@@ -61,6 +63,7 @@ const STOP_TEXT: Record<RotationStopReason, string> = {
   rosterRefused: 'rotateKeysRosterRefused',
   notManager: 'rotateKeysNotManager',
   personalShared: 'rotateKeysPersonalShared',
+  damaged: 'rotateKeysDamaged',
 };
 
 const outcomeText = (outcome: Exclude<AccountRotationOutcome, { result: 'done' }>) => {
@@ -69,6 +72,8 @@ const outcomeText = (outcome: Exclude<AccountRotationOutcome, { result: 'done' }
       return STOP_TEXT[outcome.reason];
     case 'vaultUnavailable':
       return 'rotateKeysVaultUnavailable';
+    case 'accessDiffers':
+      return 'rotateKeysAccessDiffers';
     case 'conflict':
       return 'rotateKeysConflict';
     default:
@@ -90,7 +95,7 @@ export const RotateKeysDialog = ({ open, onClose }: Props) => {
   const { ask, question } = useRotationQuestion();
   const [stage, setStage] = useState<Stage>('explain');
   const [step, setStep] = useState<AccountRotationStep>('reading');
-  const [problem, setProblem] = useState<{ key: string; name?: string }>();
+  const [problem, setProblem] = useState<{ key: string; name?: string; damage?: VaultDamage }>();
   const [current, setCurrent] = useState('');
   const [currentWrong, setCurrentWrong] = useState(false);
   const [next, setNext] = useState('');
@@ -138,9 +143,11 @@ export const RotateKeysDialog = ({ open, onClose }: Props) => {
     const outcome = await dispatch(rotateAccountWithQuestions(next, ask, setStep));
     if (outcome.result === 'done') return;
     setStage('password');
+    const stopped = outcome.result === 'stopped' ? outcome : undefined;
     setProblem({
       key: outcomeText(outcome),
-      name: outcome.result === 'stopped' ? outcome.name : undefined,
+      name: stopped?.damage ? (stopped.damage.vaultName ?? t('vaultUnnamed')) : stopped?.name,
+      damage: stopped?.damage,
     });
   };
 
@@ -169,7 +176,10 @@ export const RotateKeysDialog = ({ open, onClose }: Props) => {
         {stage === 'password' && (
           <Stack spacing={2} sx={{ pt: 1 }}>
             {problem && (
-              <Alert severity="error">{t(problem.key, { name: problem.name ?? '' })}</Alert>
+              <Alert severity="error">
+                {t(problem.key, { name: problem.name ?? '' })}
+                {problem.damage && <DamageList damage={problem.damage} />}
+              </Alert>
             )}
             <PasswordField
               mono

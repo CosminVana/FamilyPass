@@ -127,7 +127,7 @@ export const Items = () => {
   const currentUserId = unlocked ? keyRing.userId : undefined;
   const { trash, restore } = useItemTrash();
   const { setFavorite } = useItemFavorite();
-  const [trashing, setTrashing] = useState<VaultItem>();
+  const [trashing, setTrashing] = useState<DecryptedItem>();
   const [notice, setNotice] = useState<Notice | undefined>(() => {
     const key = noticeKey(location.state as unknown);
     return key ? { severity: 'warning', text: t(key) } : undefined;
@@ -173,7 +173,9 @@ export const Items = () => {
         confirmBtnLabel={t('itemMoveToTrash')}
         confirmBtnColor="error"
       >
-        {t('itemTrashConfirm', { title: trashing?.payload.title })}
+        {trashing && isDamaged(trashing)
+          ? t('itemDamagedTrashConfirm')
+          : t('itemTrashConfirm', { title: trashing?.payload.title })}
       </ConfirmationDialog>
       <AppSnackbar
         open={!!notice}
@@ -281,9 +283,16 @@ export const Items = () => {
       title={current ? t('itemDamagedTitle') : t('itemNotFoundTitle')}
       description={current ? t('itemDamagedText') : t('itemNotFoundText')}
       actions={
-        <Button component={Link} to={`/items${search}`} variant="outlined">
-          {t('itemBackToList')}
-        </Button>
+        <>
+          <Button component={Link} to={`/items${search}`} variant="outlined">
+            {t('itemBackToList')}
+          </Button>
+          {current && currentVault && currentVault.permission !== 'View' && (
+            <Button color="error" variant="outlined" onClick={() => setTrashing(current)}>
+              {t('itemMoveToTrash')}
+            </Button>
+          )}
+        </>
       }
     />
   );

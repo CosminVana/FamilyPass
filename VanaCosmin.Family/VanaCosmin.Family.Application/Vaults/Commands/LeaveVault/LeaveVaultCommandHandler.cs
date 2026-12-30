@@ -3,8 +3,10 @@ using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Audit;
+using VanaCosmin.Family.Application.Shared.Email;
 using VanaCosmin.Family.Application.Shared.Services;
 using VanaCosmin.Family.Application.Shared.Services.Interfaces;
+using VanaCosmin.Family.Application.Vaults.Dto;
 using VanaCosmin.Family.Application.Vaults.Services;
 using VanaCosmin.Family.Domain.Entities;
 
@@ -37,6 +39,10 @@ public class LeaveVaultCommandHandler(
             var vault = await applicationDbContext.Vaults.SingleAsync(v => v.Id == member.VaultId, cancellationToken);
             if (vault.Type == VaultType.Personal)
                 return Failed(VaultErrors.OwnerCannotLeave);
+            if (vault.OwnerUserId == userId && request.HandOver is null)
+                return Failed(VaultErrors.OwnerHandsOver);
+            if (request.HandOver is not null && await HandOverAsync(vault, request.HandOver, userId, cancellationToken) is { } refused)
+                return refused;
             if (member.Permission == VaultPermission.Manage && member.Status == VaultMemberStatus.Active && member.ExpiresAt is null
                 && await VaultRosters.WouldLoseLastManagerAsync(applicationDbContext.VaultMembers, vault.Id, userId, now, cancellationToken,
                     keepOneManager: vault.Type == VaultType.Family))
@@ -52,12 +58,44 @@ public class LeaveVaultCommandHandler(
         }
         catch (DbUpdateConcurrencyException)
         {
-            return CommandResponse.Failed([new ValidationFailure(VaultErrors.ConflictKey, VaultErrors.Conflict)]);
+            return Conflict();
         }
 
         return CommandResponse.Ok();
     }
 
-    private static CommandResponse Failed(string message) =>
-        CommandResponse.Failed([new ValidationFailure(nameof(LeaveVaultCommand.VaultId), message)]);
+    private async Task<CommandResponse?> HandOverAsync(Vault vault, VaultHandOverDto handOver, Guid userId, CancellationToken cancellationToken)
+    {
+        if (vault.OwnerUserId != userId)
+            return Failed(VaultErrors.NotOwner);
+        if (!vault.RowVersion.AsSpan().SequenceEqual(handOver.RowVersion) || handOver.KeyVersion != vault.CurrentKeyVersion)
+            return Conflict();
+
+        var newOwner = await applicationDbContext.VaultMembers
+            .AsNoTracking()
+            .Where(m => m.VaultId == vault.Id
+                && m.UserId == handOver.NewOwnerUserId
+                && m.UserId != userId
+                && m.Permission == VaultPermission.Manage
+                && m.Status == VaultMemberStatus.Active
+                && m.ExpiresAt == null)
+            .Select(m => new { m.UserId, m.User.Email })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (newOwner is null)
+            return Failed(VaultErrors.NewOwner, nameof(VaultHandOverDto.NewOwnerUserId));
+
+        vault.OwnerUserId = newOwner.UserId;
+        vault.EncryptedMetadata = handOver.EncryptedMetadata;
+        await auditService.LogAsync(AuditAction.VaultOwnershipTransferred, AuditTargetType.Vault, vault.Id,
+            new VaultMemberAuditDetails(newOwner.UserId, nameof(VaultPermission.Manage)), userId, cancellationToken);
+        if (newOwner.Email is not null)
+            emailService.Enqueue(EmailTemplates.VaultOwnershipReceived(newOwner.Email));
+        return null;
+    }
+
+    private static CommandResponse Conflict() =>
+        CommandResponse.Failed([new ValidationFailure(VaultErrors.ConflictKey, VaultErrors.Conflict)]);
+
+    private static CommandResponse Failed(string message, string key = nameof(LeaveVaultCommand.VaultId)) =>
+        CommandResponse.Failed([new ValidationFailure(key, message)]);
 }

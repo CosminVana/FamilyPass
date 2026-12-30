@@ -1,3 +1,6 @@
+export type { VaultDamage } from './damage';
+export { DamagedVaultDialog } from './DamagedVaultDialog';
+export { DamageList } from './DamageList';
 export { FinishRemovalDialog } from './FinishRemovalDialog';
 export { previewRemoval, type RemovalPreview } from './preview';
 export { openRememberedState } from './rememberedState';

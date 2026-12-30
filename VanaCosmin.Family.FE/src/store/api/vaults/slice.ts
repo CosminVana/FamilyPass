@@ -75,6 +75,16 @@ export type UpdateVaultRosterInput = VaultRosterInput & { vaultId: string };
 
 export type RemoveVaultMemberInput = { vaultId: string; userId: string; roster?: VaultRosterInput };
 
+export type LeaveVaultInput = {
+  vaultId: string;
+  handOver?: {
+    newOwnerUserId: string;
+    encryptedMetadata: string;
+    keyVersion: number;
+    rowVersion: string;
+  };
+};
+
 export type UpdateVaultMemberInput = VaultRosterInput & {
   vaultId: string;
   userId: string;
@@ -220,9 +230,13 @@ export const endpoints = (builder: ApiEndpointBuilder) => ({
     query: (vaultId) => ({ url: `/vaults/${vaultId}/members/me/accept`, method: 'POST' }),
     invalidatesTags: ['Vaults'],
   }),
-  leaveVault: builder.mutation<void, string>({
-    query: (vaultId) => ({ url: `/vaults/${vaultId}/members/me`, method: 'DELETE' }),
-    invalidatesTags: (_result, _error, vaultId) => [
+  leaveVault: builder.mutation<void, LeaveVaultInput>({
+    query: ({ vaultId, handOver }) => ({
+      url: `/vaults/${vaultId}/members/me`,
+      method: 'DELETE',
+      body: handOver,
+    }),
+    invalidatesTags: (_result, _error, { vaultId }) => [
       'Vaults',
       { type: 'VaultMembers', id: vaultId },
     ],

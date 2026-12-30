@@ -61,6 +61,7 @@ public enum AuditAction
     ItemsExported = 56,
     AccountDeleted = 57,
     VaultRosterUpdated = 58,
+    VaultOwnershipTransferred = 59,
 }
 
 public enum AuditTargetType

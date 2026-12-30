@@ -11,7 +11,13 @@ import {
 } from '~/crypto';
 import { decryptContactsData, encryptContactsData } from '~/hooks/useContacts';
 import { summarizeVault } from '~/hooks/useVaultSummaries';
-import { api, type RotateVaultInput, type VaultMemberResponse, type VaultResponse } from '~/store';
+import {
+  api,
+  type RotateVaultInput,
+  type VaultMemberResponse,
+  type VaultResponse,
+  type VaultRotationSnapshotResponse,
+} from '~/store';
 import {
   makeTestAccount,
   TEST_OTHER_USER_ID,
@@ -26,6 +32,7 @@ import { makeTestVault } from '~/test/items';
 import { rotateVault } from '../rotateVault';
 
 const CAROL_ID = 'cccccccc-0000-4000-8000-000000000003';
+const DAMAGED_ITEM_ID = 'dddddddd-0000-4000-8000-000000000004';
 const alice = () => makeTestAccount();
 const bob = () => makeTestAccount('bob', TEST_OTHER_USER_ID);
 const carol = () => makeTestAccount('carol', CAROL_ID);
@@ -65,6 +72,7 @@ let served: VaultResponse;
 let stores: boolean;
 let failingReads: number;
 let contactsBlob: string;
+let storedItems: VaultRotationSnapshotResponse['items'];
 
 const pin = (account: TestAccount): [string, PinnedContact] => [
   account.userId,
@@ -99,6 +107,7 @@ beforeEach(async () => {
   conflicts = 0;
   stores = true;
   failingReads = 0;
+  storedItems = [];
   serveContacts();
   const { vault } = makeTestVault({
     roster: [entry(alice(), 'manage'), entry(bob(), 'edit'), entry(carol(), 'edit')],
@@ -119,7 +128,7 @@ beforeEach(async () => {
     encryptedMetadata: served.encryptedMetadata,
     encryptedRoster: served.encryptedRoster,
     members: listed,
-    items: [],
+    items: storedItems,
     folders: [],
   }));
   stub(api.endpoints.userKeys, (id: string) => publicKeysOf(people.get(id)!));
@@ -193,6 +202,35 @@ describe('rotating after a removal', () => {
     );
     expect(roster.members.map((member) => member.userId)).toEqual([TEST_USER_ID, CAROL_ID]);
     expect(roster.removed).toEqual([{ userId: TEST_OTHER_USER_ID, keyVersion: 1 }]);
+  });
+});
+
+describe('a vault with something that does not open', () => {
+  it('sends nothing, keeps the key and names what is damaged', async () => {
+    listed = [row(TEST_USER_ID, 'Alice'), row(CAROL_ID, 'Carol')];
+    const garbage = btoa('x'.repeat(80));
+    storedItems = [
+      {
+        id: DAMAGED_ITEM_ID,
+        revision: 1,
+        encryptedItemKey: garbage,
+        itemKeyVaultKeyVersion: 1,
+        encryptedPayload: garbage,
+        deletedAt: null,
+        revisions: [],
+      },
+    ];
+
+    const outcome = await dispatch(rotateVault(TEST_VAULT_ID, { removed: [TEST_OTHER_USER_ID] }));
+
+    expect(outcome).toMatchObject({
+      result: 'stopped',
+      reason: 'damaged',
+      damage: { vaultId: TEST_VAULT_ID, items: [{ id: DAMAGED_ITEM_ID }] },
+    });
+    expect(sent).toEqual([]);
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 1)).toBe(true);
+    expect(keyRing.hasVaultKey(TEST_VAULT_ID, 2)).toBe(false);
   });
 });
 

@@ -80,6 +80,7 @@ export type {
   ConfirmVaultMemberInput,
   CreateVaultInput,
   InviteVaultMemberInput,
+  LeaveVaultInput,
   RemoveVaultMemberInput,
   RotateVaultInput,
   UpdateOwnVaultKeyInput,

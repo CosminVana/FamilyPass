@@ -93,7 +93,7 @@ export function useVaultMemberActions() {
   const decline = useCallback(
     async (vaultId: string): Promise<MemberActionResult> => {
       try {
-        await leave(vaultId).unwrap();
+        await leave({ vaultId }).unwrap();
         dispatch(forgetKnownVault(vaultId)).catch(() => undefined);
         return 'done';
       } catch (error) {

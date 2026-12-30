@@ -20,6 +20,7 @@ import {
   metadataMatches,
   type OpenedRoster,
   openRoster,
+  ownAccessDiffers,
   rememberVersions,
   type RemovedMember,
   type RosterMember,
@@ -164,6 +165,7 @@ export function summarizeVault(vault: VaultResponse): VaultSummary {
 
   if (!metadataMatches(vault, metadata)) return { ...summary, problem: 'mismatch' };
   const { members: roster, removed, history } = opened;
+  if (ownAccessDiffers(vault, roster, new Date())) return { ...summary, problem: 'accessDiffers' };
   rememberVersions(
     vault,
     keyRing.vaultKeyHash(vault.id, vault.currentKeyVersion),

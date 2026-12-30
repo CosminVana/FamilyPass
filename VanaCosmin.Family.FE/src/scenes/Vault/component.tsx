@@ -47,8 +47,9 @@ import {
 } from '~/features/VaultData';
 import { DeleteVaultDialog, RenameVaultDialog } from '~/features/VaultForm';
 import { isPendingProblem, SealedKeyActions, VaultProblemAlert } from '~/features/VaultIntegrity';
-import { VaultPeople } from '~/features/VaultPeople';
+import { HandOverDialog, VaultPeople } from '~/features/VaultPeople';
 import {
+  DamagedVaultDialog,
   FinishRemovalDialog,
   previewRemoval,
   type RemovalPreview,
@@ -59,6 +60,7 @@ import {
   rotationStopText,
   saveRemovalReport,
   useVaultRotation,
+  type VaultDamage,
 } from '~/features/VaultRotation';
 import { familyCandidates } from '~/hooks/useFamilies';
 import { useFolders } from '~/hooks/useFolders';
@@ -66,6 +68,7 @@ import { useKeyRingUnlocked } from '~/hooks/useKeyRingUnlocked';
 import { useVaultActions } from '~/hooks/useVaultActions';
 import {
   isOnlyManager,
+  isVaultOwner,
   type MemberActionResult,
   recordDepartures,
   useVaultMemberActions,
@@ -155,13 +158,14 @@ export const Vault = () => {
   const currentUserId = unlocked ? keyRing.userId : undefined;
   const { vaults, blocked, isLoading } = useVaultSummaries();
   const data = useAllDecryptedItems();
-  const { rename, remove } = useVaultActions();
+  const { rename, remove, handOver } = useVaultActions();
   const { changeAccess, removeMember, leave } = useVaultMemberActions();
   const { rotate, progress, question } = useVaultRotation();
   const [removing, setRemoving] = useState<VaultMemberResponse>();
   const [leaving, setLeaving] = useState(false);
   const [finishing, setFinishing] = useState<RemovalPreview>();
   const [preparing, setPreparing] = useState(false);
+  const [damage, setDamage] = useState<VaultDamage>();
   const [noticeName, setNoticeName] = useState<string>();
   const location = useLocation();
   const [notice, setNotice] = useState(() => noticeKey(location.state as unknown));
@@ -266,10 +270,7 @@ export const Vault = () => {
   const readable = mine.filter(isOk);
   const damaged = mine.filter(isDamaged);
   const itemCount = data.isLoading ? undefined : mine.length;
-  const owner =
-    vault.ownerUserId && currentUserId && vault.ownerUserId.toLowerCase() === currentUserId
-      ? t('vaultOwnerYou')
-      : undefined;
+  const isOwner = isVaultOwner(vault, currentUserId);
 
   const items = (
     <ItemList
@@ -294,6 +295,11 @@ export const Vault = () => {
   const nameOf = (member: VaultMemberResponse) => member.displayName?.trim() || member.email;
   const leaveBlocked =
     !!familyId && !!currentUserId && isOnlyManager(vaultMembers ?? [], currentUserId, new Date());
+  const leaveDescription = leaveBlocked
+    ? 'familyVaultLeaveBlocked'
+    : isOwner
+      ? 'vaultLeaveOwnerDescription'
+      : 'vaultLeaveDescription';
   const candidates =
     familyId && canManage && familyMembers && vaultMembers
       ? familyCandidates(
@@ -310,6 +316,10 @@ export const Vault = () => {
       peopleLosingAccess(vault, vaultMembers, new Date()).length > 0);
 
   const showStop = (outcome: Exclude<RotationOutcome, { result: 'done' }>) => {
+    if (outcome.result === 'stopped' && outcome.damage) {
+      setDamage(outcome.damage);
+      return;
+    }
     const message = rotationNotice(outcome);
     setNoticeName(message.name);
     setNotice(message.key);
@@ -368,9 +378,9 @@ export const Vault = () => {
     if (member) await removePerson(member);
   };
 
-  const confirmLeave = async () => {
+  const confirmLeave = async (newOwnerUserId?: string) => {
     setLeaving(false);
-    const result = await leave(vault.id);
+    const result = newOwnerUserId ? await handOver(vault, newOwnerUserId) : await leave(vault.id);
     if (result === 'done') {
       void navigate('/vaults', { replace: true, state: { notice: 'vaultLeft' } });
       return;
@@ -435,7 +445,7 @@ export const Vault = () => {
             <SettingRow
               icon={<LogoutRounded />}
               title={t('vaultLeaveTitle')}
-              description={t(leaveBlocked ? 'familyVaultLeaveBlocked' : 'vaultLeaveDescription')}
+              description={t(leaveDescription)}
               action={
                 <Button
                   variant="outlined"
@@ -578,7 +588,7 @@ export const Vault = () => {
                   {t('familyVaultOf', { name: family.name })}
                 </MuiLink>
               )}
-              {owner && <Typography variant="body2">{owner}</Typography>}
+              {isOwner && <Typography variant="body2">{t('vaultOwnerYou')}</Typography>}
               {itemCount !== undefined && (
                 <Typography variant="body2">
                   {t('vaultItemsCount', { count: itemCount })}
@@ -671,6 +681,7 @@ export const Vault = () => {
       </AppSnackbar>
       {progress && <RotationProgressDialog itemCount={progress.itemCount} />}
       {question && <RotationQuestionDialog {...question} />}
+      {damage && <DamagedVaultDialog damage={damage} onClose={() => setDamage(undefined)} />}
       {finishing && (
         <FinishRemovalDialog
           preview={finishing}
@@ -689,7 +700,14 @@ export const Vault = () => {
           {t('vaultRemoveConfirm', { name: nameOf(removing) })}
         </ConfirmationDialog>
       )}
-      {leaving && (
+      {leaving && isOwner && (
+        <HandOverDialog
+          vault={vault}
+          onCancel={() => setLeaving(false)}
+          onConfirm={(newOwnerUserId) => void confirmLeave(newOwnerUserId)}
+        />
+      )}
+      {leaving && !isOwner && (
         <ConfirmationDialog
           open
           confirmBtnColor="error"

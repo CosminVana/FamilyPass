@@ -583,7 +583,7 @@ Nothing to do as a user. Every change you make (items, folders, vaults, settings
 *Screens: none (data layer for V1, V3, V4) · SECURITY-GUIDE.md: 5.2–5.4, 6.2 (Items, ItemRevisions), 7.4, 8.1*
 
 #### How to use
-Nothing to do as a user. This is the storage and permission layer behind the item screens. What you notice: if one item is damaged, only that item shows "This item can't be opened"; the rest of the list works.
+Nothing to do as a user. This is the storage and permission layer behind the item screens. What you notice: if one item is damaged, only that item shows "This item can't be opened"; the rest of the list works. Open it and tap **Move to trash** to get rid of it (Edit or Manage). From the trash you can delete it for good.
 
 #### How it works behind
 - **Keys:** each item has a random 256-bit IK. The payload JSON (5.4) is padded to a multiple of 256 bytes (`sodium_pad`) and encrypted with XChaCha20-Poly1305 under IK, AAD `fam/v1/item/{itemId}/{revision}`. IK is wrapped under the vault's current VK, AAD `fam/v1/ik/{vaultId}/{itemId}/{vkVersion}`. Blob format: `0x01 ‖ 24-byte nonce ‖ ciphertext ‖ 16-byte tag`; the AEAD's associated data is the version byte plus the AAD string. The client generates the item ID (UUID v4) because it is part of the AAD.
@@ -671,7 +671,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 2. The **Versions** list shows the **Current** version and earlier ones, each with who ("You" or "Another member"), when, and a summary such as "Password changed", "Website added" or "Item created". "We keep the last 10 versions."
 3. Click a version to see its full content. Secrets are masked, with reveal and copy.
 4. To go back to an old version, click **Restore this version** and confirm. It is saved as a new current version; nothing is lost.
-5. View-only members see the history but not Restore. A damaged version shows "Can't be opened" and can't be restored.
+5. View-only members see the history but not Restore. A damaged version shows "Can't be opened" and can't be restored. Moving the item to another vault and back clears its whole history, damaged versions included.
 
 #### How it works behind
 - **API:** `GET /vaults/{vaultId}/items/{id}/revisions` (the vault in the URL authorizes the call). View permission via `IVaultAccessService`; non-member, pending/expired member or an item outside that vault → 404. Returns the earlier versions only (`revision`, `encryptedPayload`, `createdByUserId`, `createdAt`), newest first. Also works for trashed items.
@@ -782,7 +782,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 3. S1 groups your vaults: **Personal** (marked "Can't be shared."), **Shared vaults**, and one section per family. Each row shows the colour, item count, number of people, and your permission. Managers also see **Removal not finished** when a key change is pending, or when the member list still has someone the server no longer counts.
 4. Open a vault (S2) to see its **Items** and **People**. On large screens they are side by side.
 5. Managers can rename the vault from **Vault actions → Rename**. They can delete it with **Delete vault**, which asks you to type the vault's name (or "delete" if it has no name). The app then returns to S1 with "Vault deleted.".
-6. If a vault fails its security checks, S1 lists it as **Vault that can't be opened**. S2 then shows only the warning (for example "The server sent an older version of this vault…").
+6. If a vault fails its security checks, S1 lists it as **Vault that can't be opened**. S2 then shows only the warning (for example "The server sent an older version of this vault…" or "The server gives you different access to this vault than its member list…").
 
 #### How it works behind
 - **Client (S3):** generates the vault ID and a random 256-bit VK (version 1). It encrypts the metadata `{name, icon, colour, type: "shared", owner: userId}` under VK with AAD `fam/v1/meta/{vaultId}/1`. It encrypts the roster (only the creator: `manage` plus their own fingerprint, signed by the creator) with AAD `fam/v1/roster/{vaultId}/1/1`. It wraps VK under the creator's AK with AAD `fam/v1/vk/{vaultId}/1/{userId}`. Everything is padded to 256 bytes.
@@ -846,11 +846,12 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 2. To set or change an end date, tap the row's **No end date** / **Until {date}** button. In "When does {name}'s access end?" choose Never, After 1 day, After 1 week, After 30 days or On a date, then **Save**.
 3. When a vault with other people has only one manager, a banner nudges: "This vault has only one manager… Make someone else a manager too."
 4. The last enduring manager cannot step down or get an end date while others remain: "You're the only manager. Make someone else a manager first."
-5. **View/Edit members** see only their own permission chip. They get no selects, no **Remove** and no **Add person**.
-6. When an end date passes, the person loses access at once. The managers get an email ("Someone's access to a shared vault ended") and then finish the key change.
+5. **The owner of a shared vault** always manages it. Their row shows only a chip: nobody can change their permission, set an end date or remove them.
+6. **View/Edit members** see only their own permission chip. They get no selects, no **Remove** and no **Add person**.
+7. When an end date passes, the person loses access at once. The managers get an email ("Someone's access to a shared vault ended") and then finish the key change.
 
 #### How it works behind
-- **API:** `PUT /vaults/{id}/members/{userId} { permission, expiresAt?, encryptedRoster, rosterVersion }` needs Manage and the auth key. The permission, the access end and the new roster (which records the new permission and access end) are saved together. The roster version must be exactly +1, otherwise 409. An end date in the past returns 400. A personal vault's owner cannot be changed.
+- **API:** `PUT /vaults/{id}/members/{userId} { permission, expiresAt?, encryptedRoster, rosterVersion }` needs Manage and the auth key. The permission, the access end and the new roster (which records the new permission and access end) are saved together. The roster version must be exactly +1, otherwise 409. An end date in the past returns 400. The owner of a personal or shared vault must stay a manager without an end date, else 400.
 - **Last-manager rule** (`VaultRosters.WouldLoseLastManagerAsync`): a vault with other unexpired people must keep at least one **enduring manager**: `Manage`, `Active` and no end date. For family vaults this applies even when nobody else is in the vault. The client mirrors the rule (`accessChangeProblem`) to explain it before sending.
 - **Expiry on every request:** `IVaultAccessService` treats a row with `ExpiresAt <= now` as absent. The person gets 404 on the next request, even before any clean-up.
 - **Background job:** `VaultAccessExpiryJob`, run every 5 minutes by `VaultAccessExpiryHostedService`, with no user and no auth key (allowed by 7.16). For each expired row it:
@@ -870,11 +871,13 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 1. **Manager removes someone:** on S2 tap **Remove** on their row. Confirm "Remove {name}? They lose access at once. Your device then gives the vault a new key…".
 2. A dialog that can't be closed shows "Changing the vault key", "Re-encrypting N items".
 3. S8 ("After removing someone") then says "{name} had access to these N items. Change these passwords at the actual services." It lists the items (with **Open website** and an **In the trash** marker). Tap **Done**. The list exists only in memory. After a reload or lock it says "This list is no longer available".
-4. **Member leaves:** in the **Vault** section of S2 tap **Leave** and confirm. The last enduring manager is refused: "You can't leave yet. Make someone else a manager first."
+4. **Member leaves:** in the **Vault** section of S2 tap **Leave** and confirm. The last enduring manager of a family vault can't leave: "You're the only manager, and a family vault always needs one…".
+   **The owner of a shared vault** gets "Hand over "{name}" and leave?" instead. They pick the **New owner** from the other managers without an end date and tap **Hand over and leave**. If there is nobody to pick, the dialog says to make someone a manager first or delete the vault. The new owner gets an email.
 5. If the key change didn't happen yet (someone left, expired, declined an invitation, or a removal stopped halfway), S2 shows a banner. Managers see **Finish removing**. It first shows "Will get the new key: …" and "Will lose access: …", and starts after **Change the key**. Members read "The vault gets a new key as soon as a manager finishes it." S1 shows **Removal not finished** to managers.
 6. If the rotation finds a problem it stops. Examples: "Stopped: {name} is listed by the server but wasn't added by a manager…", "Stopped: the server still lists {name}, although they were removed or their access ended…" and "Stopped: the server sent an older version of this vault…". No new key is sent.
-   If your app has never seen the keys of someone who would get the new key, it asks: **Compare fingerprints**, keep them, or remove them. If their fingerprint changed, you can compare or remove them. **Rotate all keys** asks the same.
-7. The app then reads the vault again. If that doesn't show the new key, it says "The server said the new key was saved, but reading the vault again didn't confirm it…" instead of finishing.
+   If your app has never seen the keys of someone who would get the new key, it asks: **Compare fingerprints**, keep them, or remove them. If their fingerprint changed, you can compare or remove them. The owner of a shared vault can't be removed, so for them that choice is missing. **Rotate all keys** asks the same.
+7. If anything in the vault can't be opened, the key isn't changed and nothing in the vault is touched. "The vault key wasn't changed" lists what is damaged, with a link and a way to solve each one: items, items in the trash, older versions and folder names. There is no way to continue without solving them. The vault keeps working, and the banner stays until the key is changed.
+8. After a key change, the app reads the vault again. If that doesn't show the new key, it says "The server said the new key was saved, but reading the vault again didn't confirm it…" instead of finishing.
 
 #### How it works behind
 - **Removal API:** `DELETE /vaults/{id}/members/{userId}` needs Manage. The client sends the roster with the person moved to `removed` (`removeFromVault`). The roster is optional: after a 409 the client repeats the removal without it, and the rotation brings it. `DELETE /vaults/{id}/members/me` is leave. Both use `VaultMemberRemoval`:
@@ -884,14 +887,19 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - the other active managers get an email ("Someone left a shared vault");
   - `RotationPending` is set only if the person was `Active`. The client changes the key after every removal, whatever the status.
 - **Unfinished removals (client):** `hasUnfinishedRemoval` and `peopleLosingAccess` compare the roster with the server's list, so the banner shows even when `RotationPending` is false. `previewRemoval` prepares the names for the confirmation. `recordDepartures` moves people the server no longer lists to `removed`, from `useVaultKeyDelivery` and S2.
-- **Removal rules:** a manager can't remove themselves (use leave). Nobody can leave a personal vault. A shared vault's `OwnerUserId` stays when its owner leaves.
+- **Removal rules:** a manager can't remove themselves (use leave). Nobody can leave a personal vault, and nobody can remove the owner of a shared vault (400).
+- **Handing over a shared vault:** the owner's `DELETE /vaults/{id}/members/me` needs a body `{ newOwnerUserId, encryptedMetadata, keyVersion, rowVersion }`, else 400, also when nobody else is in the vault. Only the owner may send it.
+  - The client offers the managers that both the server and the roster list without an end date (`handOverCandidates`), and encrypts the metadata with the new `owner` (`buildHandOver`).
+  - The server checks that the new owner is an `Active` manager without an end date. A stale row version or key version returns 409.
+  - `OwnerUserId`, the metadata and the removal are saved together. Leaving or removing someone always writes a shared vault's row, so two requests at the same moment can't leave it with an owner who isn't in it: the second one gets 409.
+  - The new owner gets the email `VaultOwnershipReceived`. Audit: `VaultOwnershipTransferred` (59) and `VaultLeft`.
 - **Rotation (client, `features/VaultRotation`, main thread):**
   1. `GET /vaults/{id}/rotation` (Manage) returns every item (trash included) with all revisions, the folders, metadata, roster and members in one read.
   2. The client generates VK n+1. Every item gets a **new IK**. The payload and every revision are re-encrypted with AAD `fam/v1/item/{itemId}/{revision}`. Each IK is wrapped with `fam/v1/ik/{vaultId}/{itemId}/{n+1}`.
   3. Folder names, metadata and the roster (removed people move to its `removed` list, and you sign it) are re-encrypted.
   4. The new VK is wrapped for each `Active` member: your own copy under AK, the others sealed and signed as in the vault invite flow.
   5. The client stops if the server lists someone the roster lacks, someone who was removed or whose access end passed, or key holders other than the ones confirmed in **Finish removing** (`memberListStop`). It also stops if a key holder's fingerprint doesn't match the roster or your pins, when a personal vault lists anyone else, or when the roster's signature is refused. For a key holder without a pin, or with a changed one, the stop carries a question; `rotateWithQuestions` asks it, applies the answer and starts again.
-  6. A blob that doesn't open (already damaged, or not under the current key version) is kept as it was.
+  6. `findDamage` opens every blob before a new key exists. If one doesn't open (damaged, or not under the current key version), the rotation stops with the reason `damaged` and a `VaultDamage`: the affected items, folders and vault details. `DamagedVaultDialog` shows them, using `damageLines`. A payload that opens but has an unknown format is carried over as it is.
   7. Before building, `openRememberedState` stops on an older state or another key than the devices remember. **Rotate all keys** does the same for every vault. After the server's answer, `confirmRotation` reads the vault again (up to 3 times) and `saveKnownVaults` records the new versions and key hash.
 - **`POST /vaults/{id}/rotate`** (Manage). This endpoint alone accepts up to 20 MiB. In one transaction it checks that:
   - `expectedKeyVersion` is current and `newKeyVersion` is current + 1;
@@ -1215,7 +1223,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - Re-encrypts the pinned contacts and the recorded vaults under AK', with the new versions of the vaults it rotates.
   - Re-wraps the user's own copy of the VK of every vault they don't manage under AK'. This happens inside the key ring, so VKs never leave it.
   - Fully rotates every vault the user **manages** with the vault key rotation engine: new VK and new IKs, and the own roster entry gets the new fingerprint.
-- **Client stops before sending (nothing sent)** if a vault key can't be opened on this device, if a member of a managed vault fails the 7.6 key checks, or if the contacts are missing, older than this device has seen or don't open.
+- **Client stops before sending (nothing sent)** if a vault key can't be opened on this device, if the server gives the user another access to a vault than its member list (`ownAccessDiffers`), if a member of a managed vault fails the 7.6 key checks, if anything in a managed vault doesn't open (the dialog lists what, as for a single vault), or if the contacts are missing, older than this device has seen or don't open.
 - **API:** `POST /account/keys/rotate`.
   - Needs `[RequiresStepUp]`, the **current** AuthK in `X-Auth-Key`, and the new AuthK' in the body. Request limit 64 MiB.
   - **Shape checks:** 32-byte keys, 73-byte wraps, KDF range.
@@ -1274,8 +1282,8 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 #### How to use
 1. Go to **Settings → Delete account** (`/settings/delete-account`). A warning explains that your account, keys and My vault are deleted, and that you leave every vault and family.
 2. Under **First, take care of your vaults**, work through the checklist. Each open step lists what is left:
-   - **Delete the shared vaults you own:** **Delete vault**, then confirm.
-   - **Leave the other vaults:** **Leave**, or **Decline** an invitation you haven't answered. Where you are the only manager, **Review** takes you to the vault so you can make someone else a manager first.
+   - **Hand over or delete the shared vaults you own:** **Hand over** opens the same dialog as leaving the vault. It is shown when other people are in the vault. **Delete vault** deletes it for everyone, after a confirmation.
+   - **Leave the other vaults:** **Leave**, or **Decline** an invitation you haven't answered. Where you are the only manager of a family vault, **Review** takes you to the vault so you can make someone else a manager first.
    - **Hand over the families you own:** **Transfer** ownership, or **Delete family** when nobody else is in it. Both links lead to F8.
    - **Delete My vault:** done by the final button. A link offers an export first.
 3. Under **Then confirm**, type your email and tick **I understand this can't be undone**. Click **Delete account**.

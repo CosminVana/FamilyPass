@@ -126,6 +126,11 @@ public static class EmailTemplates
         $"{memberName} is no longer a member of a vault you manage. Open {ProductName} to finish removing them: your device then changes the vault's key.",
         footer: "They may still remember what they saw. Change shared passwords at the actual services if needed.");
 
+    public static EmailMessage VaultOwnershipReceived(string to) => Build(to,
+        "You are now the owner of a shared vault",
+        $"The owner of a vault you manage left it and handed it over to you. Open {ProductName} to see it.",
+        footer: "As the owner you can't be removed from the vault. When you leave it, you hand it over to another manager.");
+
     public static EmailMessage FamilyInvitationAccepted(string to, string memberName, string familyName) => Build(to,
         $"{memberName} joined the family \"{familyName}\"",
         $"{memberName} accepted your invitation to the family \"{familyName}\". Open {ProductName}: it asks you to confirm before it adds them to the vaults you chose when you invited them.",

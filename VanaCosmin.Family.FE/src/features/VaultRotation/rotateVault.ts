@@ -9,6 +9,7 @@ import { acceptedRoster, rememberVersions } from '~/hooks/useVaultSummaries';
 import { api, type ThunkResult, type VaultRotationSnapshotResponse } from '~/store';
 
 import { confirmRotation } from './confirmRotation';
+import type { VaultDamage } from './damage';
 import { openRememberedState } from './rememberedState';
 import {
   buildRotation,
@@ -25,17 +26,24 @@ export interface StoppedRotation {
   reason: RotationStopReason;
   name: string;
   question?: RotationQuestion;
+  damage?: VaultDamage;
 }
 
-export const stoppedBy = ({ reason, personName, question }: RotationStop): StoppedRotation => ({
+export const stoppedBy = ({
+  reason,
+  personName,
+  question,
+  damage,
+}: RotationStop): StoppedRotation => ({
   result: 'stopped',
   reason,
   name: personName,
   ...(question ? { question } : {}),
+  ...(damage ? { damage } : {}),
 });
 
 export type RotationOutcome =
-  | { result: 'done'; report: ReportItem[]; unreadable: number }
+  | { result: 'done'; report: ReportItem[] }
   | StoppedRotation
   | { result: 'unconfirmed' }
   | { result: Exclude<MemberActionResult, 'done'> };
@@ -160,5 +168,5 @@ export const rotateVault =
         () => undefined,
       );
       if (!confirmed) return { result: 'unconfirmed' };
-      return { result: 'done', report: built.report, unreadable: built.unreadable };
+      return { result: 'done', report: built.report };
     });

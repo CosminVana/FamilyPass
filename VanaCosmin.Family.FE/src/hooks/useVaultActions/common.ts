@@ -16,7 +16,7 @@ import {
 } from '~/crypto';
 import { ownFingerprint } from '~/hooks/useContacts';
 import type { VaultIcon, VaultSummary } from '~/hooks/useVaultSummaries';
-import type { CreateVaultInput } from '~/store';
+import type { CreateVaultInput, LeaveVaultInput } from '~/store';
 import { type Hue, HUES } from '~/theme';
 
 const INITIAL_VERSION = 1;
@@ -94,4 +94,22 @@ export function encryptVaultMetadata(vault: VaultSummary, details: VaultDetails)
       aadVaultMetadata(vault.id, vault.currentKeyVersion),
     ),
   );
+}
+
+export function buildHandOver(
+  vault: VaultSummary,
+  newOwnerUserId: string,
+): Required<LeaveVaultInput> {
+  return {
+    vaultId: vault.id,
+    handOver: {
+      newOwnerUserId,
+      encryptedMetadata: encryptVaultMetadata(
+        { ...vault, ownerUserId: newOwnerUserId },
+        { name: vault.name ?? '', hue: vault.hue, icon: vault.icon },
+      ),
+      keyVersion: vault.currentKeyVersion,
+      rowVersion: vault.rowVersion,
+    },
+  };
 }

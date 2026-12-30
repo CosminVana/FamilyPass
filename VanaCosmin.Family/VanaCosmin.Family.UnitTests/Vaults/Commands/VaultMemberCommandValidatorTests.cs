@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using VanaCosmin.Family.Application.Vaults;
 using VanaCosmin.Family.Application.Vaults.Commands.AcceptVaultInvitation;
 using VanaCosmin.Family.Application.Vaults.Commands.ConfirmVaultMember;
 using VanaCosmin.Family.Application.Vaults.Commands.InviteVaultMember;
@@ -100,6 +101,32 @@ public sealed class VaultMemberCommandValidatorTests
         Assert.IsFalse((await new AcceptVaultInvitationCommandValidator().ValidateAsync(new AcceptVaultInvitationCommand())).IsValid);
         Assert.IsFalse((await new LeaveVaultCommandValidator().ValidateAsync(new LeaveVaultCommand())).IsValid);
         Assert.IsTrue((await new LeaveVaultCommandValidator().ValidateAsync(new LeaveVaultCommand { VaultId = Guid.NewGuid() })).IsValid);
+    }
+
+    [TestMethod]
+    public async Task Handing_a_vault_over_needs_the_new_owner_the_details_and_both_versions()
+    {
+        var validator = new LeaveVaultCommandValidator();
+        var handOver = new VaultHandOverDto
+        {
+            NewOwnerUserId = Guid.NewGuid(),
+            EncryptedMetadata = CryptoBlobFactory.Create(256),
+            KeyVersion = 1,
+            RowVersion = new byte[VaultErrors.RowVersionLength],
+        };
+        LeaveVaultCommand Command(VaultHandOverDto dto) => new() { VaultId = Guid.NewGuid(), HandOver = dto };
+
+        Assert.IsTrue((await validator.ValidateAsync(Command(handOver))).IsValid);
+        LeaveVaultCommand[] invalid =
+        [
+            Command(handOver with { NewOwnerUserId = Guid.Empty }),
+            Command(handOver with { EncryptedMetadata = [0x02] }),
+            Command(handOver with { EncryptedMetadata = CryptoBlobFactory.Create(VaultErrors.MaxEncryptedMetadataLength + 1) }),
+            Command(handOver with { KeyVersion = 0 }),
+            Command(handOver with { RowVersion = [1, 2, 3] }),
+        ];
+        foreach (var command in invalid)
+            Assert.IsFalse((await validator.ValidateAsync(command)).IsValid);
     }
 
     [TestMethod]

@@ -2,14 +2,40 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { encryptJson, generateVaultKey, keyRing, toBase64 } from '~/crypto';
 import { ownFingerprint } from '~/hooks/useContacts';
-import { TEST_OTHER_USER_ID, TEST_VAULT_ID, unlockTestKeyRing } from '~/test/crypto';
+import type { VaultResponse } from '~/store';
+import {
+  makeTestAccount,
+  rosterSignerOf,
+  TEST_OTHER_USER_ID,
+  TEST_VAULT_ID,
+  unlockTestKeyRing,
+} from '~/test/crypto';
+import { fingerprintOf } from '~/test/grants';
 import { makeTestVault } from '~/test/items';
 import { HUES } from '~/theme';
 
 import { ensureVaultKey, OtherVaultKeyError, summarizeVault } from '../common';
-import { acceptedRoster, rememberKnownVersions } from '../integrity';
+import { acceptedRoster, rememberKnownVersions, type RosterMember } from '../integrity';
 
 const OTHER_VAULT_ID = '99887766-5544-4332-8110-ffeeddccbbaa';
+
+const CAROL_ID = 'cccccccc-0000-4000-8000-000000000003';
+
+const self = (): RosterMember => ({
+  userId: keyRing.userId,
+  permission: 'manage',
+  fingerprint: ownFingerprint(),
+});
+
+const vaultListing = (entry: RosterMember) => {
+  const carol = makeTestAccount('carol', CAROL_ID);
+  const manager = {
+    userId: CAROL_ID,
+    permission: 'manage' as const,
+    fingerprint: fingerprintOf(carol),
+  };
+  return makeTestVault({ roster: [entry, manager], signer: rosterSignerOf(carol) });
+};
 
 beforeEach(() => unlockTestKeyRing());
 afterEach(() => keyRing.lock());
@@ -83,6 +109,41 @@ describe('summarizeVault', () => {
     const { vault } = makeTestVault({ name: 'Streaming' });
 
     expect(summarizeVault({ ...vault, ownerUserId: TEST_OTHER_USER_ID }).problem).toBe('mismatch');
+  });
+
+  it.each<[string, Partial<VaultResponse['membership']>, Partial<RosterMember>]>([
+    ['more than a manager set', { permission: 'Manage' }, { permission: 'view' }],
+    ['less than a manager set', { permission: 'View' }, { permission: 'manage' }],
+    [
+      'access that ended, although no manager set an end',
+      { permission: 'Edit', expiresAt: '2020-01-01T00:00:00Z' },
+      { permission: 'edit' },
+    ],
+    [
+      'access that goes on, although it ended',
+      { permission: 'Edit' },
+      { permission: 'edit', expiresAt: '2020-01-01T00:00:00Z' },
+    ],
+  ])('blocks a vault when the server gives the user %s', (_, served, listed) => {
+    const { vault } = vaultListing({ ...self(), ...listed });
+
+    const summary = summarizeVault({ ...vault, membership: { ...vault.membership, ...served } });
+
+    expect(summary.problem).toBe('accessDiffers');
+  });
+
+  it('blocks a vault whose member list does not name the user', () => {
+    const { vault } = vaultListing({ ...self(), userId: TEST_OTHER_USER_ID });
+
+    expect(summarizeVault(vault).problem).toBe('accessDiffers');
+  });
+
+  it('accepts an access end that the server and the member list agree on', () => {
+    const expiresAt = '2099-01-01T00:00:00Z';
+    const { vault } = vaultListing({ ...self(), permission: 'edit', expiresAt });
+    const membership = { ...vault.membership, permission: 'Edit' as const, expiresAt };
+
+    expect(summarizeVault({ ...vault, membership }).problem).toBeUndefined();
   });
 
   it('blocks a lower roster version than one already seen this session, until the next unlock', async () => {

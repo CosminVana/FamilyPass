@@ -5,9 +5,7 @@ import {
   aadOwnVaultKey,
   aadVaultMetadata,
   aadVaultRoster,
-  CryptoError,
   decrypt,
-  decryptJson,
   encrypt,
   encryptJson,
   fromBase64,
@@ -23,7 +21,7 @@ import {
   type VaultMetadata,
   wipe,
 } from '~/crypto';
-import { itemPayloadSchema, type ItemType } from '~/features/VaultData';
+import type { ItemType } from '~/features/VaultData';
 import { type PersonState } from '~/hooks/useContacts';
 import {
   canSignRoster,
@@ -39,6 +37,14 @@ import {
   RosterRefusedError,
 } from '~/hooks/useVaultSummaries';
 import type { RotateVaultInput, VaultMemberResponse, VaultRotationSnapshotResponse } from '~/store';
+
+import {
+  findDamage,
+  openItemKey,
+  openUnderVaultKey,
+  readPayload,
+  type VaultDamage,
+} from './damage';
 
 export interface RotationRecipient {
   userId: string;
@@ -60,7 +66,8 @@ export type RotationStopReason =
   | 'unpinned'
   | 'rosterRefused'
   | 'notManager'
-  | 'personalShared';
+  | 'personalShared'
+  | 'damaged';
 
 export interface RotationQuestion {
   reason: 'unpinned' | 'keyChanged';
@@ -74,13 +81,19 @@ export class RotationStop extends Error {
   readonly reason: RotationStopReason;
   readonly personName: string;
   readonly question?: RotationQuestion;
+  readonly damage?: VaultDamage;
 
-  constructor(reason: RotationStopReason, personName: string, question?: RotationQuestion) {
+  constructor(
+    reason: RotationStopReason,
+    personName: string,
+    { question, damage }: { question?: RotationQuestion; damage?: VaultDamage } = {},
+  ) {
     super(`Rotation stopped: ${reason}.`);
     this.name = 'RotationStop';
     this.reason = reason;
     this.personName = personName;
     this.question = question;
+    this.damage = damage;
   }
 }
 
@@ -100,7 +113,6 @@ export interface BuiltRotation {
   roster: RosterMember[];
   history: RosterHistory;
   report: ReportItem[];
-  unreadable: number;
 }
 
 export interface RotationIdentity {
@@ -125,7 +137,7 @@ export interface RotationLimits {
 }
 
 const askAbout = (question: RotationQuestion) =>
-  new RotationStop(question.reason, question.name, question);
+  new RotationStop(question.reason, question.name, { question });
 
 function openCurrentRoster(vaultId: string, snapshot: VaultRotationSnapshotResponse): OpenedRoster {
   try {
@@ -229,99 +241,46 @@ export function buildRotation(
     memberListStop(roster, snapshot.members, limits) ??
     recipientStop(vaultId, roster.members, snapshot.members, recipients);
   if (stop) throw stop;
+  const damage = findDamage(vaultId, snapshot);
+  if (damage) throw new RotationStop('damaged', damage.vaultName ?? '', { damage });
 
   const vaultKey = generateVaultKey();
   const itemKeys = new Map<string, Uint8Array>();
-  let unreadable = 0;
   try {
-    const reencrypt = (
-      key: Uint8Array,
-      newKey: Uint8Array,
-      blob: string,
-      oldAad: string,
-      newAad: string,
-    ) => {
-      let plaintext: Uint8Array | undefined;
+    const seal = (plaintext: Uint8Array, key: Uint8Array, aad: string) => {
       try {
-        plaintext = decrypt(key, fromBase64(blob), oldAad);
-      } catch {
-        unreadable += 1;
-        return blob;
-      }
-      try {
-        return toBase64(encrypt(newKey, plaintext, newAad));
+        return toBase64(encrypt(key, plaintext, aad));
       } finally {
         wipe(plaintext);
       }
     };
 
-    const openWithOldVaultKey = (version: number, blob: string, aad: string) => {
-      if (version !== oldVersion) throw new CryptoError('Not under the current vault key.');
-      return keyRing.decryptWithVaultKey(vaultId, version, fromBase64(blob), aad);
-    };
-
-    const reencryptUnderVault = (blob: string, version: number, oldAad: string, newAad: string) => {
-      let plaintext: Uint8Array | undefined;
-      try {
-        plaintext = openWithOldVaultKey(version, blob, oldAad);
-      } catch {
-        unreadable += 1;
-        return blob;
-      }
-      try {
-        return toBase64(encrypt(vaultKey, plaintext, newAad));
-      } finally {
-        wipe(plaintext);
-      }
-    };
+    const reencryptUnderVault = (blob: string, version: number, oldAad: string, newAad: string) =>
+      seal(openUnderVaultKey(vaultId, oldVersion, version, blob, oldAad), vaultKey, newAad);
 
     const report: ReportItem[] = [];
     const items = snapshot.items.map((item) => {
       const newItemKey = generateItemKey();
       itemKeys.set(normalizeGuid(item.id), newItemKey);
-      let oldItemKey: Uint8Array | undefined;
-      try {
-        oldItemKey = openWithOldVaultKey(
-          item.itemKeyVaultKeyVersion,
-          item.encryptedItemKey,
-          aadItemKey(vaultId, item.id, item.itemKeyVaultKeyVersion),
-        );
-      } catch {
-        oldItemKey = undefined;
-      }
+      const oldItemKey = openItemKey(vaultId, oldVersion, item);
 
       const payloadOf = (revision: number, blob: string) => {
-        if (!oldItemKey) {
-          unreadable += 1;
-          return blob;
-        }
         const aad = aadItem(item.id, revision);
-        return reencrypt(oldItemKey, newItemKey, blob, aad, aad);
+        return seal(decrypt(oldItemKey, fromBase64(blob), aad), newItemKey, aad);
       };
 
-      if (oldItemKey) {
-        try {
-          const parsed = itemPayloadSchema.safeParse(
-            decryptJson<unknown>(
-              oldItemKey,
-              fromBase64(item.encryptedPayload),
-              aadItem(item.id, item.revision),
-            ),
-          );
-          if (parsed.success) {
-            report.push({
-              id: item.id,
-              type: parsed.data.type,
-              title: parsed.data.title,
-              username: parsed.data.username,
-              url: parsed.data.urls[0] ?? null,
-              deleted: !!item.deletedAt,
-            });
-          }
-        } catch {}
-      }
-
       try {
+        const payload = readPayload(oldItemKey, item);
+        if (payload) {
+          report.push({
+            id: item.id,
+            type: payload.type,
+            title: payload.title,
+            username: payload.username,
+            url: payload.urls[0] ?? null,
+            deleted: !!item.deletedAt,
+          });
+        }
         return {
           id: item.id,
           revision: item.revision,
@@ -412,7 +371,6 @@ export function buildRotation(
       roster: remaining,
       history: signed.history,
       report,
-      unreadable,
       request: {
         vaultId,
         expectedKeyVersion: oldVersion,

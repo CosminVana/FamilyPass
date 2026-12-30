@@ -41,6 +41,7 @@ import { planAccountRotation } from '../plan';
 const NEW_PASSWORD = 'lantern-orbit-velvet-ninety';
 const MANAGED = '00112233-4455-6677-8899-aabbccddeeff';
 const VIEWED = '99999999-8888-4777-8666-555555555555';
+const FOLDER = 'dddddddd-0000-4000-8000-000000000004';
 const FINGERPRINT = '50391 17264 88015 42937 06158 73420 29846 61573';
 const derived: KdfParams[] = [];
 const lowCost = (password: string, salt: Uint8Array, params: KdfParams) => {
@@ -326,6 +327,29 @@ describe('buildAccountRotation', () => {
         },
         [VIEWED]: record(4),
       },
+    });
+  });
+
+  it('stops when a managed vault has something that does not open', async () => {
+    const { keys, plan, snapshot, recipients } = setup();
+    const damaged = { id: FOLDER, encryptedName: btoa('x'.repeat(80)), keyVersion: 1 };
+
+    await expect(
+      buildAccountRotation(
+        {
+          newMasterPassword: NEW_PASSWORD,
+          keys,
+          plan,
+          managed: [
+            { vaultId: MANAGED, snapshot: { ...snapshot, folders: [damaged] }, recipients },
+          ],
+          expectedContacts: 7,
+        },
+        lowCost,
+      ),
+    ).rejects.toMatchObject({
+      reason: 'damaged',
+      damage: { vaultId: MANAGED, folderIds: [FOLDER] },
     });
   });
 

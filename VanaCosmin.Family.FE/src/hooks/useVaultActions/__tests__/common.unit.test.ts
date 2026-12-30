@@ -11,11 +11,11 @@ import {
 } from '~/crypto';
 import { ownFingerprint } from '~/hooks/useContacts';
 import { summarizeVault } from '~/hooks/useVaultSummaries';
-import { TEST_VAULT_ID, unlockTestKeyRing } from '~/test/crypto';
+import { TEST_OTHER_USER_ID, TEST_VAULT_ID, unlockTestKeyRing } from '~/test/crypto';
 import { makeTestVault } from '~/test/items';
 import { HUES } from '~/theme';
 
-import { buildNewVault, encryptVaultMetadata } from '../common';
+import { buildHandOver, buildNewVault, encryptVaultMetadata } from '../common';
 
 beforeEach(() => unlockTestKeyRing());
 afterEach(() => keyRing.lock());
@@ -118,5 +118,44 @@ describe('encryptVaultMetadata', () => {
       owner: vault.ownerUserId,
     });
     expect(summarizeVault({ ...vault, encryptedMetadata }).problem).toBeUndefined();
+  });
+});
+
+describe('buildHandOver', () => {
+  it('names the new owner in the details and keeps everything else', () => {
+    const { vault } = makeTestVault({ name: 'Streaming', icon: 'tv', colour: HUES.teal });
+    const { vaultId, handOver } = buildHandOver(summarizeVault(vault), TEST_OTHER_USER_ID);
+    const metadata = keyRing.decryptJsonWithVaultKey<VaultMetadata>(
+      vault.id,
+      vault.currentKeyVersion,
+      fromBase64(handOver.encryptedMetadata),
+      aadVaultMetadata(vault.id, vault.currentKeyVersion),
+    );
+
+    expect({ ...handOver, vaultId, encryptedMetadata: metadata }).toEqual({
+      vaultId: vault.id,
+      newOwnerUserId: TEST_OTHER_USER_ID,
+      keyVersion: vault.currentKeyVersion,
+      rowVersion: vault.rowVersion,
+      encryptedMetadata: {
+        name: 'Streaming',
+        icon: 'tv',
+        colour: HUES.teal,
+        type: 'shared',
+        owner: TEST_OTHER_USER_ID,
+      },
+    });
+  });
+
+  it('is accepted by the others only when the server names the same new owner', () => {
+    const { vault } = makeTestVault({ name: 'Streaming' });
+    const { encryptedMetadata } = buildHandOver(summarizeVault(vault), TEST_OTHER_USER_ID).handOver;
+    const handedOver = { ...vault, encryptedMetadata };
+
+    expect(summarizeVault(handedOver).problem).toBe('mismatch');
+    expect(summarizeVault({ ...handedOver, ownerUserId: TEST_OTHER_USER_ID })).toMatchObject({
+      name: 'Streaming',
+      ownerUserId: TEST_OTHER_USER_ID,
+    });
   });
 });

@@ -26,7 +26,8 @@ export type VaultProblem =
   | 'mismatch'
   | 'rollback'
   | 'otherKey'
-  | 'rosterRefused';
+  | 'rosterRefused'
+  | 'accessDiffers';
 
 export type RosterMember = VaultRoster['members'][number];
 export type RemovedMember = NonNullable<VaultRoster['removed']>[number];
@@ -69,7 +70,7 @@ export const rosterSchema = z.object({
   proof: proofSchema.optional(),
 });
 
-export const accessEnded = (entry: RosterMember, now: Date) =>
+export const accessEnded = (entry: Pick<RosterMember, 'expiresAt'>, now: Date) =>
   !!entry.expiresAt && new Date(entry.expiresAt).getTime() <= now.getTime();
 
 export interface VaultPeopleRecord {
@@ -128,6 +129,20 @@ export function metadataMatches(vault: VaultResponse, metadata: VaultMetadata): 
     !!owner &&
     typeof metadata.owner === 'string' &&
     metadata.owner.toLowerCase() === owner.toLowerCase()
+  );
+}
+
+export function ownAccessDiffers(
+  { membership }: Pick<VaultResponse, 'membership'>,
+  roster: readonly RosterMember[],
+  now: Date,
+): boolean {
+  const selfId = normalizeGuid(keyRing.userId);
+  const own = roster.find((entry) => normalizeGuid(entry.userId) === selfId);
+  return (
+    !own ||
+    own.permission !== membership.permission.toLowerCase() ||
+    accessEnded(own, now) !== accessEnded(membership, now)
   );
 }
 
