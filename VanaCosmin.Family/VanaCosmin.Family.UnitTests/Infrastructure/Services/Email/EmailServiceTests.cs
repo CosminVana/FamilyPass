@@ -146,7 +146,7 @@ public sealed class EmailServiceTests : IDisposable
             {
                 DeliveryMethod = EmailDeliveryMethod.PickupDirectory,
                 PickupDirectory = folder,
-                SenderAddress = "no-reply@family-vault.local",
+                SenderAddress = "no-reply@familypass.local",
             });
 
             await transport.SendAsync(EmailTemplates.ConfirmEmail("ana@example.com", new Uri("https://app.test/confirm?t=1")), CancellationToken.None);

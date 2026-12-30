@@ -10,7 +10,7 @@ const heard = vi.fn<(message: unknown) => void>();
 
 beforeEach(async () => {
   heard.mockClear();
-  otherTab = new BroadcastChannel('family-vault-tabs');
+  otherTab = new BroadcastChannel('familypass-tabs');
   otherTab.onmessage = ({ data }: MessageEvent<unknown>) => heard(data);
   await unlockTestKeyRing();
 });

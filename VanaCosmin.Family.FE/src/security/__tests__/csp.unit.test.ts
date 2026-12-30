@@ -12,7 +12,7 @@ describe('Content Security Policy', () => {
     expect(PRODUCTION_CSP).toBe(
       "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
         "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; " +
-        "require-trusted-types-for 'script'; trusted-types family-vault-worker-url",
+        "require-trusted-types-for 'script'; trusted-types familypass-worker-url",
     );
   });
 
@@ -22,7 +22,7 @@ describe('Content Security Policy', () => {
     expect(dev).toContain("script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'");
     expect(dev).toContain("connect-src 'self' ws://localhost:5173");
     expect(dev).toContain("require-trusted-types-for 'script'");
-    expect(dev).toContain('trusted-types family-vault-worker-url');
+    expect(dev).toContain('trusted-types familypass-worker-url');
     expect(dev).toContain("frame-ancestors 'none'");
     expect(dev).not.toContain("'unsafe-eval'");
   });

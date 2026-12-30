@@ -3,11 +3,11 @@
 The export is built on the user's device; the server never sees it. Three formats exist. A future import reads the
 same documents (`decryptExport` in `formats.ts` already opens the encrypted one).
 
-## Plain JSON (`family-vault-YYYY-MM-DD.json`)
+## Plain JSON (`familypass-YYYY-MM-DD.json`)
 
 ```json
 {
-  "format": "family-vault-export",
+  "format": "familypass-export",
   "version": 1,
   "exportedAt": "2026-12-27T09:30:00.000Z",
   "items": [
@@ -33,11 +33,11 @@ same documents (`decryptExport` in `formats.ts` already opens the encrypted one)
 - `folder` is the folder's name (null at the vault's top level); folder nesting isn't exported.
 - Items that couldn't be decrypted aren't exported.
 
-## Encrypted JSON (`family-vault-YYYY-MM-DD-encrypted.json`)
+## Encrypted JSON (`familypass-YYYY-MM-DD-encrypted.json`)
 
 ```json
 {
-  "format": "family-vault-export-encrypted",
+  "format": "familypass-export-encrypted",
   "version": 1,
   "kdf": { "algorithm": "argon2id", "memoryKiB": 65536, "iterations": 3, "salt": "<base64, 16 bytes>" },
   "cipher": "xchacha20poly1305",
@@ -51,7 +51,7 @@ same documents (`decryptExport` in `formats.ts` already opens the encrypted one)
 - `data` is the 5.2 blob (`0x01` ‖ 24-byte nonce ‖ ciphertext ‖ 16-byte tag) of the padded (5.4) plain JSON document
   above, AAD `0x01` ‖ `fam/v1/export/1`.
 
-## CSV (`family-vault-YYYY-MM-DD.csv`)
+## CSV (`familypass-YYYY-MM-DD.csv`)
 
 RFC 4180, UTF-8, CRLF line ends, one header row:
 `vault,folder,type,title,username,password,urls,notes,fields,totp,favorite,updated`.

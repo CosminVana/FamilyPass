@@ -9,6 +9,7 @@ import path from 'path';
 import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 
+import { LICENSES_PATH, licensesPage, type PackageLicense } from './src/licenses/licensesPage';
 import {
   developmentCsp,
   PRODUCTION_CSP,
@@ -23,6 +24,16 @@ const harnessCsp = Object.entries(PRODUCTION_CSP_DIRECTIVES)
   .join('; ');
 const cspHarnessHtml = `<!doctype html><html><head><meta charset="UTF-8"></head><body>
 <script type="module" src="/src/test/cspHarness/harness.ts"></script></body></html>`;
+
+const PACKAGE_LICENSES_FILE = 'package-licenses.json';
+const NOTICE_FILES = ['NOTICE.md', 'NOTICE', 'THIRD_PARTY_LICENSES.md'];
+
+const packageNotice = (name: string) => {
+  const file = NOTICE_FILES.map((notice) =>
+    path.resolve(__dirname, 'node_modules', name, notice),
+  ).find((candidate) => fs.existsSync(candidate));
+  return file && fs.readFileSync(file, 'utf8');
+};
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
@@ -47,6 +58,31 @@ export default defineConfig(({ mode }) => {
             }
             next();
           });
+        },
+      },
+      {
+        name: 'licenses-page',
+        configureServer(server) {
+          server.middlewares.use(LICENSES_PATH, (_req: IncomingMessage, res: ServerResponse) => {
+            res.setHeader('Content-Type', 'text/plain');
+            res.end('The build creates this page. Run "npm run build", then "npm run preview".');
+          });
+        },
+        generateBundle: {
+          order: 'post',
+          handler(_options, bundle) {
+            const licenses = bundle[PACKAGE_LICENSES_FILE];
+            if (licenses?.type !== 'asset') this.error('The package licenses are missing.');
+            const packages = JSON.parse(licenses.source.toString()) as PackageLicense[];
+            delete bundle[PACKAGE_LICENSES_FILE];
+            this.emitFile({
+              type: 'asset',
+              fileName: LICENSES_PATH.slice(1),
+              source: licensesPage(
+                packages.map((entry) => ({ ...entry, notice: packageNotice(entry.name) })),
+              ),
+            });
+          },
         },
       },
       {
@@ -89,6 +125,7 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       assetsInlineLimit: 0,
+      license: { fileName: PACKAGE_LICENSES_FILE },
     },
     test: {
       globals: true,

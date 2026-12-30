@@ -1,6 +1,6 @@
 {
-  "lastChanged": "2026-12-30",
-  "intro": "Family Vault stores passwords and other private things. This page says what we can't read, what we can read, who else gets some of it, and how long it is kept.",
+  "lastChanged": "2026-12-31",
+  "intro": "FamilyPass stores passwords and other private things. This page says what we can't read, what we can read, who else gets some of it, and how long it is kept.",
   "sections": [
     {
       "id": "short",
@@ -132,7 +132,7 @@
       "title": "Where your data is stored",
       "blocks": [
         "This part isn't finished. Before the app is used for real passwords, it will name the companies that host the app and its database, the countries they do it in, how long backups are kept, and how long Brevo keeps copies of emails.",
-        "Until then, please use Family Vault only to try it out."
+        "Until then, please use FamilyPass only to try it out."
       ]
     },
     {

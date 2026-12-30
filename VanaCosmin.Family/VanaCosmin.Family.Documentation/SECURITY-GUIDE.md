@@ -1,6 +1,6 @@
 # Security guide
 
-How Family Vault protects data: what is encrypted, who holds which key, and what the server and the app must check. Update it in the same change as the code it describes. The app isn't ready for real family data: the work isn't finished and hasn't been independently reviewed (10).
+How FamilyPass protects data: what is encrypted, who holds which key, and what the server and the app must check. Update it in the same change as the code it describes. The app isn't ready for real family data: the work isn't finished and hasn't been independently reviewed (10).
 
 Numbers like (7.6) refer to sections of this guide.
 
@@ -800,7 +800,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - Add nobody to a vault before the user compared fingerprints with them (7.6).
 - Auto-lock and wipe keys (7.3). Use the default auto-lock and clipboard times when the server sends one outside the allowed range.
 - Clear the clipboard ~30 s after copying a password, if it still holds that password. Browsers only allow it while the page has focus: if the user is in another window by then, clear it as soon as they come back. If the browser refuses, say so and offer a button. Until then keep only a keyed hash of the copied value, not the value.
-- Strict **Content Security Policy** (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'; trusted-types family-vault-worker-url`), no third-party scripts/analytics/fonts from CDNs, keep exact versions in `package.json`, `min-release-age` in `.npmrc` and `npm ci` with the lockfile. `'unsafe-inline'` is for styles only, because CSS-in-JS libraries inject `<style>` tags; it does not allow inline scripts. Trusted Types makes the browser block raw HTML strings written into the page (`innerHTML` and similar), the usual XSS entry point. `trusted-types` names the only policy that may create script URLs.
+- Strict **Content Security Policy** (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'; trusted-types familypass-worker-url`), no third-party scripts/analytics/fonts from CDNs, keep exact versions in `package.json`, `min-release-age` in `.npmrc` and `npm ci` with the lockfile. `'unsafe-inline'` is for styles only, because CSS-in-JS libraries inject `<style>` tags; it does not allow inline scripts. Trusted Types makes the browser block raw HTML strings written into the page (`innerHTML` and similar), the usual XSS entry point. `trusted-types` names the only policy that may create script URLs.
 - Write no error details from the API to the browser's console.
 - Generate passwords with `randombytes_uniform`, never `Math.random`.
 

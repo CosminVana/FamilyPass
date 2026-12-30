@@ -36,7 +36,7 @@ export const unique = (prefix: string) => `${prefix}-${randomBytes(6).toString('
 export function newAccount(name: string): Account {
   const tag = randomBytes(4).toString('hex');
   return {
-    email: `${name}.${tag}@e2e.family-vault.test`,
+    email: `${name}.${tag}@e2e.familypass.test`,
     loginPassword: `Login ${tag} correct horse battery staple!`,
     masterPassword: `Master ${tag} tidal ember gravel forty orchid`,
   };

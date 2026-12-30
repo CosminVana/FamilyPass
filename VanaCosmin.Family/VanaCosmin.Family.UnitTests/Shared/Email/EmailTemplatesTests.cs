@@ -58,7 +58,7 @@ public class EmailTemplatesTests
         var hasLink = method.GetParameters().Any(p => p.ParameterType == typeof(Uri));
 
         Assert.AreEqual("ana@example.com", message.To);
-        StringAssert.StartsWith(message.Subject, "Family Vault: ");
+        StringAssert.StartsWith(message.Subject, "FamilyPass: ");
         Assert.IsFalse(message.HtmlBody.Contains("<b>Ana"), "User-provided values must be HTML-encoded.");
         Assert.IsFalse(string.IsNullOrWhiteSpace(message.TextBody));
         Assert.AreEqual(hasLink, message.TextBody.Contains("ONE-TIME-LINK-TOKEN"));

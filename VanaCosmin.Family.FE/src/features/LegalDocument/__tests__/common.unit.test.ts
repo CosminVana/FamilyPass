@@ -169,7 +169,7 @@ describe('what the texts promise', () => {
     const backup = sectionText('terms', 'backup');
 
     expect(backup).toContain('Export your data from time to time');
-    expect(backup).toContain("Family Vault can't open this file for you yet");
+    expect(backup).toContain("FamilyPass can't open this file for you yet");
   });
 });
 

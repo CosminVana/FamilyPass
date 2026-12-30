@@ -86,7 +86,7 @@ describe('JSON', () => {
     ) as ExportDocument;
 
     expect(parsed).toMatchObject({
-      format: 'family-vault-export',
+      format: 'familypass-export',
       version: 1,
       exportedAt: '2026-12-27T09:30:00.000Z',
     });
@@ -106,7 +106,7 @@ describe('encrypted export', () => {
     expect(file).not.toContain('Netflix');
     expect(file).not.toContain('s3cret-bank');
     expect(JSON.parse(file) as EncryptedExportFile).toMatchObject({
-      format: 'family-vault-export-encrypted',
+      format: 'familypass-export-encrypted',
       version: 1,
       cipher: 'xchacha20poly1305',
       kdf: {
@@ -154,9 +154,9 @@ describe('encrypted export', () => {
 
 describe('file names and report', () => {
   it('names the file by format and day', () => {
-    expect(exportFileName('encryptedJson', AT)).toBe('family-vault-2026-12-27-encrypted.json');
-    expect(exportFileName('json', AT)).toBe('family-vault-2026-12-27.json');
-    expect(exportFileName('csv', AT)).toBe('family-vault-2026-12-27.csv');
+    expect(exportFileName('encryptedJson', AT)).toBe('familypass-2026-12-27-encrypted.json');
+    expect(exportFileName('json', AT)).toBe('familypass-2026-12-27.json');
+    expect(exportFileName('csv', AT)).toBe('familypass-2026-12-27.csv');
   });
 
   it('reports only the format and the counts', () => {

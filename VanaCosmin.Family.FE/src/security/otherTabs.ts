@@ -2,7 +2,7 @@ import { keyRing } from '~/crypto';
 
 type TabMessage = 'locked' | 'signedOut';
 
-const CHANNEL_NAME = 'family-vault-tabs';
+const CHANNEL_NAME = 'familypass-tabs';
 
 let channel: BroadcastChannel | undefined;
 

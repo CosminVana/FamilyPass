@@ -55,7 +55,7 @@ describe('StartupGate', () => {
     startUp.reject(new Error('WebAssembly is not allowed'));
 
     expect(
-      await screen.findByRole('heading', { name: "Family Vault can't start" }),
+      await screen.findByRole('heading', { name: "FamilyPass can't start" }),
     ).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('encryption module');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();

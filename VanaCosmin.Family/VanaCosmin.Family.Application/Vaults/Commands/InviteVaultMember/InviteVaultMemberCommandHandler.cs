@@ -75,7 +75,7 @@ public class InviteVaultMemberCommandHandler(
             .Where(k => k.UserId == userId)
             .Select(k => k.User.DisplayName ?? k.User.Email)
             .SingleOrDefaultAsync(cancellationToken);
-        emailService.Enqueue(EmailTemplates.AddedToVault(invitee.Email, inviter ?? "A Family Vault user"));
+        emailService.Enqueue(EmailTemplates.AddedToVault(invitee.Email, inviter ?? "A FamilyPass user"));
 
         try
         {

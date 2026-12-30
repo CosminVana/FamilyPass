@@ -1,6 +1,6 @@
 {
-  "lastChanged": "2026-12-30",
-  "intro": "These terms apply when you use Family Vault. You agree to them when you create an account.",
+  "lastChanged": "2026-12-31",
+  "intro": "These terms apply when you use FamilyPass. You agree to them when you create an account.",
   "sections": [
     {
       "id": "short",
@@ -18,9 +18,9 @@
     },
     {
       "id": "service",
-      "title": "What Family Vault is",
+      "title": "What FamilyPass is",
       "blocks": [
-        "Family Vault keeps passwords, cards and notes, and lets you share them with your family or other people you trust. It runs in your browser and needs an internet connection."
+        "FamilyPass keeps passwords, cards and notes, and lets you share them with your family or other people you trust. It runs in your browser and needs an internet connection."
       ]
     },
     {
@@ -69,8 +69,8 @@
         "The app offers two kinds of files:",
         {
           "list": [
-            "A plain file (JSON or CSV) can be opened without Family Vault, for example in a spreadsheet. Anyone who gets it can read every password in it. Keep it where only you can reach it, such as a USB stick in a locked drawer, and not in your email or a shared folder.",
-            "An encrypted file opens only with the file password you choose for it. Family Vault can't open this file for you yet, so don't make it your only backup."
+            "A plain file (JSON or CSV) can be opened without FamilyPass, for example in a spreadsheet. Anyone who gets it can read every password in it. Keep it where only you can reach it, such as a USB stick in a locked drawer, and not in your email or a shared folder.",
+            "An encrypted file opens only with the file password you choose for it. FamilyPass can't open this file for you yet, so don't make it your only backup."
           ]
         },
         "Open a plain file once after the export to check that your items are in it. Delete old copies you don't need any more."
@@ -121,7 +121,7 @@
       "id": "liability",
       "title": "No guarantee",
       "blocks": [
-        "You use Family Vault as it is. We try to keep it safe and running, but we can't promise that it is always available, has no faults or never loses data.",
+        "You use FamilyPass as it is. We try to keep it safe and running, but we can't promise that it is always available, has no faults or never loses data.",
         "As far as the law allows, we aren't liable for damage from lost data, forgotten passwords or times when the app isn't available. This doesn't apply to damage we cause on purpose or through gross negligence, and it doesn't take away rights the law gives you as a consumer."
       ]
     },
@@ -130,7 +130,7 @@
       "title": "If you or we want to stop",
       "blocks": [
         "You can stop at any time. Export your data first, then go to Settings and choose Delete account.",
-        "If we stop running Family Vault, we'll email you beforehand so that you have time to export your data. In an emergency that may not be possible, which is one more reason to have your own backup."
+        "If we stop running FamilyPass, we'll email you beforehand so that you have time to export your data. In an emergency that may not be possible, which is one more reason to have your own backup."
       ]
     },
     {

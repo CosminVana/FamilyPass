@@ -33,9 +33,7 @@ describe('AuthLayout', () => {
     renderLayout();
 
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Family Vault').filter((el) => el.checkVisibility())).toHaveLength(
-      1,
-    );
+    expect(screen.getAllByText('FamilyPass').filter((el) => el.checkVisibility())).toHaveLength(1);
   });
 
   it('shows the step and a back arrow that can be disabled', () => {

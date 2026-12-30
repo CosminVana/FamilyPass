@@ -39,7 +39,7 @@ beforeEach(() => {
   fetchMock.mockClear();
   vi.stubGlobal('fetch', fetchMock);
   heard = [];
-  otherTab = new BroadcastChannel('family-vault-tabs');
+  otherTab = new BroadcastChannel('familypass-tabs');
   otherTab.onmessage = ({ data }: MessageEvent<unknown>) => heard.push(data);
 });
 

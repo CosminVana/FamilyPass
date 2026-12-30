@@ -10,10 +10,10 @@ const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64').repla
 
 const eml = (to: string, subject: string, text: string) =>
   [
-    'X-Sender: "Family Vault" <no-reply@family-vault.e2e>',
+    'X-Sender: "FamilyPass" <no-reply@familypass.e2e>',
     `X-Receiver: ${to}`,
     'MIME-Version: 1.0',
-    'From: "Family Vault" <no-reply@family-vault.e2e>',
+    'From: "FamilyPass" <no-reply@familypass.e2e>',
     `To: ${to}`,
     `Subject: ${subject}`,
     'Content-Type: multipart/alternative;',
@@ -36,11 +36,11 @@ const eml = (to: string, subject: string, text: string) =>
 
 describe('parseEml', () => {
   it('reads the plain-text part, the recipient and the subject', () => {
-    const text = 'Confirm your address: http://localhost:5174/confirm-email#userId=1&token=a%2Bb\r\n\r\n— Family Vault';
-    const email = parseEml(eml('ana@e2e.test', 'Family Vault: Confirm your email', text));
+    const text = 'Confirm your address: http://localhost:5174/confirm-email#userId=1&token=a%2Bb\r\n\r\n— FamilyPass';
+    const email = parseEml(eml('ana@e2e.test', 'FamilyPass: Confirm your email', text));
 
     assert.equal(email.to, 'ana@e2e.test');
-    assert.equal(email.subject, 'Family Vault: Confirm your email');
+    assert.equal(email.subject, 'FamilyPass: Confirm your email');
     assert.equal(email.text, text);
   });
 
@@ -70,8 +70,8 @@ describe('findLink', () => {
 describe('readEmails and waitForEmail', () => {
   it('finds the newest matching email in the pickup directory', async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'e2e-emails-'));
-    writeFileSync(path.join(directory, 'a.eml'), eml('ana@e2e.test', 'Family Vault: Confirm your email', 'first'));
-    writeFileSync(path.join(directory, 'b.eml'), eml('bob@e2e.test', 'Family Vault: Confirm your email', 'other'));
+    writeFileSync(path.join(directory, 'a.eml'), eml('ana@e2e.test', 'FamilyPass: Confirm your email', 'first'));
+    writeFileSync(path.join(directory, 'b.eml'), eml('bob@e2e.test', 'FamilyPass: Confirm your email', 'other'));
 
     assert.equal(readEmails(directory).length, 2);
     const email = await waitForEmail(directory, 'ANA@e2e.test', 'Confirm your email', { timeoutMs: 1000 });

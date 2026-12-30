@@ -59,7 +59,7 @@ try {
   const csp = response.headers()['content-security-policy'] ?? '';
   for (const required of [
     "require-trusted-types-for 'script'",
-    'trusted-types family-vault-worker-url',
+    'trusted-types familypass-worker-url',
     "'wasm-unsafe-eval'",
     "default-src 'self'",
   ]) {
@@ -70,7 +70,7 @@ try {
   }
 
   await page.getByRole('heading', { level: 1 }).first().waitFor({ timeout: 15_000 });
-  if (await page.getByText("Family Vault can't start").count()) {
+  if (await page.getByText("FamilyPass can't start").count()) {
     failures.push(
       'the app showed the start-up error page: libsodium did not initialize under the CSP',
     );
@@ -78,7 +78,7 @@ try {
 
   const derived = await page.evaluate(
     async ({ workerUrl, password, salt, opsLimit, memLimit }) => {
-      const policy = window.trustedTypes.createPolicy('family-vault-worker-url', {
+      const policy = window.trustedTypes.createPolicy('familypass-worker-url', {
         createScriptURL: (url) => url,
       });
       const worker = new Worker(policy.createScriptURL(workerUrl), { type: 'module' });

@@ -93,7 +93,7 @@ describe('CreateMasterPassword', () => {
       screen.getByText("Unlocks your vaults. Can't be reset or recovered."),
     ).toBeInTheDocument();
     expect(screen.getByRole('checkbox')).toHaveAccessibleName(
-      'I understand that a forgotten master password cannot be recovered by anyone, not even Family Vault, and my vaults are then lost.',
+      'I understand that a forgotten master password cannot be recovered by anyone, not even FamilyPass, and my vaults are then lost.',
     );
     expect(createButton()).toBeDisabled();
   });

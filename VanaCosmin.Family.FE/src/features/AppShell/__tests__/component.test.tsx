@@ -92,7 +92,7 @@ describe('AppShell', () => {
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(nav.getBoundingClientRect().width).toBe(80);
     expect(mainNavigationLinks()).toEqual([
-      'Family Vault',
+      'FamilyPass',
       'Items',
       'Vaults',
       'Families',
@@ -128,7 +128,7 @@ describe('AppShell', () => {
 
       const nav = screen.getByRole('navigation', { name: 'Main' });
       expect(nav.getBoundingClientRect().width).toBe(264);
-      expect(within(nav).getByText('Family Vault')).toBeInTheDocument();
+      expect(within(nav).getByText('FamilyPass')).toBeInTheDocument();
       expect(within(nav).getByText('Unlocked. Locks after 15 min idle.')).toBeInTheDocument();
       expect(within(nav).getByRole('button', { name: 'Lock now' })).toHaveTextContent('Lock now');
       expect(await within(nav).findByRole('link', { name: /cosmin@example.com/ })).toHaveAttribute(

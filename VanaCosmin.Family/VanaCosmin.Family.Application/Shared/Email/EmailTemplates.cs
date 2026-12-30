@@ -8,7 +8,7 @@ namespace VanaCosmin.Family.Application.Shared.Email;
 
 public static class EmailTemplates
 {
-    public const string ProductName = "Family Vault";
+    public const string ProductName = "FamilyPass";
 
     private const string NotYou =
         "If this wasn't you, change your login password now and review your devices in Settings.";
@@ -85,12 +85,12 @@ public static class EmailTemplates
 
     public static EmailMessage AccountDeleted(string to, DateTime deletedAtUtc) => Build(to,
         "Your account was deleted",
-        $"Your Family Vault account, its keys and its personal data were deleted on {Format(deletedAtUtc)}. You can register again with this address at any time.",
+        $"Your FamilyPass account, its keys and its personal data were deleted on {Format(deletedAtUtc)}. You can register again with this address at any time.",
         footer: "If you didn't do this, someone had your login password and your master password. Contact the family member who runs this server.");
 
     public static EmailMessage AccountDeletedByAdministrator(string to, DateTime deletedAtUtc) => Build(to,
         "Your account was deleted",
-        $"The administrator of this Family Vault server deleted your account, its keys and its personal data on {Format(deletedAtUtc)}. You can register again with this address at any time.",
+        $"The administrator of this FamilyPass server deleted your account, its keys and its personal data on {Format(deletedAtUtc)}. You can register again with this address at any time.",
         footer: "This is done when someone asks for it because they can no longer open their account. If you didn't ask for it, contact the person who runs this server.");
 
     public static EmailMessage AccountKeysRotated(string to, DateTime rotatedAtUtc) => Build(to,

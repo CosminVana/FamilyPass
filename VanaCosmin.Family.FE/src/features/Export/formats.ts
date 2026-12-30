@@ -32,14 +32,14 @@ export interface ExportEntry {
 }
 
 export interface ExportDocument {
-  format: 'family-vault-export';
+  format: 'familypass-export';
   version: 1;
   exportedAt: string;
   items: ExportEntry[];
 }
 
 export interface EncryptedExportFile {
-  format: 'family-vault-export-encrypted';
+  format: 'familypass-export-encrypted';
   version: 1;
   kdf: { algorithm: 'argon2id'; memoryKiB: number; iterations: number; salt: string };
   cipher: 'xchacha20poly1305';
@@ -57,7 +57,7 @@ export type DeriveKey = (
 ) => Promise<Uint8Array>;
 
 export function exportDocument(items: ExportEntry[], exportedAt: Date): ExportDocument {
-  return { format: 'family-vault-export', version: 1, exportedAt: exportedAt.toISOString(), items };
+  return { format: 'familypass-export', version: 1, exportedAt: exportedAt.toISOString(), items };
 }
 
 export const serializeJson = (document: ExportDocument) => JSON.stringify(document, null, 2);
@@ -113,7 +113,7 @@ export async function encryptExport(
   const key = await derive(password, salt, KDF_DEFAULTS);
   try {
     const file: EncryptedExportFile = {
-      format: 'family-vault-export-encrypted',
+      format: 'familypass-export-encrypted',
       version: 1,
       kdf: {
         algorithm: 'argon2id',
@@ -142,7 +142,7 @@ export async function decryptExport(
     throw new CryptoError('Not an export file.');
   }
   if (
-    file?.format !== 'family-vault-export-encrypted' ||
+    file?.format !== 'familypass-export-encrypted' ||
     file.version !== 1 ||
     file.cipher !== 'xchacha20poly1305' ||
     file.kdf?.algorithm !== 'argon2id'
@@ -154,7 +154,7 @@ export async function decryptExport(
   const key = await derive(password, fromBase64(file.kdf.salt), params);
   try {
     const document = decryptJson<ExportDocument>(key, fromBase64(file.data), EXPORT_AAD);
-    if (document?.format !== 'family-vault-export' || !Array.isArray(document.items))
+    if (document?.format !== 'familypass-export' || !Array.isArray(document.items))
       throw new CryptoError('Not an export file.');
     return document;
   } finally {
@@ -164,10 +164,8 @@ export async function decryptExport(
 
 export function exportFileName(format: ExportFormat, at: Date): string {
   const day = at.toISOString().slice(0, 10);
-  if (format === 'csv') return `family-vault-${day}.csv`;
-  return format === 'encryptedJson'
-    ? `family-vault-${day}-encrypted.json`
-    : `family-vault-${day}.json`;
+  if (format === 'csv') return `familypass-${day}.csv`;
+  return format === 'encryptedJson' ? `familypass-${day}-encrypted.json` : `familypass-${day}.json`;
 }
 
 export const exportMimeType = (format: ExportFormat) =>

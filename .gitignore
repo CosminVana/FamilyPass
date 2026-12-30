@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------------------------------------------------
-# Family Vault: repository-wide ignore rules. Sub-folders may add their own (.gitignore in FE, E2E and Api).
+# FamilyPass: repository-wide ignore rules. Sub-folders may add their own (.gitignore in FE, E2E and Api).
 # ---------------------------------------------------------------------------------------------------------------------
 
 # .NET build output and IDE state

@@ -50,6 +50,18 @@ for (const [, attributes, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/
 }
 if (/(?:src|href)=["']https?:\/\//.test(html)) fail('index.html loads a third-party URL');
 
+const licensesFile = path.join(dist, 'licenses.html');
+const licenses = fs.existsSync(licensesFile) ? fs.readFileSync(licensesFile, 'utf8') : '';
+for (const credit of [
+  'Electronic Frontier Foundation',
+  'OpenSubtitles',
+  '@fontsource/roboto',
+  'libsodium',
+  '@mui/material',
+]) {
+  if (!licenses.includes(credit)) fail(`licenses.html doesn't credit ${credit}`);
+}
+
 const css = files.filter((name) => name.endsWith('.css'));
 for (const name of [...css, ...scripts]) {
   const code = fs.readFileSync(path.join(assets, name), 'utf8');

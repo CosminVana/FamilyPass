@@ -1,4 +1,4 @@
-# Family Vault
+# FamilyPass
 
 Zero-knowledge family password manager: ASP.NET Core API (`VanaCosmin.Family/`) + React front-end (`VanaCosmin.Family.FE/`).
 
@@ -6,6 +6,7 @@ Zero-knowledge family password manager: ASP.NET Core API (`VanaCosmin.Family/`) 
 - How to use the product, feature by feature, and how each feature works behind: [PRODUCT-GUIDE.md](VanaCosmin.Family/VanaCosmin.Family.Documentation/PRODUCT-GUIDE.md).
 - Front-end setup and conventions: [VanaCosmin.Family.FE/README.md](VanaCosmin.Family.FE/README.md).
 - What a deployment needs (database logins, encryption, backups, production settings, lost master passwords): [Release hardening and run guide](VanaCosmin.Family/VanaCosmin.Family.Documentation/PRODUCT-GUIDE.md#release-hardening-and-run-guide).
+- What you may do with the code: [License](#license).
 
 > Not ready for real family data until an **independent cryptographic review** has been done (SECURITY-GUIDE.md 10).
 
@@ -153,7 +154,7 @@ The API sends email (confirmation link, password reset, security notifications) 
 
 | Setting | Where | Value |
 |---|---|---|
-| `EmailConfig:Host`, `Port`, `EnableSsl`, `SenderName` | `appsettings.json` (already set) | `smtp-relay.brevo.com`, 587, `true` (STARTTLS), `Family Vault` |
+| `EmailConfig:Host`, `Port`, `EnableSsl`, `SenderName` | `appsettings.json` (already set) | `smtp-relay.brevo.com`, 587, `true` (STARTTLS), `FamilyPass` |
 | `EmailConfig:SenderAddress` | user-secrets / environment | A sender verified in Brevo |
 | `EmailConfig:UserName` | user-secrets / environment | Brevo SMTP login ("SMTP & API" > SMTP) |
 | `EmailConfig:Password` | user-secrets / environment | Brevo SMTP key (secret). Startup fails when `UserName` is set without it. |
@@ -176,3 +177,12 @@ The static front-end must be served with the headers in `VanaCosmin.Family.FE/sr
 ## Sessions in development
 
 The refresh token and the device code are `HttpOnly; Secure; SameSite=Strict; Path=/auth` cookies. `http://localhost:5173` → `https://localhost:7011` is cross-site, so the front-end dev server proxies the API under `/api` (same origin) and rewrites the cookie path to `/api/auth`. Keep `VITE_API_BASE_URL=/api/` in `VanaCosmin.Family.FE/.env`; the proxy target is `VITE_API_PROXY_TARGET` (default `https://localhost:7011`).
+
+## License
+
+Copyright 2026 Cosmin Vana. The code is available under the [PolyForm Shield License 1.0.0](LICENSE.md). This is a source-available license, not an open-source one.
+
+- **Allowed:** reading, running, changing and sharing the code for any purpose, also at work, as long as it doesn't compete with FamilyPass.
+- **Not allowed:** using the code in a product that competes with FamilyPass, even a free one.
+
+This is only a summary; [LICENSE.md](LICENSE.md) is what applies. Third-party parts keep their own licenses: the npm and NuGet packages, the fonts, and the [EFF word list](VanaCosmin.Family.FE/src/crypto/wordlist/README.md). The web app credits what it contains on its Licenses page.

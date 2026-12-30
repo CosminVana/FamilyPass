@@ -1,1 +1,1 @@
-export const WORKER_URL_POLICY_NAME = 'family-vault-worker-url';
+export const WORKER_URL_POLICY_NAME = 'familypass-worker-url';

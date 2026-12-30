@@ -23,7 +23,7 @@ public class EmailConfig
 
     public EmailDeliveryMethod DeliveryMethod { get; set; } = EmailDeliveryMethod.Smtp;
     public string SenderAddress { get; set; } = string.Empty;
-    public string SenderName { get; set; } = "Family Vault";
+    public string SenderName { get; set; } = "FamilyPass";
 
     public string PickupDirectory { get; set; } = "App_Data/Emails";
 

@@ -1,6 +1,6 @@
-# Family Vault – Product guide
+# FamilyPass – Product guide
 
-How to use Family Vault, feature by feature, and how each feature works behind the screen.
+How to use FamilyPass, feature by feature, and how each feature works behind the screen.
 
 - **Readers:** the product owner, and security reviewers who are also developers.
 - **"How to use"** sections describe what a person clicks and sees.
@@ -12,7 +12,7 @@ How to use Family Vault, feature by feature, and how each feature works behind t
 [SECURITY-GUIDE.md](SECURITY-GUIDE.md) describes the security in detail. Section numbers like
 (7.6) refer to it. Screen IDs like V3 name the app's screens; each section lists the ones it covers.
 
-> Family Vault must not hold real family data until an **independent cryptographic review** is done (SECURITY-GUIDE.md 10).
+> FamilyPass must not hold real family data until an **independent cryptographic review** is done (SECURITY-GUIDE.md 10).
 
 ## Contents
 
@@ -279,7 +279,7 @@ Nothing to do as a user. What you notice:
 - **Front-end CSP** (`src/security/csp.ts`):
   - Production uses the policy of SECURITY-GUIDE.md 8.2, which the hosting server must send.
   - The dev server adds only `'unsafe-inline'` scripts (React Refresh) and the HMR websocket.
-  - Trusted Types work without a default policy. `trusted-types` allows only the policy `family-vault-worker-url`. Two issues were fixed to make that possible: zod runs `jitless` (no `new Function`), and build assets are never inlined as `data:` URIs.
+  - Trusted Types work without a default policy. `trusted-types` allows only the policy `familypass-worker-url`. Two issues were fixed to make that possible: zod runs `jitless` (no `new Function`), and build assets are never inlined as `data:` URIs.
   - No CDN scripts or fonts are used.
 - **Rate limits:** one global chained limiter, so no endpoint can be missed.
   - `auth` (credential endpoints under `/auth`): 10 per minute per IP (IPv6: per /64 network, `ClientNetwork`), plus 5 per minute per email. `AuthRequestBodyMiddleware` reads the email and refuses a body it can't read unambiguously: only `application/json` (415), at most 16 KiB, or 192 KiB for registration (413), no duplicate fields and an email in printable ASCII (400).
@@ -345,7 +345,7 @@ Nothing to do as a user. This is the encryption library that every later feature
 
 #### How to use
 1. Open the app. A short loading state appears while the encryption module starts.
-   - If your browser can't load it, you see **"Family Vault can't start"** with a **Reload** button. The app never runs without encryption.
+   - If your browser can't load it, you see **"FamilyPass can't start"** with a **Reload** button. The app never runs without encryption.
 2. Once unlocked, use the main navigation:
    - **Phone:** a bottom bar with **Items**, **Vaults**, **Families** and **Settings**.
    - **Tablet:** a narrow rail.
@@ -363,7 +363,7 @@ Nothing to do as a user. This is the encryption library that every later feature
 - **Other tabs** (`security/otherTabs.ts`): `lockAllTabs()` and `endSession()` post `locked` or `signedOut` to a `BroadcastChannel`; `followOtherTabs` (started in `main.tsx`) locks or signs out this tab when it hears one. An idle auto-lock, an expired session and a refused auth key aren't posted: every tab notices those itself.
 - **No open redirect:** the `returnTo` parameter is checked by `safeReturnTo`. Only same-origin paths are accepted.
 - **Start-up gate:** `main.tsx` waits for `initSodium()` before rendering. A failure shows the blocking error page.
-- **CSP and Trusted Types for the KDF worker:** the worker URL goes through a named Trusted Types policy (`family-vault-worker-url`), which only accepts the page's own origin. There is no `default` policy. Libsodium's WASM runs under `'wasm-unsafe-eval'`. A build check and a production-CSP test confirm the worker and WASM work under the real policy.
+- **CSP and Trusted Types for the KDF worker:** the worker URL goes through a named Trusted Types policy (`familypass-worker-url`), which only accepts the page's own origin. There is no `default` policy. Libsodium's WASM runs under `'wasm-unsafe-eval'`. A build check and a production-CSP test confirm the worker and WASM work under the real policy.
 - **Components:** `SecretText` masks secrets with a fixed 12 dots, so the mask doesn't reveal the length. Secrets and fingerprints use a monospace font.
 
 ### Registration with key bundle
@@ -827,7 +827,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 
 #### How to use
 1. **Manager:** on S2 tap **Add person** (S5). Enter the person's exact account **Email** and tap **Find**.
-   - **No account:** "No Family Vault account uses this email."
+   - **No account:** "No FamilyPass account uses this email."
    - **Not compared yet:** choose **Compare fingerprints**, read the numbers together, and tap **Mark as verified**. **Send invitation** stays off until then.
    - **Changed or rejected fingerprint:** you are blocked until you compare again.
 2. Choose a **Permission** (**Can view**, **Can edit**, **Manage**) and **Access ends** (Never, After 1 day, After 1 week, After 30 days, On a date). Tap **Send invitation**. On S2 the person shows "Waiting for {name} to accept", with **Cancel**.
@@ -1148,7 +1148,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
    - **Account and security:** Account, Change master password, Devices and sessions, Security activity, Encryption keys.
    - **Locking:** Lock after, Clear clipboard after.
    - **Your data:** Export, Delete account.
-   - **Privacy and terms:** Privacy policy, Terms of use.
+   - **Privacy and terms:** Privacy policy, Terms of use, Licenses.
 
    A global administrator also sees **This server**, with [Administration](#administration). A **Sign out** button sits at the bottom.
 2. **Devices and sessions** shows an orange **Check** chip when another device signed in for the first time in the last 7 days.
@@ -1280,7 +1280,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
    - **Encrypted file (recommended):** enter a **File password**. It must reach at least Good strength. Confirm it.
    - **Plain JSON** or **Plain CSV:** tick **I understand this file is not encrypted**.
 4. Enter your **Master password** to confirm it's you, then click **Export**.
-5. The browser saves the file: `family-vault-YYYY-MM-DD.json` or `.csv`, or `family-vault-YYYY-MM-DD-encrypted.json` for the encrypted format. You see "Your file was saved. We sent you an email about the export." If some items couldn't be decrypted, the page tells you how many were skipped.
+5. The browser saves the file: `familypass-YYYY-MM-DD.json` or `.csv`, or `familypass-YYYY-MM-DD-encrypted.json` for the encrypted format. You see "Your file was saved. We sent you an email about the export." If some items couldn't be decrypted, the page tells you how many were skipped.
 
 #### How it works behind
 - **Everything happens in the browser** (`features/Export`). There is no data endpoint. Items come from the already-decrypted view models.
@@ -1288,7 +1288,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Encrypted file:**
   - Key = Argon2id(file password, NFKC-normalized; new 16-byte salt; built-in defaults 128 MiB, 4 passes; 32 bytes). Computed in the worker.
   - Ciphertext = XChaCha20-Poly1305 over the **padded** JSON document, in the 5.2 blob format, with AAD `0x01 ‖ "fam/v1/export/1"`.
-  - The file header is self-describing: `format: "family-vault-export-encrypted"`, `version: 1`, `kdf { algorithm, memoryKiB, iterations, salt }`, `cipher`, `data`.
+  - The file header is self-describing: `format: "familypass-export-encrypted"`, `version: 1`, `kdf { algorithm, memoryKiB, iterations, salt }`, `cipher`, `data`.
   - `decryptExport` already reads the file. It refuses KDF parameters outside the 5.1 range before deriving.
   - The format is documented in `features/Export/FORMAT.md` for a future import.
   - The export AAD is a local constant of the file format. It is not one of the server contexts in 5.3.
@@ -1312,12 +1312,14 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 3. **Terms of use:** how the app keeps data private, how to handle the two passwords, sharing, what isn't allowed, and the limits of what the operator is responsible for. They ask everyone to **export their data from time to time**, because nobody can restore it for them, and say which export files can be opened without the app.
 4. Both pages name the person who runs the server and how to reach them. Without these two build settings, they show a warning instead.
 5. The section "Where your data is stored" is still open: it names the hosting companies, countries and backup times once they are chosen, and until then asks people only to try the app out.
+6. **Licenses** (`/licenses.html`), next to the other two links, credits the software, fonts and word lists by others that the app contains.
 
 #### How it works behind
 - **Texts:** `src/locales/en/privacy.json` and `terms.json`: the date of the last change, an introduction, and sections made of paragraphs, lists and tables. `features/LegalDocument` shows them. Change `lastChanged` together with a text.
 - **Operator:** `VITE_OPERATOR_NAME` and `VITE_OPERATOR_CONTACT`, read when the web app is built. They aren't in the repository.
 - **Kept true by a test:** `features/LegalDocument/__tests__/common.unit.test.ts` compares the times, cookie names and services in the texts with `appsettings.json` and the constants of the API. An environment that overrides one of these settings needs its own text.
 - **New tab from Settings:** the auto-lock runs in the pages of the unlocked app, so the vault still locks on time while someone reads.
+- **Licenses page:** a static page that every build of the web app creates from the packages it really contains, with their license texts and data notices. It also credits the EFF word list of the passphrase generator. The build fails if important credits are missing.
 - **Not recorded:** the server doesn't store that somebody ticked the box. Nobody can register in the app without it.
 
 ### Delete account

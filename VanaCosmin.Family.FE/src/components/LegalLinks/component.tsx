@@ -2,6 +2,8 @@ import { Link, Stack } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Link as RouterLink } from 'react-router';
 
+import { LICENSES_PATH } from '~/licenses/licensesPage';
+
 export const LegalLinks = () => {
   const { t } = useTranslation();
   return (
@@ -9,6 +11,7 @@ export const LegalLinks = () => {
       {[
         { to: '/privacy', title: 'privacyPolicy' },
         { to: '/terms', title: 'termsOfUse' },
+        { to: LICENSES_PATH, title: 'licenses' },
       ].map(({ to, title }) => (
         <Link
           key={to}

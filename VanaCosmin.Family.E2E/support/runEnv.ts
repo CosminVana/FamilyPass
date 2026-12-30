@@ -36,7 +36,7 @@ export function apiEnvironment(): Record<string, string> {
     ServerKeyConfig__KeyVaultUri: '',
     EmailConfig__DeliveryMethod: 'PickupDirectory',
     EmailConfig__PickupDirectory: EMAIL_DIR,
-    EmailConfig__SenderAddress: 'no-reply@family-vault.e2e',
+    EmailConfig__SenderAddress: 'no-reply@familypass.e2e',
     EmailConfig__UserName: '',
     FrontendConfig__BaseUrl: WEB_URL,
     CorsConfig__AllowedOrigins__0: WEB_URL,

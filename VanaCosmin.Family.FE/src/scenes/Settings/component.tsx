@@ -1,6 +1,7 @@
 import {
   AdminPanelSettingsRounded,
   ContentPasteOffRounded,
+  CopyrightRounded,
   DeleteForeverRounded,
   DevicesRounded,
   FileDownloadRounded,
@@ -22,6 +23,7 @@ import { AppPage } from '~/features/AppShell';
 import { SignOutButton } from '~/features/SignOutButton';
 import { AUTO_LOCK_OPTIONS, CLIPBOARD_OPTIONS, withCurrent } from '~/hooks/useAccount';
 import { usePreferences } from '~/hooks/usePreferences';
+import { LICENSES_PATH } from '~/licenses/licensesPage';
 import {
   type PreferencesResponse,
   useAccountDetailsQuery,
@@ -190,6 +192,13 @@ export const Settings = () => {
             icon={<GavelRounded />}
             title={t('termsOfUse')}
             description={t('settingsTermsDescription')}
+          />
+          <SettingRow
+            to={LICENSES_PATH}
+            newTab
+            icon={<CopyrightRounded />}
+            title={t('licenses')}
+            description={t('settingsLicensesDescription')}
           />
         </Group>
 
