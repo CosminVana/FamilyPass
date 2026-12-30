@@ -43,7 +43,7 @@ Prerequisites (a fresh machine):
 | Production CSP in a real browser | `npm run verify:csp` | Builds and loads the app under the production headers |
 | End-to-end | `npm run e2e` in `VanaCosmin.Family.E2E/` | See below |
 
-All checks run locally. The browser and E2E suites run before a release.
+All these checks run locally. The browser and E2E suites run before a release. Sonar analyses the code on GitHub, see below.
 
 ### End-to-end tests
 
@@ -52,6 +52,16 @@ with a throwaway database and the web app themselves: `cd VanaCosmin.Family.E2E`
 `npx playwright install chromium`, then `npm run e2e`. They need a SQL Server reachable with Windows authentication
 (`E2E_SQL_SERVER`, default `localhost`). Scenario 5 is the main privacy check: no plaintext secret in any table or in the
 API log. Details: [VanaCosmin.Family.E2E/README.md](VanaCosmin.Family.E2E/README.md).
+
+## Code analysis (Sonar)
+
+[SonarQube Cloud](https://sonarcloud.io/project/overview?id=CosminVana_FamilyPass) analyses the back end, the front end, the end-to-end tests and the scripts on every push to `main` (`.github/workflows/sonar.yml`).
+
+- **The findings are private:** the Sonar project is private, but everything on this repository's GitHub pages is public. So the workflow must not print findings: it hides the build warnings, writes no summary, and doesn't run on pull requests, where Sonar would comment. Sonar's Free plan covers 50,000 private lines; tests and EF migrations don't count.
+- **Reading them:** the Sonar project page, or `.\scripts\sonar-findings.ps1`. The script needs a personal Sonar token (My account, Access Tokens): run it once with `-SaveToken`. It stores the token encrypted for your Windows account, outside the repository.
+- **Signing in from GitHub:** the workflow gets a login from Sonar that lasts 30 minutes, so the repository holds no Sonar token. This needs "Enable secretless analysis for GitHub Actions" in the Sonar organization settings (Analysis).
+- **Automatic Analysis must stay off** in the Sonar project (Administration, Analysis Method). It doesn't cover the C# code, and Sonar refuses the workflow's analysis while it is on.
+- A failed quality gate makes the run fail. EF migrations are not analysed, and test coverage is not reported.
 
 ## Secrets
 

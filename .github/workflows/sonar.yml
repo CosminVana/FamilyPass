@@ -1,0 +1,73 @@
+name: Sonar
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyse:
+    name: Analyse
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+
+      - name: Install the front-end packages
+        working-directory: VanaCosmin.Family.FE
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Install the end-to-end packages
+        working-directory: VanaCosmin.Family.E2E
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Install the scanner
+        run: dotnet tool install dotnet-sonarscanner --version 12.2.0 --tool-path "${{ runner.temp }}/sonar"
+
+      - name: Sign in to Sonar for this run
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad
+
+      - name: Start the analysis
+        working-directory: VanaCosmin.Family
+        run: >-
+          & "${{ runner.temp }}/sonar/dotnet-sonarscanner" begin
+          /k:CosminVana_FamilyPass
+          /o:cosminvana
+          "/d:sonar.projectBaseDir=${{ github.workspace }}"
+          "/d:sonar.exclusions=**/node_modules/**,**/Migrations/**"
+          "/d:sonar.test.exclusions=**/node_modules/**"
+          /d:sonar.qualitygate.wait=true
+
+      - name: Build the back end
+        working-directory: VanaCosmin.Family
+        run: dotnet build VanaCosmin.Family.slnx --no-incremental --nologo -nodeReuse:false -tl:off -v q -clp:ErrorsOnly
+
+      - name: Finish the analysis
+        working-directory: VanaCosmin.Family
+        run: '& "${{ runner.temp }}/sonar/dotnet-sonarscanner" end'
