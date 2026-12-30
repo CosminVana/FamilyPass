@@ -1,7 +1,8 @@
 export { describeDevice } from './describeDevice';
 export { authMiddleware } from './middleware';
 export { apiUrl, refreshAccessToken, REQUESTED_WITH_HEADER } from './refresh';
-export { endSession, restoreSession, startSession } from './session';
+export { endSession, followOtherTabs, restoreSession, startSession } from './session';
+export { finishSignOut, signOut, signOutSettled } from './signOut';
 export type * from './slice';
 export { authKeyRejected, authSlice, noticeDismissed, resetAuth, signedIn } from './slice';
 export {
@@ -15,4 +16,4 @@ export {
   stepUpAt,
   subscribeStepUp,
 } from './stepUp';
-export { getAccessToken, setAccessToken } from './tokenStore';
+export { forgetSession, getAccessToken, setAccessToken, watchSession } from './tokenStore';

@@ -85,12 +85,6 @@ export const endpoints = (
       body: { deviceName: describeDevice(), ...credentials },
     }),
   }),
-  logout: builder.mutation<void, void>({
-    query: () => ({
-      url: '/auth/logout',
-      method: 'POST',
-    }),
-  }),
   stepUp: builder.mutation<LoginResponse, { password: string }>({
     query: (body) => ({ url: '/auth/step-up', method: 'POST', body }),
   }),

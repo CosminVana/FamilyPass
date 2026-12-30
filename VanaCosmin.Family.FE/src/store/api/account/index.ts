@@ -1,2 +1,3 @@
+export { DEFAULT_PREFERENCES, type PreferencesResponse } from './preferences';
 export type * from './slice';
-export { contactsConflict, DEFAULT_PREFERENCES, deletionBlockers, endpoints } from './slice';
+export { contactsConflict, deletionBlockers, endpoints } from './slice';

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Alert, Link, Stack, Typography } from '@mui/material';
+import { Alert, Button, Link, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ import { PasswordField } from '~/components/PasswordField';
 import { AuthLayout } from '~/features/AuthLayout';
 import { ResendConfirmation } from '~/features/EmailConfirmation';
 import { type SignInProblem, useSignIn } from '~/features/SignIn';
+import { finishSignOut, useAppDispatch, useAppStateSelector } from '~/store';
 
 const signInSchema = z.object({
   email: z.email('emailInvalid'),
@@ -29,6 +30,10 @@ const PROBLEM_TEXT: Record<SignInProblem, string> = {
 export const Login = () => {
   const { t } = useTranslation();
   const signIn = useSignIn();
+  const dispatch = useAppDispatch();
+  const signOutUnconfirmed = useAppStateSelector(
+    (state) => state.auth.notice === 'signOutUnconfirmed',
+  );
   const state = useLocation().state as {
     passwordReset?: boolean;
     accountDeleted?: boolean;
@@ -69,6 +74,18 @@ export const Login = () => {
           </Typography>
         </div>
 
+        {signOutUnconfirmed && (
+          <Alert
+            severity="warning"
+            action={
+              <Button color="inherit" size="small" onClick={() => void dispatch(finishSignOut())}>
+                {t('tryAgain')}
+              </Button>
+            }
+          >
+            {t('signOutUnconfirmed')}
+          </Alert>
+        )}
         {passwordReset && <Alert severity="success">{t('passwordResetSignIn')}</Alert>}
         {state?.accountDeleted && <Alert severity="success">{t('accountDeletedSignIn')}</Alert>}
         {problem && <Alert severity="error">{t(PROBLEM_TEXT[problem])}</Alert>}

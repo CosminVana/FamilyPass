@@ -17,6 +17,7 @@ import {
   rememberContactsVersion,
 } from '~/hooks/useContacts';
 import { summarizeVault } from '~/hooks/useVaultSummaries';
+import { lockAllTabs } from '~/security/otherTabs';
 import { api, type ThunkResult } from '~/store';
 
 import {
@@ -116,7 +117,7 @@ export const rotateAccount =
 
       rememberContactsVersion(keyRing.userId, built.contactsVersion);
       noteAccountRotated();
-      keyRing.lock();
+      lockAllTabs();
       return { result: 'done' };
     });
 

@@ -2,7 +2,7 @@ import { createSlice } from '@reduxjs/toolkit';
 
 export type SessionStatus = 'unknown' | 'signedIn' | 'signedOut';
 
-export type SessionNotice = 'authKeyRejected';
+export type SessionNotice = 'authKeyRejected' | 'signOutUnconfirmed';
 
 export type AuthState = {
   status: SessionStatus;
@@ -20,8 +20,11 @@ export const authSlice = createSlice({
     signedIn(): AuthState {
       return { status: 'signedIn' };
     },
-    resetAuth(): AuthState {
-      return { status: 'signedOut' };
+    resetAuth(state): AuthState {
+      return state.status === 'signedOut' ? state : { status: 'signedOut' };
+    },
+    signOutUnconfirmed(state) {
+      if (state.status === 'signedOut') state.notice = 'signOutUnconfirmed';
     },
     authKeyRejected(state) {
       state.notice = 'authKeyRejected';
@@ -32,4 +35,5 @@ export const authSlice = createSlice({
   },
 });
 
-export const { signedIn, resetAuth, authKeyRejected, noticeDismissed } = authSlice.actions;
+export const { signedIn, resetAuth, signOutUnconfirmed, authKeyRejected, noticeDismissed } =
+  authSlice.actions;

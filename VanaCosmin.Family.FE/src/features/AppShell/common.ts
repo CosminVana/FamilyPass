@@ -7,8 +7,6 @@ import {
   VpnKeyRounded,
 } from '@mui/icons-material';
 
-import { keyRing } from '~/crypto';
-
 export const BOTTOM_NAV_HEIGHT = 64;
 
 export type NavDestination = {
@@ -28,5 +26,3 @@ export const NAV_DESTINATIONS: NavDestination[] = [
 
 export const activeDestination = (pathname: string) =>
   NAV_DESTINATIONS.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))?.to;
-
-export const lockNow = () => keyRing.lock();

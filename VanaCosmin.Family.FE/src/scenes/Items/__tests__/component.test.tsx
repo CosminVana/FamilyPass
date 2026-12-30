@@ -235,7 +235,7 @@ describe('Items', () => {
     await user.click(await screen.findByRole('button', { name: 'Copy password for GitHub' }));
 
     expect(await navigator.clipboard.readText()).toBe('pw-GitHub');
-    expect(await screen.findByText('Copied. Clears in 30 s')).toBeInTheDocument();
+    expect(await screen.findByText(/^Copied\. Clears in 30 s/)).toBeInTheDocument();
   });
 
   it('keeps decrypted data out of the Redux store', async () => {

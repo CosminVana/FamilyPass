@@ -5,8 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { useNavLayout } from '~/hooks/useNavLayout';
+import { lockAllTabs } from '~/security/otherTabs';
 
-import { BOTTOM_NAV_HEIGHT, lockNow } from '../common';
+import { BOTTOM_NAV_HEIGHT } from '../common';
 import { BottomNav } from './BottomNav/component';
 
 export type PrimaryAction = {
@@ -80,7 +81,7 @@ export const AppPage = ({ title, backTo, primaryAction, actions, children }: Pro
             </Button>
           )}
           <Tooltip title={t('lockNow')}>
-            <IconButton aria-label={t('lockNow')} onClick={lockNow}>
+            <IconButton aria-label={t('lockNow')} onClick={lockAllTabs}>
               <LockRounded />
             </IconButton>
           </Tooltip>

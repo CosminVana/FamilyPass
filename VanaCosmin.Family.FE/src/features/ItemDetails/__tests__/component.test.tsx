@@ -91,7 +91,7 @@ describe('ItemDetails', () => {
     await user.click(screen.getByRole('button', { name: 'Copy Password' }));
 
     expect(await navigator.clipboard.readText()).toBe('Kq7!mzR2#vLp9x');
-    expect(await screen.findByText('Copied. Clears in 30 s')).toBeInTheDocument();
+    expect(await screen.findByText(/^Copied\. Clears in 30 s/)).toBeInTheDocument();
   });
 
   it('copies a hidden custom field without revealing it', async () => {

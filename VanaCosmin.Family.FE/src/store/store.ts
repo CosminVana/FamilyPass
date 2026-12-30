@@ -22,7 +22,7 @@ import {
   vaultEndpoints,
   vaultsWithAnotherKey,
 } from './api';
-import { authMiddleware, authSlice, resetAuth, setAccessToken, settleStepUp } from './auth';
+import { authMiddleware, authSlice, forgetSession, resetAuth, settleStepUp } from './auth';
 import { baseQueryWithReauth } from './baseQuery';
 
 export const api = createApi({
@@ -53,7 +53,7 @@ export const api = createApi({
 authMiddleware.startListening({
   actionCreator: resetAuth,
   effect: (_, listenerApi) => {
-    setAccessToken(null);
+    forgetSession();
     settleStepUp(false);
     keyRing.lock();
     wipeSessionSecrets();
@@ -113,7 +113,6 @@ export const {
   useResendEmailConfirmationMutation,
   useResetPasswordMutation,
   useStepUpMutation,
-  useLogoutMutation,
   useAccountQuery,
   useLazyAccountKeysQuery,
   useAccountDeletionBlockersQuery,

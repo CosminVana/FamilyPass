@@ -1,3 +1,5 @@
+import { WORKER_URL_POLICY_NAME } from './trustedTypes';
+
 export const PRODUCTION_CSP_DIRECTIVES = {
   'default-src': ["'self'"],
   'script-src': ["'self'", "'wasm-unsafe-eval'"],
@@ -7,6 +9,7 @@ export const PRODUCTION_CSP_DIRECTIVES = {
   'base-uri': ["'none'"],
   'form-action': ["'self'"],
   'require-trusted-types-for': ["'script'"],
+  'trusted-types': [WORKER_URL_POLICY_NAME],
 } as const satisfies Record<string, readonly string[]>;
 
 type Directives = Record<string, readonly string[]>;

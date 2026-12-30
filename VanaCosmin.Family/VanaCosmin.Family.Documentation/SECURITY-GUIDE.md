@@ -508,7 +508,10 @@ sequenceDiagram
 
 ### 7.3 Lock
 
-Auto-lock after **15 minutes** idle (configurable), on explicit lock, and on logout. 🔒 Wipe AK, private keys, all VKs, IKs and decrypted items (`sodium.memzero` on key buffers, drop object references). The access token may stay. Unlocking again needs only the master password.
+Auto-lock after **15 minutes** idle (configurable, 1 to 240), on explicit lock, and on logout. 🔒 Wipe AK, private keys, all VKs, IKs and decrypted items (`sodium.memzero` on key buffers, drop object references). The access token may stay. Unlocking again needs only the master password.
+
+- **Other tabs:** an explicit lock and a sign-out reach every open tab of the app in the same browser (`BroadcastChannel`; the messages carry no data). The idle auto-lock closes only the idle tab, so it doesn't interrupt the one in use. An unlock that was still running when the session ended is thrown away.
+- **Logout:** lock and forget the access token first, then call the server. If the server doesn't confirm, tell the user and offer to try again: until then the refresh cookie still works in this browser. A new login waits for a running sign-out, so that can't remove the new cookie.
 
 Wiping is **best effort** in a browser: key buffers (`Uint8Array`) can be zeroed, but strings (the typed master password, decrypted JSON, React state) are immutable and stay in memory until garbage collection. Keep keys in `Uint8Array`s only, and keep plaintext out of long-lived objects.
 
@@ -761,6 +764,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - Let requests that hash a password **wait in a short queue without holding a thread** (`[HashesPassword]`, `PasswordHashingQueueMiddleware`), and answer `429` when it is full. The body is received first, so a slow sender can't keep a place.
 - **Limit emails per user:** a command that sends email carries `[SendsEmail]`: 5 email changes, 30 invitations (vault and family together) and 60 of each other action an hour. After 200 emails in a day, invitations and email changes are refused until midnight UTC and the operator is told. Security emails, confirmations and password resets are never held back. The counters are in the database (`EmailCounters`), so a restart doesn't reset them. They are deleted by the daily maintenance job after they end. Emails are counted by the background outbox, not during the request, so the response time doesn't show whether an email was sent.
 - **Never log** request/response bodies of `/auth/*`, `/account/keys/*`, `/vaults/*/items` or `/vaults/*/rotate`, nor tokens, or the `Authorization` and `X-Auth-Key` headers.
+- **Let no browser keep an answer:** every API response carries `Cache-Control: no-store`, so names, emails and ciphertext don't stay in the browser's cache. The API serves no pages and has a CSP of its own that allows nothing (`default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`).
 - **Delete what isn't needed any more:** the daily maintenance job removes IP address, user agent and device name from audit entries after 90 days, audit entries after 12 months, and the rows of the technical log (`Logs` table) after 30 days. Logs kept outside the database need a retention period of their own.
 - Send **email notifications** for: new device login, login/master password change, account email change (to both addresses), failed auth-key check, key rotation (account key; vault key: every other active member after a complete rotation), added to a family or vault, made the owner of a family or shared vault.
 - Send email **after the change is saved and outside the request**: handlers queue messages, which are released only when the command succeeded and then sent by a background outbox. Response times then don't show whether an email was sent (registration and forgot-password email only existing accounts). Failed sends are logged without the body.
@@ -775,8 +779,10 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - On every vault open: check the roster's signature (5.6), compare the server's member list with the roster, and the vault's type and owner with its encrypted metadata. Reject a `RosterVersion` or key version lower than one already seen, in this session or recorded in the known vaults, and another key for a known version. Warn about any difference (7.6), and offer to finish a removal whenever the comparison shows one, whatever `RotationPending` says (7.7).
 - Open only own copies of vault keys at unlock (7.2). Use a sealed vault key only after every check of 7.6, and never pin a person only because the server named them.
 - Add nobody to a vault before the user compared fingerprints with them (7.6).
-- Auto-lock and wipe keys (7.3). Clear the clipboard ~30 s after copying a password (best effort: browsers only allow it while the page has focus).
-- Strict **Content Security Policy** (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'`), no third-party scripts/analytics/fonts from CDNs, keep `minimumReleaseAge` and `npm ci` with the lockfile. `'unsafe-inline'` is for styles only, because CSS-in-JS libraries inject `<style>` tags; it does not allow inline scripts. Trusted Types makes the browser block raw HTML strings written into the page (`innerHTML` and similar), the usual XSS entry point.
+- Auto-lock and wipe keys (7.3). Use the default auto-lock and clipboard times when the server sends one outside the allowed range.
+- Clear the clipboard ~30 s after copying a password, if it still holds that password. Browsers only allow it while the page has focus: if the user is in another window by then, clear it as soon as they come back. If the browser refuses, say so and offer a button. Until then keep only a keyed hash of the copied value, not the value.
+- Strict **Content Security Policy** (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'; trusted-types family-vault-worker-url`), no third-party scripts/analytics/fonts from CDNs, keep `minimumReleaseAge` and `npm ci` with the lockfile. `'unsafe-inline'` is for styles only, because CSS-in-JS libraries inject `<style>` tags; it does not allow inline scripts. Trusted Types makes the browser block raw HTML strings written into the page (`innerHTML` and similar), the usual XSS entry point. `trusted-types` names the only policy that may create script URLs.
+- Write no error details from the API to the browser's console.
 - Generate passwords with `randombytes_uniform`, never `Math.random`.
 
 ---
@@ -795,7 +801,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 | Refresh token | Random and opaque, stored hashed, replaced on every use with reuse detection, in an `HttpOnly; Secure; SameSite=Strict` cookie. Its session ends after at most 90 days |
 | Device code | 32 random bytes in an `HttpOnly; Secure; SameSite=Strict` cookie, stored as SHA-256 with the user ID. It only decides whether a sign-in is announced; it never replaces the password |
 | Error answers | A generic message with a correlation ID. Details only in Development |
-| Headers | HSTS, CSP (8.2), `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` |
+| Headers | HSTS, CSP (8.2 for the web app, 8.1 for the API), `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`. The API also sends `Cache-Control: no-store` |
 
 ---
 

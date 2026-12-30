@@ -271,12 +271,13 @@ Nothing to do as a user. What you notice:
 - **API headers** (`SecurityHeadersMiddleware`, on every response):
   - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`.
   - A restrictive `Permissions-Policy` (camera, microphone, geolocation, payment, USB and others disabled).
-  - The 8.2 CSP: `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'`. Swagger, which runs only in Development, is exempt.
+  - A CSP that allows nothing, because the API serves no pages: `default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. Swagger, which runs only in Development, is exempt.
+  - `Cache-Control: no-store`, so no answer stays in the browser's cache.
   - HSTS (1 year, subdomains) outside Development.
 - **Front-end CSP** (`src/security/csp.ts`):
-  - Production uses the same policy, which the hosting server must send.
+  - Production uses the policy of SECURITY-GUIDE.md 8.2, which the hosting server must send.
   - The dev server adds only `'unsafe-inline'` scripts (React Refresh) and the HMR websocket.
-  - Trusted Types work without a default policy. Two issues were fixed to make that possible: zod runs `jitless` (no `new Function`), and build assets are never inlined as `data:` URIs.
+  - Trusted Types work without a default policy. `trusted-types` allows only the policy `family-vault-worker-url`. Two issues were fixed to make that possible: zod runs `jitless` (no `new Function`), and build assets are never inlined as `data:` URIs.
   - No CDN scripts or fonts are used.
 - **Rate limits:** one global chained limiter, so no endpoint can be missed.
   - `auth` (credential endpoints under `/auth`): 10 per minute per IP (IPv6: per /64 network, `ClientNetwork`), plus 5 per minute per email. `AuthRequestBodyMiddleware` reads the email and refuses a body it can't read unambiguously: only `application/json` (415), at most 16 KiB, or 192 KiB for registration (413), no duplicate fields and an email in printable ASCII (400).
@@ -341,7 +342,7 @@ Nothing to do as a user. This is the encryption library that every later feature
    - **Phone:** a bottom bar with **Items**, **Vaults**, **Families** and **Settings**.
    - **Tablet:** a narrow rail.
    - **Desktop:** a side drawer, which also has **Generator** and a lock section.
-3. **Lock now** is available from every unlocked screen. It closes your vault; you then unlock with your master password.
+3. **Lock now** is available from every unlocked screen. It closes your vault, also in every other tab where the app is open; you then unlock with your master password.
 4. If you open a page while locked, you go to the unlock screen first and come back to that page afterwards. If you open it while signed out, you go to sign-in first.
 
 #### How it works behind
@@ -351,6 +352,7 @@ Nothing to do as a user. This is the encryption library that every later feature
   - `UnlockedRoute` (signed in and the key ring unlocked): everything else.
 - **"Signed in" and "unlocked" are separate states.** Signed in means a valid session (access token in memory, refresh cookie). Unlocked means the key ring holds AK and the vault keys.
 - **Locking:** the guards listen to `keyRing.onLocked` and `onUnlocked`, so a lock immediately moves you to `/unlock`. Ending the session (sign out or an expired session) also locks the key ring, so a signed-out tab never keeps keys (7.3).
+- **Other tabs** (`security/otherTabs.ts`): `lockAllTabs()` and `endSession()` post `locked` or `signedOut` to a `BroadcastChannel`; `followOtherTabs` (started in `main.tsx`) locks or signs out this tab when it hears one. An idle auto-lock, an expired session and a refused auth key aren't posted: every tab notices those itself.
 - **No open redirect:** the `returnTo` parameter is checked by `safeReturnTo`. Only same-origin paths are accepted.
 - **Start-up gate:** `main.tsx` waits for `initSodium()` before rendering. A failure shows the blocking error page.
 - **CSP and Trusted Types for the KDF worker:** the worker URL goes through a named Trusted Types policy (`family-vault-worker-url`), which only accepts the page's own origin. There is no `default` policy. Libsodium's WASM runs under `'wasm-unsafe-eval'`. A build check and a production-CSP test confirm the worker and WASM work under the real policy.
@@ -453,7 +455,7 @@ Nothing to do as a user. This is the encryption library that every later feature
 3. If your master password equals your login password, or nearly does, you must change the login password first (A6).
 4. Reloading the page keeps you signed in but locked. Only the master password is needed again.
 5. From the unlock screen:
-   - **Sign out** ends the session.
+   - **Sign out** ends the session. Your vaults lock at once and the app's other tabs sign out too; an edit you hadn't saved there is lost. If the server doesn't confirm it, the sign-in screen says so and offers **Try again**.
    - **Forgot master password?** opens A8. It explains that the master password can't be recovered and what you can still do: sign in, let a manager remove you from shared vaults, or start over with a new account under a different email.
 6. A sign-in from a browser the server doesn't know sends you an email. Another browser on the same computer, a private window, or a browser whose cookies were cleared counts as unknown. So does a device you signed out from another one, and every other device after you changed or reset your login password.
 
@@ -508,11 +510,11 @@ Nothing to do as a user. Every change you make (items, folders, vaults, settings
 *Screens: A5, app shell (lock section), P1 (lock preferences) · SECURITY-GUIDE.md: 7.3, 8.2*
 
 #### How to use
-1. While unlocked, click **Lock now** (in the navigation drawer or app bar). The app goes to the **Unlock** screen at once.
+1. While unlocked, click **Lock now** (in the navigation drawer or app bar). The app goes to the **Unlock** screen at once, in all its open tabs. An edit you hadn't saved in another tab is lost.
 2. The drawer shows "Unlocked. Locks after 15 min idle." (or your own setting).
-3. If you don't touch the mouse, keyboard or screen for that long, the app locks by itself. The Unlock screen then says "Locked after 15 minutes of inactivity."
+3. If you don't touch the mouse, keyboard or screen for that long, the app locks by itself, in that tab only. The Unlock screen then says "Locked after 15 minutes of inactivity."
 4. To continue, type your master password and click **Unlock**. You return to the screen you were on. You stay signed in; only the master password is needed.
-5. Signing out also locks.
+5. Signing out also locks, in all open tabs, without waiting for the server.
 6. The idle time (1–240 minutes, default 15) and the clipboard clear delay (5–300 seconds, default 30) are changed in **Settings → Locking** (see *Settings and account*).
 
 #### How it works behind
@@ -521,7 +523,8 @@ Nothing to do as a user. Every change you make (items, folders, vaults, settings
 - **Limits of wiping:** best effort in a browser. Key buffers are zeroed, but JS strings (typed passwords, decrypted JSON) stay until garbage collection.
 - **API:** `GET /account/preferences` returns the saved values or the defaults. `PUT /account/preferences` replaces them, answers 200 with the saved values, and needs `X-Auth-Key` like every command.
 - **Stored:** `UserPreferences` (PK/FK `UserId`, cascade delete): `AutoLockMinutes` 1–240, `ClipboardClearSeconds` 5–300, `UpdatedAt`. Both ranges are enforced by the validator and by SQL check constraints. Plaintext; low sensitivity. The row is created on the first PUT.
-- **Failure mode:** if loading preferences fails, the client uses the defaults (15 min, 30 s).
+- **Failure mode:** if loading preferences fails, or a value is outside its range (`withinRange`), the client uses the default (15 min, 30 s).
+- **Sign-out** (`store/auth/signOut.ts`): `signOut()` first ends the session here (keys wiped, token forgotten, other tabs told), then sends `POST /auth/logout` with `keepalive` and a limit of 10 seconds. Without a successful answer, the state gets the notice `signOutUnconfirmed`. An access token or an unlock that arrives after the sign-out is dropped (`watchSession`), and signing in waits for the running request.
 
 ### Login password reuse change and reset
 *Screens: A6 (change login password), A7 (forgot / reset password); links on A1 and A5 · SECURITY-GUIDE.md: 7.2, 7.11, 7.13*
@@ -613,7 +616,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 3. Type in **Search items (Ctrl+K)**. Results update as you type. Search looks at titles, usernames, websites and notes, ignores case and accents, and every word must match. "Search runs on this device."
 4. Use the vault filter (**All vaults** / a vault name, or the vault list in the drawer) to show one vault.
 5. Click an item to open it (V3). On wide screens the list and the item are side by side.
-6. The password and hidden custom fields are masked. Click the eye icon (**Show …**) to reveal, or the copy icon (**Copy …**). A message says "Copied. Clears in 30 s".
+6. The password and hidden custom fields are masked. Click the eye icon (**Show …**) to reveal, or the copy icon (**Copy …**). A message says "Copied. Clears in 30 s, or when you come back here." If you are in another window when the time is up, the app clears the clipboard as soon as you come back, unless you copied something else. If your browser doesn't allow it, a message says so, with a **Clear clipboard** button.
 7. Website addresses open in a new tab. The item also shows who can see it and "Edited … by you" or "by another member".
 8. The **More actions** menu holds Edit and History (Edit is hidden for View-only access).
 9. A red mark next to a title ("Older version") means the server sent an earlier version of the item than your devices have already seen. Open it to read the warning: "This is an older version than your devices have seen. Someone may have put it back on the server, so check the password before you use it." You can still read the item. If the version is right, for example after a restored backup, click **Use this version** and the mark goes away.
@@ -622,7 +625,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Client only:** no new API. The `allItems` query sends one `GET /vaults/{id}/items` per active vault. If some vaults fail, the others still show, with a warning and retry.
 - **Search:** an in-memory index over title, username, URLs and notes, built from decrypted data. Never persisted, never sent. Passwords, custom fields and TOTP secrets are not indexed. The server cannot search because it can't read titles.
 - **Decrypted data** lives in React memory only (not Redux, not browser storage) and is dropped on lock.
-- **Clipboard:** after the user's `ClipboardClearSeconds` (default 30), the app clears the clipboard only if the page has focus and `navigator.clipboard.readText()` still returns the copied value. If the browser refuses to read, the clipboard is left alone. Locking clears it at once under the same conditions. Best effort, as browsers allow.
+- **Clipboard** (`hooks/useClipboard/clipboard.ts`): after the user's `ClipboardClearSeconds` (default 30), the app clears the clipboard if `navigator.clipboard.readText()` still returns the copied value. Browsers allow that only while the page has focus, so without it the app waits for the window's `focus` event. Locking makes it due at once. Until then the app remembers a keyed hash of the value (`textMatcher`), not the value. If the browser refuses, `features/ClipboardNotice` says so and clears it on a click. A copy stays in the clipboard if the user never comes back to the app or closes it first.
 - **Reveal:** revealed secrets are masked again when the window loses focus.
 - **Links:** only `http(s)` addresses become links (`safeWebAddress`), with `target="_blank"` and `rel="noopener noreferrer"`. Anything else (e.g. `javascript:`) is shown as plain text.
 - **Vault names:** decrypted from vault metadata under VK; a vault whose metadata can't be opened is shown as "Unnamed vault".

@@ -5,8 +5,7 @@ namespace VanaCosmin.Family.Api.Middleware;
 public class SecurityHeadersMiddleware(RequestDelegate next, IWebHostEnvironment environment)
 {
     public const string ContentSecurityPolicy =
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; " +
-        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; require-trusted-types-for 'script'";
+        "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
     public const string PermissionsPolicy =
         "accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), " +
@@ -17,6 +16,7 @@ public class SecurityHeadersMiddleware(RequestDelegate next, IWebHostEnvironment
         context.Response.OnStarting(() =>
         {
             var headers = context.Response.Headers;
+            headers.CacheControl = "no-store";
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "no-referrer";

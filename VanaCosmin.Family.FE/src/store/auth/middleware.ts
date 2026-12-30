@@ -45,9 +45,5 @@ authMiddleware.startListening({
     if (status === 401 && action.meta.arg?.endpointName !== 'login') {
       api.dispatch(resetAuth());
     }
-
-    if (status && [400, 404, 500].includes(status)) {
-      console.error(action.payload?.data);
-    }
   },
 });

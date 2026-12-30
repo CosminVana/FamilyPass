@@ -19,7 +19,7 @@ import { App } from './App.tsx';
 import { API_MOCK_ENABLE, DEV } from './config.ts';
 import { initSodium } from './crypto';
 import { StartupGate } from './features/StartupGate';
-import { store } from './store';
+import { followOtherTabs, store } from './store';
 import { appTheme } from './theme';
 
 async function startUp() {
@@ -34,6 +34,8 @@ async function startUp() {
 
   await initSodium();
 }
+
+followOtherTabs(store.dispatch);
 
 const ready = startUp();
 

@@ -1,6 +1,6 @@
 import { API_PATH } from '~/config';
 
-import { setAccessToken } from './tokenStore';
+import { setAccessToken, watchSession } from './tokenStore';
 
 export const REQUESTED_WITH_HEADER = { 'X-Requested-With': 'XMLHttpRequest' } as const;
 
@@ -50,15 +50,18 @@ const refreshOnce = async (): Promise<string | null> => {
 
 let inFlight: Promise<string | null> | null = null;
 
+const refreshForSession = async (): Promise<string | null> => {
+  const isSameSession = watchSession();
+  const token = await refreshOnce();
+  if (!isSameSession()) return null;
+  setAccessToken(token);
+  return token;
+};
+
 export const refreshAccessToken = (): Promise<string | null> => {
-  inFlight ??= refreshOnce()
-    .then((token) => {
-      setAccessToken(token);
-      return token;
-    })
-    .finally(() => {
-      inFlight = null;
-    });
+  inFlight ??= refreshForSession().finally(() => {
+    inFlight = null;
+  });
 
   return inFlight;
 };

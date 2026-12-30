@@ -117,7 +117,7 @@ describe('PasswordGenerator', () => {
     await user.click(screen.getByRole('button', { name: 'Copy' }));
 
     expect(await navigator.clipboard.readText()).toBe(value);
-    expect(await screen.findByText('Copied. Clears in 30 s')).toBeInTheDocument();
+    expect(await screen.findByText(/^Copied\. Clears in 30 s/)).toBeInTheDocument();
   });
 
   it('switches to a passphrase of the EFF wordlist', async () => {

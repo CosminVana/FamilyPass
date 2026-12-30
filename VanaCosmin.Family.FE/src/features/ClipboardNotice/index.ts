@@ -1,0 +1,1 @@
+export { ClipboardNotice } from './component';

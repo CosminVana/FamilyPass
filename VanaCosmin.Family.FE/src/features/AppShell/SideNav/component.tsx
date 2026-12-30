@@ -23,10 +23,11 @@ import { BrandMark } from '~/components/BrandMark';
 import { buildFolderTree, flattenFolderTree, useFolders } from '~/hooks/useFolders';
 import { usePreferences } from '~/hooks/usePreferences';
 import { useTrashCount, useVaultItemCounts, useVaultSummaries } from '~/hooks/useVaultSummaries';
+import { lockAllTabs } from '~/security/otherTabs';
 import { useAccountQuery, useFamiliesQuery } from '~/store';
 import { NAV_DRAWER_WIDTH, NAV_RAIL_WIDTH } from '~/theme';
 
-import { lockNow, NAV_DESTINATIONS } from '../common';
+import { NAV_DESTINATIONS } from '../common';
 
 const visuallyHiddenSx = {
   position: 'absolute',
@@ -377,7 +378,7 @@ export const SideNav = ({ variant }: Props) => {
             variant="outlined"
             color="inherit"
             startIcon={<LockRounded />}
-            onClick={lockNow}
+            onClick={lockAllTabs}
             sx={{ borderRadius: '20px', height: 40, borderColor: 'tint.outline' }}
           >
             {t('lockNow')}
@@ -409,7 +410,11 @@ export const SideNav = ({ variant }: Props) => {
       ) : (
         <Stack alignItems="center" sx={{ pt: 1, pb: 0.5 }}>
           <Tooltip title={t('lockNow')} placement="right">
-            <IconButton aria-label={t('lockNow')} onClick={lockNow} sx={{ width: 48, height: 48 }}>
+            <IconButton
+              aria-label={t('lockNow')}
+              onClick={lockAllTabs}
+              sx={{ width: 48, height: 48 }}
+            >
               <LockRounded />
             </IconButton>
           </Tooltip>

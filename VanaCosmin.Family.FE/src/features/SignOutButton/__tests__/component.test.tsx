@@ -34,12 +34,12 @@ describe('SignOutButton', () => {
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
 
     await waitFor(() => expect(store.getState().auth.status).toBe('signedOut'));
-    expect(logoutCalled).toBe(true);
+    await waitFor(() => expect(logoutCalled).toBe(true));
     expect(getAccessToken()).toBeNull();
     expect(keyRing.isUnlocked()).toBe(false);
   });
 
-  it('signs out locally even when the server call fails', async () => {
+  it('signs out locally even when the server call fails, and remembers to say so', async () => {
     server.use(http.post(`${MOCK_BASE_URL}/auth/logout`, () => HttpResponse.error()));
     const { user, store } = renderWithProviders(<SignOutButton />, {
       preloadedState: { auth: { status: 'signedIn' } },
@@ -47,6 +47,11 @@ describe('SignOutButton', () => {
 
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
 
-    await waitFor(() => expect(store.getState().auth.status).toBe('signedOut'));
+    await waitFor(() =>
+      expect(store.getState().auth).toEqual({
+        status: 'signedOut',
+        notice: 'signOutUnconfirmed',
+      }),
+    );
   });
 });

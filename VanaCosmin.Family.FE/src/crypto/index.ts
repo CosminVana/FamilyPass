@@ -16,3 +16,4 @@ export * from './roster';
 export * from './seal';
 export * from './signing';
 export { initSodium } from './sodium';
+export * from './textMatcher';

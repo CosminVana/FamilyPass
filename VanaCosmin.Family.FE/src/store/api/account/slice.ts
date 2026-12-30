@@ -1,5 +1,6 @@
 import type { ApiEndpointBuilder } from '../builder';
 import type { RotateVaultInput } from '../vaults';
+import { type PreferencesResponse, withinRange } from './preferences';
 
 export type AccountKeysResponse = {
   userId: string;
@@ -67,22 +68,12 @@ export type ReportActivityInput =
       vaultCount: number;
     };
 
-export type PreferencesResponse = {
-  autoLockMinutes: number;
-  clipboardClearSeconds: number;
-};
-
 export type AccountDetailsResponse = {
   email: string;
   name: string | null;
   emailConfirmed: boolean;
   createdAt: string | null;
   pendingEmail: string | null;
-};
-
-export const DEFAULT_PREFERENCES: PreferencesResponse = {
-  autoLockMinutes: 15,
-  clipboardClearSeconds: 30,
 };
 
 export type ChangeLoginPasswordInput = {
@@ -142,6 +133,7 @@ export const endpoints = (builder: ApiEndpointBuilder) => ({
   }),
   preferences: builder.query<PreferencesResponse, void>({
     query: () => ({ url: '/account/preferences', method: 'GET' }),
+    transformResponse: withinRange,
     providesTags: ['Preferences'],
   }),
   updatePreferences: builder.mutation<PreferencesResponse, PreferencesResponse>({

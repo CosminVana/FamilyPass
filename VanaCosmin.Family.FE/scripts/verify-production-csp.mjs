@@ -59,6 +59,7 @@ try {
   const csp = response.headers()['content-security-policy'] ?? '';
   for (const required of [
     "require-trusted-types-for 'script'",
+    'trusted-types family-vault-worker-url',
     "'wasm-unsafe-eval'",
     "default-src 'self'",
   ]) {
@@ -77,7 +78,7 @@ try {
 
   const derived = await page.evaluate(
     async ({ workerUrl, password, salt, opsLimit, memLimit }) => {
-      const policy = window.trustedTypes.createPolicy('verify-production-csp', {
+      const policy = window.trustedTypes.createPolicy('family-vault-worker-url', {
         createScriptURL: (url) => url,
       });
       const worker = new Worker(policy.createScriptURL(workerUrl), { type: 'module' });

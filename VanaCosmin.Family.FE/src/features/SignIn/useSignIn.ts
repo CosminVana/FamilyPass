@@ -1,5 +1,5 @@
 import { rememberLoginPassword } from '~/security/sessionSecrets';
-import { startSession, useAppDispatch, useLoginMutation } from '~/store';
+import { signOutSettled, startSession, useAppDispatch, useLoginMutation } from '~/store';
 
 import { type SignInProblem, signInProblem } from './signInProblem';
 
@@ -12,6 +12,7 @@ export const useSignIn = () => {
   const [login] = useLoginMutation();
 
   return async ({ email, password }: Credentials): Promise<SignInResult> => {
+    await signOutSettled();
     const result = await login({ email, password });
     if (!result.data) return { status: signInProblem(result.error) };
 

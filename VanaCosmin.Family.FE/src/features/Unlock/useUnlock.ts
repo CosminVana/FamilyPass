@@ -1,20 +1,9 @@
-import { isPasswordReuse } from '~/security/passwordReuse';
-import {
-  forgetLoginPassword,
-  getLoginPassword,
-  holdPendingUnlock,
-} from '~/security/sessionSecrets';
-import { useLazyAccountKeysQuery, useLazyVaultsQuery } from '~/store';
+import { useLazyAccountKeysQuery, useLazyVaultsQuery, watchSession } from '~/store';
 
-import { prepareUnlock, UnlockError } from './prepareUnlock';
+import { unlockAccount, type UnlockOutcome } from './unlockAccount';
 import { useKdfUpgrade } from './useKdfUpgrade';
 
-export type UnlockOutcome =
-  | { status: 'unlocked' }
-  | { status: 'passwordReuse' }
-  | { status: 'wrongPassword' }
-  | { status: 'refused'; reason: 'kdfOutOfRange' | 'integrity' | 'personalVaultMissing' }
-  | { status: 'failed' };
+export type { UnlockOutcome } from './unlockAccount';
 
 export const useUnlock = () => {
   const [loadKeys] = useLazyAccountKeysQuery();
@@ -22,6 +11,7 @@ export const useUnlock = () => {
   const upgradeKdf = useKdfUpgrade();
 
   return async (masterPassword: string): Promise<UnlockOutcome> => {
+    const isStillSignedIn = watchSession();
     let keys, vaults;
     try {
       [keys, vaults] = await Promise.all([loadKeys().unwrap(), loadVaults().unwrap()]);
@@ -29,27 +19,8 @@ export const useUnlock = () => {
       return { status: 'failed' };
     }
 
-    try {
-      const prepared = await prepareUnlock(masterPassword, keys, vaults);
-
-      const loginPassword = getLoginPassword();
-      if (loginPassword && isPasswordReuse(masterPassword, loginPassword)) {
-        holdPendingUnlock({
-          ...prepared,
-          conflictsWith: (candidate) => isPasswordReuse(masterPassword, candidate),
-        });
-        return { status: 'passwordReuse' };
-      }
-
-      forgetLoginPassword();
-      prepared.commit();
-      void upgradeKdf(masterPassword, keys);
-      return { status: 'unlocked' };
-    } catch (error) {
-      if (!(error instanceof UnlockError)) return { status: 'failed' };
-      return error.reason === 'wrongPassword'
-        ? { status: 'wrongPassword' }
-        : { status: 'refused', reason: error.reason };
-    }
+    const outcome = await unlockAccount(masterPassword, keys, vaults, isStillSignedIn);
+    if (outcome.status === 'unlocked') void upgradeKdf(masterPassword, keys);
+    return outcome;
   };
 };

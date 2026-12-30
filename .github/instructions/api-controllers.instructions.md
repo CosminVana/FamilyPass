@@ -112,7 +112,7 @@ Exceptions are handled globally by `GlobalRequestExceptionFilterAttribute`:
 
 ## Security pipeline (applies to every endpoint automatically)
 
-- **Headers:** `SecurityHeadersMiddleware` adds CSP, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`; HSTS outside Development. Nothing to do per endpoint.
+- **Headers:** `SecurityHeadersMiddleware` adds a CSP that allows nothing, `Cache-Control: no-store`, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`; HSTS outside Development. Nothing to do per endpoint.
 - **Rate limiting:** the global limiter applies `auth` (credential endpoints under `/auth`, per IP + per email) and `default` (everything else, per user or IP). User lookup by email must add `[EnableRateLimiting(RateLimitingInitialization.LookupPolicy)]`. A new unauthenticated credential endpoint must live under `/auth` so it gets the `auth` policy.
 - **Password hashing:** an action whose handler checks or sets a login password carries `[HashesPassword]`, so it waits in the hashing queue (429 when full). `HashesPasswordCoverageTests` pins the list.
 - **`/auth` bodies:** `AuthRequestBodyMiddleware` accepts only `application/json`, 16 KiB (registration 192 KiB) and one unambiguous `email`.

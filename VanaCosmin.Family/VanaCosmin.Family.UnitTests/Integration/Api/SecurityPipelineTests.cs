@@ -24,8 +24,21 @@ public sealed class SecurityPipelineTests : IDisposable
         Assert.AreEqual("DENY", response.Headers.GetValues("X-Frame-Options").Single());
         Assert.AreEqual("no-referrer", response.Headers.GetValues("Referrer-Policy").Single());
         StringAssert.Contains(response.Headers.GetValues("Permissions-Policy").Single(), "camera=()");
-        Assert.AreEqual(SecurityHeadersMiddleware.ContentSecurityPolicy, response.Headers.GetValues("Content-Security-Policy").Single());
-        StringAssert.Contains(SecurityHeadersMiddleware.ContentSecurityPolicy, "require-trusted-types-for 'script'");
+        Assert.AreEqual("default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            response.Headers.GetValues("Content-Security-Policy").Single());
+    }
+
+    [TestMethod]
+    [DataRow("/test-endpoints/ok")]
+    [DataRow("/test-endpoints/throw")]
+    [DataRow("/auth/current-user-details")]
+    [DataRow("/health")]
+    [DataRow("/nothing-here")]
+    public async Task No_response_may_be_kept_by_the_browser(string path)
+    {
+        var response = await _factory.CreateHttpsClient().GetAsync(path);
+
+        Assert.IsTrue(response.Headers.CacheControl?.NoStore);
     }
 
     [TestMethod]
