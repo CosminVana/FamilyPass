@@ -52,7 +52,7 @@ export const FamilyInvite = () => {
   const offered = plannableVaults(vaults, familyId);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<CreateFamilyInvitationInput['role']>('Member');
-  const [selected, setSelected] = useState<Map<string, VaultPermissionName>>(new Map());
+  const [selected, setSelected] = useState<Map<string, VaultPermissionName>>(() => new Map());
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string>();
   const emailProblem = inviteEmailProblem(email);

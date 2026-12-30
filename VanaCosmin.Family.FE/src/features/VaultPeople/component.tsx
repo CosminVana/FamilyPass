@@ -268,6 +268,7 @@ export const VaultPeople = ({
                       )}
                     </>
                   }
+                  slotProps={{ secondary: { component: 'div' } }}
                   sx={{
                     pr: member.status === 'Invited' && onCancelInvitation ? 12 : editable ? 0 : 12,
                   }}

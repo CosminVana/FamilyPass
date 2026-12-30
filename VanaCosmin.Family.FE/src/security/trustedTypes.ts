@@ -1,3 +1,5 @@
+import { WORKER_URL_POLICY_NAME } from './workerUrlPolicy';
+
 interface TrustedScriptUrlPolicy {
   createScriptURL(input: string): unknown;
 }
@@ -8,8 +10,6 @@ interface TrustedTypePolicyFactory {
     rules: { createScriptURL: (input: string) => string },
   ): TrustedScriptUrlPolicy;
 }
-
-export const WORKER_URL_POLICY_NAME = 'family-vault-worker-url';
 
 let workerUrlPolicy: TrustedScriptUrlPolicy | undefined;
 

@@ -40,7 +40,7 @@ export const AddToVaultsDialog = ({ open, userId, name, vaults, onClose }: Props
   const compared = !!person && isCompared(person.state);
   const [comparing, setComparing] = useState(false);
   const { invite } = useVaultMemberActions();
-  const [selected, setSelected] = useState<Map<string, VaultPermissionName>>(new Map());
+  const [selected, setSelected] = useState<Map<string, VaultPermissionName>>(() => new Map());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 

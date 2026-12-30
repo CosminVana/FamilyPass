@@ -512,7 +512,7 @@ Nothing to do as a user. Every change you make (items, folders, vaults, settings
 #### How to use
 1. While unlocked, click **Lock now** (in the navigation drawer or app bar). The app goes to the **Unlock** screen at once, in all its open tabs. An edit you hadn't saved in another tab is lost.
 2. The drawer shows "Unlocked. Locks after 15 min idle." (or your own setting).
-3. If you don't touch the mouse, keyboard or screen for that long, the app locks by itself, in that tab only. The Unlock screen then says "Locked after 15 minutes of inactivity."
+3. If you don't touch the mouse, keyboard or screen for that long, the app locks by itself, in that tab only. The Unlock screen reminds you of it: "Locks after 15 minutes of inactivity."
 4. To continue, type your master password and click **Unlock**. You return to the screen you were on. You stay signed in; only the master password is needed.
 5. Signing out also locks, in all open tabs, without waiting for the server.
 6. The idle time (1–240 minutes, default 15) and the clipboard clear delay (5–300 seconds, default 30) are changed in **Settings → Locking** (see *Settings and account*).

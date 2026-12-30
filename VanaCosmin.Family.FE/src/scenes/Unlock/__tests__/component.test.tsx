@@ -98,7 +98,7 @@ describe('Unlock', () => {
     setMockPreferences({ autoLockMinutes: 5 });
     setup();
 
-    expect(await screen.findByText('Locked after 5 minutes of inactivity.')).toBeInTheDocument();
+    expect(await screen.findByText('Locks after 5 minutes of inactivity.')).toBeInTheDocument();
   });
 
   it('shows no such explanation on a normal visit', () => {

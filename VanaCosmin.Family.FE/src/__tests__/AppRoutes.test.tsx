@@ -119,7 +119,7 @@ describe('AppRoutes', () => {
       preloadedState: { auth: { status: 'signedIn' } },
     });
     await user.type(await screen.findByLabelText('Master password'), account.masterPassword);
-    await screen.findByText('Locked after 1 minute of inactivity.');
+    await screen.findByText('Locks after 1 minute of inactivity.');
     await user.click(screen.getByRole('button', { name: 'Unlock' }));
     await waitFor(() => expect(h1()).toHaveTextContent('Vaults'));
     expect(keyRing.isUnlocked()).toBe(true);

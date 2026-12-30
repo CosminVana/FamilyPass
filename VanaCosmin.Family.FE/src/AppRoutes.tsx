@@ -308,7 +308,7 @@ export const AppRoutes = () => {
           <Route element={<AppShell />}>
             <Route index element={<Navigate replace to={DEFAULT_RETURN_TO} />} />
             <Route path="/items" element={<Items />}>
-              <Route path=":itemId" />
+              <Route path=":itemId" element={null} />
             </Route>
             {UNLOCKED_SCREENS.map(({ path, screen, title, backTo, element }) => (
               <Route

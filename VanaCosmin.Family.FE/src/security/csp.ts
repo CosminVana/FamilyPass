@@ -1,4 +1,4 @@
-import { WORKER_URL_POLICY_NAME } from './trustedTypes';
+import { WORKER_URL_POLICY_NAME } from './workerUrlPolicy';
 
 export const PRODUCTION_CSP_DIRECTIVES = {
   'default-src': ["'self'"],

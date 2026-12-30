@@ -78,7 +78,12 @@ export const Login = () => {
           <Alert
             severity="warning"
             action={
-              <Button color="inherit" size="small" onClick={() => void dispatch(finishSignOut())}>
+              <Button
+                color="inherit"
+                size="small"
+                sx={{ whiteSpace: 'nowrap' }}
+                onClick={() => void dispatch(finishSignOut())}
+              >
                 {t('tryAgain')}
               </Button>
             }
