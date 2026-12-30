@@ -27,6 +27,7 @@ public class AuditService(
         CancellationToken cancellationToken = default)
     {
         var actor = actorUserId ?? await GetCurrentUserIdAsync();
+        var (vaultId, destinationVaultId) = VaultsOf(targetType, targetId, details);
 
         var entry = new AuditLog
         {
@@ -35,6 +36,8 @@ public class AuditService(
             Action = action,
             TargetType = targetType,
             TargetId = targetId,
+            VaultId = vaultId,
+            DestinationVaultId = destinationVaultId,
             Timestamp = timeProvider.GetUtcNow().UtcDateTime,
             IpAddress = Truncate(requestInfoService.IpAddress, MaxIpAddressLength),
             UserAgent = Truncate(requestInfoService.UserAgent, MaxUserAgentLength),
@@ -43,6 +46,15 @@ public class AuditService(
 
         await applicationDbContext.AuditLogs.AddAsync(entry, cancellationToken);
     }
+
+    private static (Guid? VaultId, Guid? DestinationVaultId) VaultsOf(AuditTargetType targetType, Guid? targetId, IAuditDetails? details) =>
+        details switch
+        {
+            ItemAuditDetails item => (item.VaultId, null),
+            FolderAuditDetails folder => (folder.VaultId, null),
+            ItemMoveAuditDetails move => (move.FromVaultId, move.ToVaultId),
+            _ => (targetType == AuditTargetType.Vault ? targetId : null, null),
+        };
 
     private async Task<Guid?> GetCurrentUserIdAsync()
     {

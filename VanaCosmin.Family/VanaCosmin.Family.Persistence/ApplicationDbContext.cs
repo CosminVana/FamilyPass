@@ -268,6 +268,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         entity.Property(e => e.Details).HasMaxLength(4000);
         entity.HasIndex(e => new { e.ActorUserId, e.Timestamp });
         entity.HasIndex(e => new { e.TargetType, e.TargetId, e.Timestamp });
+        entity.HasIndex(e => new { e.VaultId, e.Timestamp });
+        entity.HasIndex(e => new { e.DestinationVaultId, e.Timestamp });
     });
 
     private static void ConfigureIdentity(ModelBuilder builder)

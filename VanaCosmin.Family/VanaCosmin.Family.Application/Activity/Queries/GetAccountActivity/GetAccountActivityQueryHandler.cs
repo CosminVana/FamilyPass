@@ -39,7 +39,7 @@ public class GetAccountActivityQueryHandler(IApplicationDbContext applicationDbC
 
         return new ActivityPageDto
         {
-            Entries = [.. rows.Select(r => ActivityEntries.Entry(r, details[r.Id], ActivityEntries.VaultsOf(r, details[r.Id]).Cast<Guid?>().FirstOrDefault(), names, includeRequestInfo: true))],
+            Entries = [.. rows.Select(r => ActivityEntries.Entry(r, details[r.Id], r.VaultId, names, includeRequestInfo: r.ActorUserId == me))],
             NextBefore = rows.Count == request.Take ? rows[^1].Timestamp : null,
         };
     }

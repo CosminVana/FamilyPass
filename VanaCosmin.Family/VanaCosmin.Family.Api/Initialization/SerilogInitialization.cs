@@ -3,6 +3,7 @@ using Serilog.Core;
 using Serilog.Events;
 using Serilog.Sinks.MSSqlServer;
 using VanaCosmin.Family.Api.Logging;
+using VanaCosmin.Family.Common.Configuration;
 
 namespace VanaCosmin.Family.Api.Initialization;
 
@@ -10,7 +11,9 @@ public static class SerilogInitialization
 {
     public static void ConfigureSerilog(this WebApplicationBuilder builder)
     {
-        var writeToDatabase = builder.Configuration.GetValue("LoggingConfig:WriteToDatabase", true);
+        var loggingConfig = new LoggingConfig(builder.Configuration);
+        loggingConfig.Validate();
+        builder.Services.AddSingleton(loggingConfig);
 
         builder.Host.UseSerilog((context, services, configuration) =>
         {
@@ -26,13 +29,13 @@ public static class SerilogInitialization
                 .Enrich.With<SensitiveDataRedactionEnricher>()
                 .WriteTo.Console();
 
-            if (writeToDatabase)
+            if (loggingConfig.WriteToDatabase)
             {
                 configuration.WriteTo.MSSqlServer(
                     connectionString: context.Configuration.GetConnectionString("ApplicationDbContext"),
                     sinkOptions: new MSSqlServerSinkOptions
                     {
-                        TableName = "Logs",
+                        TableName = LoggingConfig.TableName,
                         AutoCreateSqlTable = true
                     },
                     columnOptions: GetColumnOptions());

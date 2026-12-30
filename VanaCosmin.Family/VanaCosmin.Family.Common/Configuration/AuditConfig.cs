@@ -16,10 +16,13 @@ public class AuditConfig
     }
 
     public int RetentionMonths { get; set; } = 12;
+    public int RequestInfoRetentionDays { get; set; } = 90;
 
     public void Validate()
     {
         if (RetentionMonths < 1)
             throw new InvalidOperationException($"{SectionName}:RetentionMonths must be at least 1.");
+        if (RequestInfoRetentionDays < 1)
+            throw new InvalidOperationException($"{SectionName}:RequestInfoRetentionDays must be at least 1.");
     }
 }

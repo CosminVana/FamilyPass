@@ -8,6 +8,8 @@ public interface IVaultAccessService
 {
     Task<VaultMembership?> GetMembershipAsync(Guid vaultId, Guid userId, CancellationToken cancellationToken);
 
+    Task<HashSet<Guid>> GetAccessibleAsync(IReadOnlyCollection<Guid> vaultIds, Guid userId, CancellationToken cancellationToken);
+
     Task<VaultMembership?> RequireViewAsync(Guid vaultId, Guid userId, CancellationToken cancellationToken);
 
     Task<VaultMembership?> RequireEditAsync(Guid vaultId, Guid userId, CancellationToken cancellationToken);

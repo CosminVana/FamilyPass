@@ -47,6 +47,17 @@ public class ConfigValidationTests
         Assert.ThrowsExactly<InvalidOperationException>(new FrontendConfig { BaseUrl = baseUrl }.Validate);
 
     [TestMethod]
+    public void Retention_periods_must_be_at_least_one()
+    {
+        new AuditConfig().Validate();
+        new LoggingConfig().Validate();
+
+        Assert.ThrowsExactly<InvalidOperationException>(new AuditConfig { RetentionMonths = 0 }.Validate);
+        Assert.ThrowsExactly<InvalidOperationException>(new AuditConfig { RequestInfoRetentionDays = 0 }.Validate);
+        Assert.ThrowsExactly<InvalidOperationException>(new LoggingConfig { RetentionDays = 0 }.Validate);
+    }
+
+    [TestMethod]
     public void Jwt_with_all_secrets_is_valid()
     {
         TestConfigs.Jwt().Validate();

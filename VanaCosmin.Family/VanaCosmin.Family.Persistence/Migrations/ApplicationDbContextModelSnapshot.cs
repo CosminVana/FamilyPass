@@ -208,6 +208,9 @@ namespace VanaCosmin.Family.Persistence.Migrations
                     b.Property<Guid?>("ActorUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("DestinationVaultId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Details")
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
@@ -229,9 +232,16 @@ namespace VanaCosmin.Family.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("nvarchar(512)");
 
+                    b.Property<Guid?>("VaultId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ActorUserId", "Timestamp");
+
+                    b.HasIndex("DestinationVaultId", "Timestamp");
+
+                    b.HasIndex("VaultId", "Timestamp");
 
                     b.HasIndex("TargetType", "TargetId", "Timestamp");
 

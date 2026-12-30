@@ -27,6 +27,8 @@ erDiagram
         int Action "see AuditAction"
         int TargetType "0=NotSet | 1=User | 2=Session | 3=Item | 4=Folder | 5=Vault | 6=Family"
         uniqueidentifier TargetId
+        uniqueidentifier VaultId
+        uniqueidentifier DestinationVaultId
         datetime2 Timestamp
         nvarchar IpAddress
         nvarchar UserAgent
@@ -245,7 +247,7 @@ ASP.NET Identity users (`ApplicationUser`). Other Identity tables (roles, claims
 
 ### AuditLogs
 
-Security-relevant events (SECURITY-GUIDE.md 6.2). Deleted after `AuditConfig.RetentionMonths` (default 12). Indexes on `(ActorUserId, Timestamp)` and `(TargetType, TargetId, Timestamp)`.
+Security-relevant events (SECURITY-GUIDE.md 6.2). Deleted after `AuditConfig.RetentionMonths` (default 12). IP address, user agent and device name are removed after `AuditConfig.RequestInfoRetentionDays` (default 90). Indexes on `(ActorUserId, Timestamp)`, `(TargetType, TargetId, Timestamp)`, `(VaultId, Timestamp)` and `(DestinationVaultId, Timestamp)`.
 
 | Column | Type | Nullable | Notes |
 |---|---|---|---|
@@ -254,10 +256,12 @@ Security-relevant events (SECURITY-GUIDE.md 6.2). Deleted after `AuditConfig.Ret
 | Action | `int` | No | `AuditAction` enum — `NotSet (0)`, `UserRegistered (1)`, `SignedIn (2)`, `SignInFailed (3)`, `AccountLockedOut (4)`, `SignedOut (5)`, `RefreshTokenReuseDetected (6)`, `NewDeviceLogin (7)`, `AuthKeyFailed (8)`, `LoginPasswordChanged (9)`, `LoginPasswordReset (10)`, `EmailConfirmed (11)`, `StepUp (12)`, `StepUpFailed (13)`, `SessionRevoked (14)`, `ItemCreated (15)`, `ItemUpdated (16)`, `ItemTrashed (17)`, `ItemRestored (18)`, `ItemPurged (19)`, `FolderCreated (20)`, `FolderUpdated (21)`, `FolderDeleted (22)`, `UserLookup (23)`, `FingerprintMismatch (24)`, `VaultCreated (25)`, `VaultUpdated (26)`, `VaultDeleted (27)`, `VaultMemberInvited (28)`, `VaultInvitationAccepted (29)`, `VaultInvitationDeclined (30)`, `VaultInvitationCancelled (31)`, `VaultMemberConfirmed (32)`, `VaultMemberUpdated (33)`, `VaultMemberExpired (34)`, `VaultMemberRemoved (35)`, `VaultLeft (36)`, `VaultKeyRotated (37)`, `ItemMoved (38)`, `FamilyCreated (39)`, `FamilyInvitationSent (40)`, `FamilyInvitationRevoked (41)`, `FamilyInvitationAccepted (42)`, `FamilyInvitationDeclined (43)`, `FamilyMemberRoleChanged (44)`, `FamilyMemberRemoved (45)`, `FamilyOwnershipTransferred (46)`, `FamilyRenamed (47)`, `FamilyLeft (48)`, `FamilyDeleted (49)`, `EmailChangeRequested (50)`, `EmailChanged (51)`, `AccountUpdated (52)`, `MasterPasswordChanged (53)`, `KdfUpgraded (54)`, `AccountKeysRotated (55)`, `ItemsExported (56)`, `AccountDeleted (57)`, `VaultRosterUpdated (58)`, `VaultOwnershipTransferred (59)` |
 | TargetType | `int` | No | `AuditTargetType` enum — `NotSet (0)`, `User (1)`, `Session (2)`, `Item (3)`, `Folder (4)`, `Vault (5)`, `Family (6)` |
 | TargetId | `uniqueidentifier` | Yes | |
+| VaultId | `uniqueidentifier` | Yes | The vault of the vault, item or folder; for a moved item the vault it left. No FK |
+| DestinationVaultId | `uniqueidentifier` | Yes | Only for a moved item: the vault it went to. No FK |
 | Timestamp | `datetime2` | No | UTC |
-| IpAddress | `nvarchar(45)` | Yes | Personal data |
-| UserAgent | `nvarchar(512)` | Yes | Personal data |
-| Details | `nvarchar(4000)` | Yes | Typed JSON (`IAuditDetails`); never secrets, keys, tokens or ciphertext |
+| IpAddress | `nvarchar(45)` | Yes | Personal data, removed after 90 days |
+| UserAgent | `nvarchar(512)` | Yes | Personal data, removed after 90 days |
+| Details | `nvarchar(4000)` | Yes | Typed JSON (`IAuditDetails`); never secrets, keys, tokens or ciphertext. A device name is removed after 90 days |
 
 ### EmailCounters
 

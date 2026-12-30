@@ -442,7 +442,7 @@ Item type is deliberately **inside** the payload. Add a plaintext column only if
 
 **UserItemPreferences**: `UserId, ItemId, IsFavorite`. Favorites are per user, also in shared vaults. Low sensitivity, plaintext.
 
-**AuditLogs**: `Id, ActorUserId, Action, TargetType, TargetId, Timestamp, IpAddress, UserAgent, Details (json)`. **Never** log request bodies of crypto endpoints, ciphertext, keys, auth keys, passwords or tokens. IP address and user agent are personal data: keep audit logs for a fixed period (e.g. 12 months).
+**AuditLogs**: `Id, ActorUserId, Action, TargetType, TargetId, VaultId, DestinationVaultId, Timestamp, IpAddress, UserAgent, Details (json)`. `VaultId` is the vault an entry is about, and `DestinationVaultId` the one a moved item went to. **Never** log request bodies of crypto endpoints, ciphertext, keys, auth keys, passwords or tokens. Entries are deleted after 12 months. IP address, user agent and device name are personal data and are removed after 90 days (8.1).
 
 **RefreshTokens**: stores a **hash** of the token, the device name, `SessionStartedAt`, `CreatedAt`, `ExpiresAt`, `RevokedAt` and `ReplacedByTokenHash` (rotation and reuse detection), and `DeviceHash`, by which a browser is recognized at its next sign-in (8.1). This table backs the devices and sessions screen.
 
@@ -741,6 +741,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 ### 8.1 Server (ASP.NET Core) must
 
 - **Authorize every request against `VaultMember`**: no row, or an expired one (`ExpiresAt <= now`) = 404 (do not reveal the vault exists). Check `Edit`/`Manage` for writes, and `Manage` for membership changes, roster uploads, moving items out and deleting the vault. Check family role for family administration. Put these checks in **query filters/handlers**, not only in the UI.
+- **Show only what the reader may know in activity lists:** IP address and user agent only for what the reader did themselves, never those of someone else. An entry about a family vault the reader can't open now, also because their access has just ended, keeps only the action, the actor and the time. An item moved between vaults names only the vault the reader is in.
 - Accept only **family members** as members of a family vault.
 - **Check the auth key** (7.16) on every state-changing request, except the explicit allow-list.
 - Refuse account deletion while the user owns any vault or has any vault membership (7.15). Refuse family deletion while the family has vaults.
@@ -760,6 +761,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - Let requests that hash a password **wait in a short queue without holding a thread** (`[HashesPassword]`, `PasswordHashingQueueMiddleware`), and answer `429` when it is full. The body is received first, so a slow sender can't keep a place.
 - **Limit emails per user:** a command that sends email carries `[SendsEmail]`: 5 email changes, 30 invitations (vault and family together) and 60 of each other action an hour. After 200 emails in a day, invitations and email changes are refused until midnight UTC and the operator is told. Security emails, confirmations and password resets are never held back. The counters are in the database (`EmailCounters`), so a restart doesn't reset them. They are deleted by the daily maintenance job after they end. Emails are counted by the background outbox, not during the request, so the response time doesn't show whether an email was sent.
 - **Never log** request/response bodies of `/auth/*`, `/account/keys/*`, `/vaults/*/items` or `/vaults/*/rotate`, nor tokens, or the `Authorization` and `X-Auth-Key` headers.
+- **Delete what isn't needed any more:** the daily maintenance job removes IP address, user agent and device name from audit entries after 90 days, audit entries after 12 months, and the rows of the technical log (`Logs` table) after 30 days. Logs kept outside the database need a retention period of their own.
 - Send **email notifications** for: new device login, login/master password change, account email change (to both addresses), failed auth-key check, key rotation (account key; vault key: every other active member after a complete rotation), added to a family or vault, made the owner of a family or shared vault.
 - Send email **after the change is saved and outside the request**: handlers queue messages, which are released only when the command succeeded and then sent by a background outbox. Response times then don't show whether an email was sent (registration and forgot-password email only existing accounts). Failed sends are logged without the body.
 - Answer **unknown and existing emails the same way** on registration, login, forgot-password and email change (7.1, 7.2, 7.11). An invitation by user ID finds only confirmed accounts. Only the vault-member lookup by email reveals whether an account exists; it is rate-limited and audited (7.6).

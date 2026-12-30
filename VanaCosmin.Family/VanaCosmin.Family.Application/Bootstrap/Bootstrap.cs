@@ -46,6 +46,7 @@ public static class ServiceBuilderExtensions
         services.AddScoped<SessionValidator>();
 
         services.AddScoped<IMaintenanceJob, AuditLogRetentionJob>();
+        services.AddScoped<IMaintenanceJob, AuditRequestInfoRetentionJob>();
         services.AddScoped<IMaintenanceJob, EmailCounterCleanupJob>();
         services.AddScoped<IMaintenanceJob, RefreshTokenCleanupJob>();
         services.AddScoped<IMaintenanceJob, ReservedRegistrationIdCleanupJob>();

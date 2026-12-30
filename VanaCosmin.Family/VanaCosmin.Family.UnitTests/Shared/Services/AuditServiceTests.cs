@@ -58,6 +58,43 @@ public class AuditServiceTests
         await _currentUser.DidNotReceive().GetAsync();
     }
 
+    public static IEnumerable<object?[]> VaultCases()
+    {
+        var target = Guid.NewGuid();
+        var vault = Guid.NewGuid();
+        var destination = Guid.NewGuid();
+        yield return [AuditTargetType.Item, target, new ItemAuditDetails(vault, 1), vault, null];
+        yield return [AuditTargetType.Folder, target, new FolderAuditDetails(vault, null), vault, null];
+        yield return [AuditTargetType.Item, target, new ItemMoveAuditDetails(vault, destination), vault, destination];
+        yield return [AuditTargetType.Vault, target, new VaultMemberAuditDetails(Guid.NewGuid(), "View"), target, null];
+        yield return [AuditTargetType.Vault, target, null, target, null];
+        yield return [AuditTargetType.Family, target, null, null, null];
+        yield return [AuditTargetType.User, target, null, null, null];
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(VaultCases))]
+    public async Task Stores_the_vaults_an_entry_is_about(
+        AuditTargetType targetType, Guid targetId, IAuditDetails? details, Guid? vaultId, Guid? destinationVaultId)
+    {
+        await Service().LogAsync(AuditAction.SignedIn, targetType, targetId, details, Guid.NewGuid());
+
+        var entry = Added();
+        Assert.AreEqual(vaultId, entry.VaultId);
+        Assert.AreEqual(destinationVaultId, entry.DestinationVaultId);
+    }
+
+    [TestMethod]
+    public void Every_details_type_that_names_a_vault_is_stored_with_it()
+    {
+        var covered = VaultCases().Select(c => c[2]?.GetType()).ToHashSet();
+
+        var naming = typeof(IAuditDetails).Assembly.GetTypes()
+            .Where(t => t.IsAssignableTo(typeof(IAuditDetails)) && t.GetProperties().Any(p => p.Name.EndsWith("VaultId", StringComparison.Ordinal)));
+
+        Assert.IsTrue(naming.All(covered.Contains));
+    }
+
     [TestMethod]
     public async Task Long_user_agents_are_truncated()
     {

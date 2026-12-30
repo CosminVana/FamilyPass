@@ -115,12 +115,14 @@ dotnet user-secrets set "ServerKeyConfig:Key" ([Convert]::ToBase64String([Securi
 | `RateLimitConfig:ConfirmationResendSeconds` | Minimum seconds between confirmation emails for one address (default 60). |
 | `FrontendConfig:BaseUrl` | Origin of the web app (e.g. `https://app.example.com`, no path or trailing slash), used for links in emails such as the login password reset link. Required; startup fails without it. Development uses `http://localhost:5173`. |
 | `AuditConfig:RetentionMonths` | Audit rows are deleted after this period (default 12). |
+| `AuditConfig:RequestInfoRetentionDays` | IP address, user agent and device name are removed from audit rows after this period (default 90). |
 | `ItemsConfig:MaxRevisions` | How many previous revisions of an item are kept (default 10); older ones are deleted on every edit. |
 | `ItemsConfig:TrashRetentionDays` | How long a trashed item can be restored (default 30); the daily maintenance job then deletes it with its revisions. |
 | `RateLimitConfig` | Per-minute limits: `authPerIpPerMinute` (10) and `authPerEmailPerMinute` (5) for credential endpoints under `/auth`; `defaultPerUserPerMinute` (300); `lookupPerUserPerMinute` (10). 429 + `Retry-After` when exceeded. Behind a reverse proxy, configure forwarded headers so the client IP is the real one. |
 | `EmailLimitsConfig` | Emails per user and hour: `emailChangesPerUserPerHour` (5), `invitationsPerUserPerHour` (30), `notificationsPerUserPerHour` (60, for each other action). `dailyLimit` (200): after that many emails in a day, invitations and email changes are refused until midnight UTC; security emails still go out. Keep it below the mail provider's quota. `alertAddress`: who is emailed when the daily limit is reached (empty: only logged). The counters are in the database, so a restart doesn't reset them. |
 | `RequestLimitsConfig:MaxRequestBodyBytes` | Default request body limit (256 KiB, 413 above it). |
 | `LoggingConfig:WriteToDatabase` | Serilog `Logs` table sink (default `true`). Bodies, credentials and auth keys are never logged. |
+| `LoggingConfig:RetentionDays` | Rows of the `Logs` table are deleted after this period (default 30). |
 | `DatabaseConfig:EnableSensitiveDataLogging` | EF Core parameter logging; honoured **only** in Development and off by default. |
 
 ## Email

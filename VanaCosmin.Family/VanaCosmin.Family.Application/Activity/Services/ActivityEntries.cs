@@ -11,19 +11,6 @@ public static class ActivityEntries
     public const int DefaultTake = 50;
     public const int MaxTake = 100;
 
-    public static IEnumerable<Guid> VaultsOf(AuditLog row, JsonElement? details)
-    {
-        if (row.TargetType == AuditTargetType.Vault && row.TargetId is { } vaultId)
-            yield return vaultId;
-        if (details is not { ValueKind: JsonValueKind.Object } json)
-            yield break;
-        foreach (var name in new[] { "vaultId", "fromVaultId", "toVaultId" })
-        {
-            if (json.TryGetProperty(name, out var value) && value.TryGetGuid(out var id))
-                yield return id;
-        }
-    }
-
     public static JsonElement? Parse(string? details)
     {
         if (string.IsNullOrEmpty(details))
@@ -38,6 +25,13 @@ public static class ActivityEntries
             return null;
         }
     }
+
+    private static JsonElement? WithoutVaults(JsonElement? details) =>
+        details is { ValueKind: JsonValueKind.Object } json
+            ? JsonSerializer.SerializeToElement(json.EnumerateObject()
+                .Where(p => !p.Name.EndsWith("vaultId", StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(p => p.Name, p => p.Value))
+            : details;
 
     public static Guid? SubjectOf(JsonElement? details) =>
         details is { ValueKind: JsonValueKind.Object } json && json.TryGetProperty("memberUserId", out var value) && value.TryGetGuid(out var id)
@@ -75,7 +69,7 @@ public static class ActivityEntries
             VaultId = vaultId,
             SubjectUserId = subject,
             SubjectName = subject is { } id ? names.GetValueOrDefault(id) : null,
-            Details = details,
+            Details = WithoutVaults(details),
             IpAddress = includeRequestInfo ? row.IpAddress : null,
             UserAgent = includeRequestInfo ? row.UserAgent : null,
         };

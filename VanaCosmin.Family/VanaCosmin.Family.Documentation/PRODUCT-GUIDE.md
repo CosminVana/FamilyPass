@@ -108,7 +108,7 @@ flowchart TD
 - family names (plaintext by decision, 10);
 - who shares with whom, with which permission and until when;
 - item counts, padded sizes and timestamps;
-- the audit log (IP addresses, devices).
+- the audit log (who did what and when; IP addresses and devices of the last 90 days).
 
 **What it can't see:** titles, usernames, passwords, URLs, notes, folder names, vault names, or any key that decrypts them.
 
@@ -211,13 +211,17 @@ Nothing to do as a user. This is the plumbing. Later features use it to email yo
   - Transports: SMTP in production (Brevo, `smtp-relay.brevo.com:587` with STARTTLS; sender, user name and password are set by the operator), and a pickup folder of `.eml` files in Development.
 - **Templates:** `EmailTemplates` has one method per notification. Templates never contain secrets or tokens, only the one-time link a message exists to deliver. Values are HTML-encoded. `EmailTemplatesTests` enforces both rules.
 - **Audit log (`AuditLogs` table):**
-  - Columns: `Id, ActorUserId, Action, TargetType, TargetId, Timestamp, IpAddress, UserAgent, Details`.
+  - Columns: `Id, ActorUserId, Action, TargetType, TargetId, VaultId, DestinationVaultId, Timestamp, IpAddress, UserAgent, Details`.
+  - `AuditService` fills `VaultId` from the target or the details. `DestinationVaultId` is set only for a moved item; `VaultId` is then the vault it left.
   - `Action` and `TargetType` are integer enums. `Details` is a small typed record stored as JSON (`nvarchar(4000)`).
-  - Indexes on `(ActorUserId, Timestamp)` and `(TargetType, TargetId, Timestamp)`.
-  - `ActorUserId` has no foreign key, so entries survive account deletion (7.15).
+  - Indexes on `(ActorUserId, Timestamp)`, `(TargetType, TargetId, Timestamp)`, `(VaultId, Timestamp)` and `(DestinationVaultId, Timestamp)`.
+  - The IDs have no foreign keys, so entries survive the deletion of an account (7.15) or a vault.
 - **No secrets in the audit log:** a reflection test fails if any details type has a property named like password, key, token, payload or ciphertext.
 - **Atomic with the change:** `IAuditService.LogAsync` only adds the row. It is committed by the caller's `SaveChangesAsync`, together with the change it describes. IP address and user agent come from the current request.
-- **Retention:** `MaintenanceHostedService` runs every `IMaintenanceJob` one minute after startup and then once a day. `AuditLogRetentionJob` deletes rows older than `AuditConfig:RetentionMonths` (default 12), because IP address and user agent are personal data.
+- **Retention:** `MaintenanceHostedService` runs every `IMaintenanceJob` one minute after startup and then once a day. Three of them limit how long activity data is kept:
+  - `AuditRequestInfoRetentionJob` removes IP address, user agent and device name from audit entries older than `AuditConfig:RequestInfoRetentionDays` (default 90), because they are personal data. The entry itself stays.
+  - `AuditLogRetentionJob` deletes audit entries older than `AuditConfig:RetentionMonths` (default 12).
+  - `LogRetentionJob` deletes rows of the technical `Logs` table older than `LoggingConfig:RetentionDays` (default 30), in batches. It does nothing if the table doesn't exist.
 
 ### Revocable refresh tokens and in-memory access tokens
 *Screens: none · SECURITY-GUIDE.md: 6.2 (RefreshTokens), 7.11, 8.2, 9*
@@ -1089,14 +1093,14 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 #### How to use
 1. **Your own activity:** go to **Settings → Security activity** (`/settings/activity`). Entries are grouped by day, newest first.
 2. Use the filter chips: **All**, **Sign-ins**, **Password and key changes**, **Sharing**.
-3. Each entry shows who did what and when. Entries on this page also show the IP address and the device or browser.
+3. Each entry shows who did what and when. What you did yourself, and sign-in attempts on your account, also show the IP address and the device or browser. For what someone else did, such as inviting you to a vault, you see who and when, but not their IP address or browser. After 90 days the IP address, device and browser are removed; the entry stays for 12 months.
 4. Some entries have a **Wasn't you?** link:
    - A new-device sign-in, a failed sign-in, a lock-out, reuse of an old session token or a failed step-up links to **Check your devices**.
    - "A request with the right login password but a wrong master password was refused" links to **Change your login password**.
    - A login password change or reset links to **Change your master password**.
 5. Click **Load older** to page back. With no entries, the page says "Nothing here in the last 12 months."
 6. **Family activity:** open a family and its **Activity** tab. The chips are **All**, **People**, **Sharing**, **Vaults** and **Items**.
-7. Vault and item names are decrypted on your device when you hold the key. Otherwise you see generic labels such as "a family vault" or "an item".
+7. Vault and item names are decrypted on your device when you hold the key. Otherwise you see generic labels such as "a family vault" or "an item". When your access to a vault ends, its entries change to "a family vault" at once.
 
 #### How it works behind
 - **API:**
@@ -1113,12 +1117,14 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   It excludes another user's `FingerprintMismatch` report about the caller: that report is the other user's activity.
 - **Which entries F7 shows:**
   - family-level events;
-  - events of the family's current vaults. Item and folder rows name their vault only in the JSON details, so the server scans in batches of 200, up to 2,000 rows per request. A page can therefore come back short, with a `nextBefore` to continue.
-- **Hiding:** an entry about a family vault the caller isn't an active member of comes back as `hidden`. It keeps only the action, the actor and the time: no target, vault ID, details or subject. IP address and user agent are returned only in P6, never in F7.
+  - events of the family's current vaults, found by `VaultId` or `DestinationVaultId`. Only the family's own rows are read, so a page is full whenever there are more entries, and `nextBefore` is the time of an entry on the page.
+- **Hiding:** an entry about a family vault the caller can't open now (`IVaultAccessService.GetAccessibleAsync`, which checks the expiry on every request) comes back as `hidden`. It keeps only the action, the actor and the time: no target, vault ID, details or subject.
+- **Moved items:** `vaultId` is the vault of the move the caller is in. Vault IDs in the stored details are never returned, so the other vault isn't named.
+- **IP address and user agent:** returned only in P6, and only for entries whose actor is the caller. A failed sign-in counts as the account's own entry.
 - **Paging:** by timestamp. `before` takes the previous page's `nextBefore` and returns strictly older entries. The client drops duplicate IDs.
-- **Retention:** a daily maintenance job deletes audit rows older than `AuditConfig.RetentionMonths` (12).
+- **Retention:** daily maintenance jobs remove IP address, user agent and device name after `AuditConfig.RequestInfoRetentionDays` (90) and delete audit rows after `AuditConfig.RetentionMonths` (12).
 - **Secrets:** the audit detail types have no key, token or ciphertext properties, and a test enforces this.
-- **Limitation:** audit rows of a vault carry no family ID. Once a family vault is deleted, its events no longer match the family and disappear from F7.
+- **Limitation:** audit rows carry the vault's ID but no family ID. Once a family vault is deleted, its events no longer match the family and disappear from F7.
 
 ### Settings and account (email change)
 *Screens: P1, P2 · SECURITY-GUIDE.md: 7.11, 7.16, 8.1*
@@ -1392,7 +1398,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - `npm audit` reports 0 for the front end and the E2E package, and `dotnet list package --vulnerable` is clean.
 - **Backups and purge:**
   - deleted data leaves backups within 35 days;
-  - audit rows are kept 12 months and trashed items 30 days;
+  - audit rows are kept 12 months, their IP address, user agent and device name 90 days, technical logs and trashed items 30 days;
   - restoring a backup brings deleted accounts back, and the README gives the SQL to find and re-delete them (`AuditLogs.Action = 57`).
 - **Lost-master-password script:** deletes the account, its personal vault, the shared vaults it owns, and any family (with its vaults) where the person is the only member. It refuses while the person owns a family that has other members. Audit entries are anonymized as in a normal account deletion, and an `AccountDeleted` entry without an actor is written. Transferring family ownership is a manual SQL step.
 - **Open, blocking real data:**

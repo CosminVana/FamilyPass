@@ -71,6 +71,23 @@ public sealed class VaultAccessServiceTests : IDisposable
     }
 
     [TestMethod]
+    public async Task Lists_only_the_vaults_that_are_accessible_now()
+    {
+        var user = _context.AddUser("a@example.com");
+        VaultSeeding.Member Member(VaultMemberStatus status = VaultMemberStatus.Active, DateTime? expiresAt = null) =>
+            new(user, VaultPermission.View, status, expiresAt);
+        var open = _context.AddVault(_owner, Member(expiresAt: _time.Now.UtcDateTime.AddMinutes(1)));
+        var ended = _context.AddVault(_owner, Member(expiresAt: _time.Now.UtcDateTime));
+        var invited = _context.AddVault(_owner, Member(VaultMemberStatus.Invited));
+        var foreign = _context.AddVault(_owner);
+        _context.AddVault(_owner, Member());
+
+        var accessible = await _service.GetAccessibleAsync([open.Id, ended.Id, invited.Id, foreign.Id], user, CancellationToken.None);
+
+        CollectionAssert.AreEquivalent(new[] { open.Id }, accessible.ToArray());
+    }
+
+    [TestMethod]
     public async Task Access_ends_exactly_when_it_expires()
     {
         var user = AddMember("a@example.com", VaultPermission.Edit, out var vault, expiresAt: _time.GetUtcNow().UtcDateTime.AddMinutes(10));

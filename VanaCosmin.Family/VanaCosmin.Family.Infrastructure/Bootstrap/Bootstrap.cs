@@ -2,6 +2,7 @@ using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using Microsoft.Extensions.DependencyInjection;
 using System.Reflection;
+using VanaCosmin.Family.Application.Shared.Maintenance;
 using VanaCosmin.Family.Application.Shared.Services.Interfaces;
 using VanaCosmin.Family.Common;
 using VanaCosmin.Family.Common.Configuration;
@@ -22,6 +23,7 @@ public static class ServiceBuilderExtensions
             .AsImplementedInterfaces()
             .WithScopedLifetime());
 
+        services.AddScoped<IMaintenanceJob, LogRetentionJob>();
         services.AddHostedService<ServerKeyStartupCheck>();
         services.AddHostedService<MaintenanceHostedService>();
         services.AddHostedService<VaultAccessExpiryHostedService>();

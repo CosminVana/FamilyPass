@@ -7,6 +7,8 @@ public class AuditLog
     public AuditAction Action { get; set; }
     public AuditTargetType TargetType { get; set; }
     public Guid? TargetId { get; set; }
+    public Guid? VaultId { get; set; }
+    public Guid? DestinationVaultId { get; set; }
     public DateTime Timestamp { get; set; }
     public string? IpAddress { get; set; }
     public string? UserAgent { get; set; }

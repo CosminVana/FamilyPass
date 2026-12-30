@@ -9,18 +9,27 @@ namespace VanaCosmin.Family.Application.Vaults.Services;
 [MapServiceDependency(nameof(VaultAccessService))]
 public class VaultAccessService(IApplicationDbContext applicationDbContext, TimeProvider timeProvider) : IVaultAccessService
 {
-    public async Task<VaultMembership?> GetMembershipAsync(Guid vaultId, Guid userId, CancellationToken cancellationToken)
+    public Task<VaultMembership?> GetMembershipAsync(Guid vaultId, Guid userId, CancellationToken cancellationToken) =>
+        ActiveMemberships(userId)
+            .Where(m => m.VaultId == vaultId)
+            .Select(m => new VaultMembership(m.VaultId, m.UserId, m.Permission, m.Vault.Type, m.Vault.CurrentKeyVersion))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public Task<HashSet<Guid>> GetAccessibleAsync(IReadOnlyCollection<Guid> vaultIds, Guid userId, CancellationToken cancellationToken) =>
+        ActiveMemberships(userId)
+            .Where(m => vaultIds.Contains(m.VaultId))
+            .Select(m => m.VaultId)
+            .ToHashSetAsync(cancellationToken);
+
+    private IQueryable<VaultMember> ActiveMemberships(Guid userId)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
 
-        return await applicationDbContext.VaultMembers
+        return applicationDbContext.VaultMembers
             .AsNoTracking()
-            .Where(m => m.VaultId == vaultId
-                && m.UserId == userId
+            .Where(m => m.UserId == userId
                 && m.Status == VaultMemberStatus.Active
-                && (m.ExpiresAt == null || m.ExpiresAt > now))
-            .Select(m => new VaultMembership(m.VaultId, m.UserId, m.Permission, m.Vault.Type, m.Vault.CurrentKeyVersion))
-            .SingleOrDefaultAsync(cancellationToken);
+                && (m.ExpiresAt == null || m.ExpiresAt > now));
     }
 
     public Task<VaultMembership?> RequireViewAsync(Guid vaultId, Guid userId, CancellationToken cancellationToken) =>
