@@ -94,7 +94,12 @@ export type {
   VaultRosterInput,
   VaultRotationSnapshotResponse,
 } from './vaults';
-export { vaultConflict, endpoints as vaultEndpoints, vaultsWithAnotherKey } from './vaults';
+export {
+  findVault,
+  vaultConflict,
+  endpoints as vaultEndpoints,
+  vaultsWithAnotherKey,
+} from './vaults';
 
 type ApiSuccessResponse<TExpectedResponse> = {
   data: TExpectedResponse;

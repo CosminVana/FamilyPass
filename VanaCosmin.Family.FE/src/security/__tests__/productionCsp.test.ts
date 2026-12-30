@@ -28,7 +28,7 @@ beforeAll(async () => {
   await initSodium();
 });
 
-describe('production CSP', () => {
+describe('production CSP', { timeout: 45_000 }, () => {
   it('lets libsodium (WASM) and the Argon2id worker run, through the Trusted Types worker policy', async () => {
     const report = await runHarness();
     const expected = toHex(

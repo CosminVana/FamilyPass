@@ -17,6 +17,7 @@ import {
 import {
   api,
   commandErrors,
+  findVault,
   itemConflict,
   type ItemResponse,
   LOCKED_ERROR,
@@ -75,13 +76,13 @@ export function useSaveItem() {
   };
 
   const vaultFor = async (item: ItemResponse) => {
-    const known = vaults.data?.find((vault) => vault.id === item.vaultId);
+    const known = await findVault(vaults, item.vaultId);
     if (!known || known.currentKeyVersion >= item.itemKeyVaultKeyVersion) return known;
     return (await vaults.refetch()).data?.find((vault) => vault.id === item.vaultId);
   };
 
   const conflictWith = async (theirs: ItemResponse): Promise<SaveResult> => {
-    const vault = await vaultFor(theirs);
+    const vault = await vaultFor(theirs).catch(() => undefined);
     const [decrypted] = vault ? await decryptItems(vault, [theirs]) : [];
     if (decrypted?.status !== 'ok') return { status: 'error', reason: 'failed' };
 
@@ -104,7 +105,7 @@ export function useSaveItem() {
       ).unwrap();
 
     try {
-      const vault = vaults.data?.find((candidate) => candidate.id === values.vaultId);
+      const vault = await findVault(vaults, values.vaultId);
       if (!vault) return { status: 'error', reason: 'forbidden' };
 
       try {

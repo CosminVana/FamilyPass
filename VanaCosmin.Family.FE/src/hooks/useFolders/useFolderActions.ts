@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { keyRing } from '~/crypto';
 import {
   commandErrors,
+  findVault,
   LOCKED_ERROR,
   useCreateFolderMutation,
   useDeleteFolderMutation,
@@ -54,7 +55,7 @@ export function useFolderActions() {
   const withVault = useCallback(
     async (vaultId: string, send: (vault: VaultResponse) => Promise<unknown>) => {
       try {
-        const vault = data?.find((candidate) => candidate.id === vaultId);
+        const vault = await findVault({ data, refetch }, vaultId);
         if (!vault) return 'forbidden';
         try {
           await send(vault);
