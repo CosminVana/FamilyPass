@@ -5,9 +5,9 @@ using VanaCosmin.Family.Domain.Entities;
 
 namespace VanaCosmin.Family.Application.Authentication.Queries.GetAccount;
 
-public class GetAccountQueryHandler(UserManager<ApplicationUser> userManager) : IQueryHandler<GetAccountQuery, AccountDto?>
+public class GetAccountQueryHandler(UserManager<ApplicationUser> userManager) : IQueryHandler<GetAccountQuery, CurrentUserDto?>
 {
-    public async Task<AccountDto?> Handle(GetAccountQuery request, CancellationToken cancellationToken)
+    public async Task<CurrentUserDto?> Handle(GetAccountQuery request, CancellationToken cancellationToken)
     {
         if (request.User is null)
             return null;
@@ -17,13 +17,11 @@ public class GetAccountQueryHandler(UserManager<ApplicationUser> userManager) : 
             return null;
 
         var roles = await userManager.GetRolesAsync(user);
-        var accountDto = new AccountDto
+        return new CurrentUserDto
         {
             Id = user.Id,
             Email = user.Email,
             Roles = [.. roles]
         };
-
-        return accountDto;
     }
 }

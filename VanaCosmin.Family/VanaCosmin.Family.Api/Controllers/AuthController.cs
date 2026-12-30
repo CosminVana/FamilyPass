@@ -141,7 +141,7 @@ public class AuthController(JwtConfig jwtConfig) : BaseController
 
     [Authorize]
     [HttpGet("current-user-details")]
-    [ProducesResponseType(typeof(AccountDto), (int)HttpStatusCode.OK)]
+    [ProducesResponseType(typeof(CurrentUserDto), (int)HttpStatusCode.OK)]
     [ProducesResponseType((int)HttpStatusCode.NotFound)]
     public async Task<IActionResult> GetCurrentUserDetails()
     {

@@ -1,6 +1,6 @@
 ﻿namespace VanaCosmin.Family.Application.Authentication.Dto;
 
-public class AccountDto
+public class CurrentUserDto
 {
     public Guid Id { get; set; }
     public string? Email { get; set; }

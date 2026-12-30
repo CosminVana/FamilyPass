@@ -3,6 +3,6 @@ using VanaCosmin.Family.Application.Mediator.CQRS;
 
 namespace VanaCosmin.Family.Application.Authentication.Queries.GetAccount;
 
-public class GetAccountQuery : BaseQuery<AccountDto?>
+public class GetAccountQuery : BaseQuery<CurrentUserDto?>
 {
 }
