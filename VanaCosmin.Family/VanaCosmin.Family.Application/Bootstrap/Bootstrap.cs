@@ -37,8 +37,8 @@ public static class ServiceBuilderExtensions
         services.AddSingleton<AccountKeyProtector>();
         services.AddScoped<ServerKeyCheck>();
         services.AddSingleton<TokenService>();
-        services.AddSingleton<RegistrationIdReservations>();
         services.AddSingleton<EmailLimiter>();
+        services.AddScoped<RegistrationIdReservations>();
         services.AddScoped<RefreshTokenService>();
         services.AddScoped<EmailConfirmationService>();
         services.AddScoped<UnconfirmedAccountRemover>();
@@ -48,6 +48,7 @@ public static class ServiceBuilderExtensions
         services.AddScoped<IMaintenanceJob, AuditLogRetentionJob>();
         services.AddScoped<IMaintenanceJob, EmailCounterCleanupJob>();
         services.AddScoped<IMaintenanceJob, RefreshTokenCleanupJob>();
+        services.AddScoped<IMaintenanceJob, ReservedRegistrationIdCleanupJob>();
         services.AddScoped<IMaintenanceJob, UnconfirmedAccountCleanupJob>();
         services.AddScoped<IMaintenanceJob, TrashPurgeJob>();
         services.AddScoped<VaultAccessExpiryJob>();

@@ -566,6 +566,27 @@ namespace VanaCosmin.Family.Persistence.Migrations
                     b.ToTable("RefreshTokens");
                 });
 
+            modelBuilder.Entity("VanaCosmin.Family.Domain.Entities.ReservedRegistrationId", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("EmailHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("ReservedRegistrationIds");
+                });
+
             modelBuilder.Entity("VanaCosmin.Family.Domain.Entities.Role", b =>
                 {
                     b.Property<Guid>("Id")

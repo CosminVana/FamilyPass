@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using System.Security.Cryptography;
@@ -32,7 +31,6 @@ public sealed class RegistrationAndLoginTests : IDisposable
     private readonly ApplicationDbContext _context;
     private readonly TestTimeProvider _time = new();
     private readonly IEmailService _email = Substitute.For<IEmailService>();
-    private readonly RegistrationIdReservations _idReservations = new(new MemoryCache(new MemoryCacheOptions()));
     private StubHttpMessageHandler _hibp = StubHttpMessageHandler.Returning("");
 
     public RegistrationAndLoginTests()
@@ -67,7 +65,7 @@ public sealed class RegistrationAndLoginTests : IDisposable
         new(UserManager(), _context,
             new AuditService(_context, Substitute.For<IRequestInfoService>(), Substitute.For<ICurrentUserService>(), _time),
             _email, new EmailConfirmationService(UserManager(), _email, new FrontendConfig { BaseUrl = "https://app.test" }),
-            new UnconfirmedAccountRemover(UserManager(), _context), _idReservations,
+            new UnconfirmedAccountRemover(UserManager(), _context), new RegistrationIdReservations(_context, TestServerKey.Provider, _time),
             new RegistrationConfig { AutoConfirmEmail = autoConfirmEmail }, TestServerKey.Protector, _time);
 
     private Task<CommandResponse> Register(UserRegistrationCommand command) =>

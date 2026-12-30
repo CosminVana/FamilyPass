@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using VanaCosmin.Family.Application.Authentication.Services;
 using VanaCosmin.Family.Application.Families.Commands.CreateFamily;
@@ -70,7 +69,7 @@ public sealed class FamilyHandlersTests : IDisposable
         new GetFamilyQueryHandler(_context).Handle(As(new GetFamilyQuery { Id = familyId }, user), CancellationToken.None);
 
     private Task<CommandResponse<VaultDto>?> CreateFamilyVaultAsync(Guid user, Guid familyId) =>
-        new CreateVaultCommandHandler(_context, new FamilyAccessService(_context), _audit, new RegistrationIdReservations(new MemoryCache(new MemoryCacheOptions())), _time)
+        new CreateVaultCommandHandler(_context, new FamilyAccessService(_context), _audit, new RegistrationIdReservations(_context, TestServerKey.Provider, _time), _time)
             .Handle(As(new CreateVaultCommand
             {
                 Vault = new CreateVaultDto

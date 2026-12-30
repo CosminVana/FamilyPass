@@ -33,7 +33,7 @@ Run everything from `VanaCosmin.Family/` with `dotnet test`. Every change adds t
 | `UserManagerFactory` | A real `UserManager<ApplicationUser>` over a (SQLite) `ApplicationDbContext`, with the production `IdentityPolicy` and the Argon2id hasher at the minimum cost (fast). |
 | `TestTimeProvider` | Controllable `TimeProvider` (`Advance(...)`); inject it wherever production code takes `TimeProvider`. |
 | `TestConfigs` | Valid configuration objects with throw-away secrets (e.g. `TestConfigs.Jwt()`). |
-| `TestServerKey` | `Protector` (an `AccountKeyProtector` with the test key that `ApiFactory` also uses), and `Protect`/`Unprotect` to seed or compare `UserKeys.EncryptedAccountKey`. |
+| `TestServerKey` | `Provider` (the `IServerKeyProvider` with the test key), `Protector` (an `AccountKeyProtector` with the test key that `ApiFactory` also uses), and `Protect`/`Unprotect` to seed or compare `UserKeys.EncryptedAccountKey`. |
 | `EmailLimiterFactory` | An `EmailLimiter` with its counters in a `SqliteDbContextFactory` database. |
 | `StubHttpMessageHandler` | Canned `HttpClient` responses/exceptions and recorded requests, for services calling external APIs. |
 | `ApiFactory` | `WebApplicationFactory<Program>` hosting the real API in memory: environment `Testing`, in-memory SQLite, no SQL log sink, no background jobs. `CreateHttpsClient()`, `WithSetting(key, value)` (before the first request), and `Logs` (a `CollectingLogSink` with every log event). Use it for middleware, filters, rate limiting, headers, cookies and anything that needs the HTTP pipeline. |

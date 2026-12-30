@@ -19,6 +19,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         ConfigureAuditLog(builder);
         ConfigureEmailCounter(builder);
         ConfigureRefreshToken(builder);
+        ConfigureReservedRegistrationId(builder);
         ConfigureUserKeys(builder);
         ConfigureUserPreferences(builder);
         ConfigureVault(builder);
@@ -35,6 +36,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<AuditLog> AuditLogs { get; set; }
     public DbSet<EmailCounter> EmailCounters { get; set; }
     public DbSet<RefreshToken> RefreshTokens { get; set; }
+    public DbSet<ReservedRegistrationId> ReservedRegistrationIds { get; set; }
     public DbSet<UserKeys> UserKeys { get; set; }
     public DbSet<UserPreferences> UserPreferences { get; set; }
     public DbSet<Vault> Vaults { get; set; }
@@ -246,6 +248,14 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         entity.HasKey(e => new { e.Name, e.UserId });
         entity.Property(e => e.Name).HasMaxLength(100);
         entity.HasIndex(e => e.EndsAt);
+    });
+
+    private static void ConfigureReservedRegistrationId(ModelBuilder builder) => builder.Entity<ReservedRegistrationId>(entity =>
+    {
+        entity.HasKey(e => e.Id);
+        entity.Property(e => e.Id).ValueGeneratedNever();
+        entity.Property(e => e.EmailHash).HasMaxLength(32).IsFixedLength();
+        entity.HasIndex(e => e.ExpiresAt);
     });
 
     private static void ConfigureAuditLog(ModelBuilder builder) => builder.Entity<AuditLog>(entity =>

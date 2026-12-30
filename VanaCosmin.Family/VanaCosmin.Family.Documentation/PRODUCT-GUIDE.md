@@ -400,7 +400,7 @@ Nothing to do as a user. This is the encryption library that every later feature
   - Your `VaultMember` row: `Manage`, `Active`, `AccountKey` wrap.
   - The audit entry `UserRegistered`.
   - Any failure rolls everything back.
-- **No account enumeration:** an email that already has a confirmed account gets the same 200 after the same password checks and the same Argon2id work. The real owner receives an "already registered" email instead. The IDs are checked before the email and stay reserved for that email for 5 days (`RegistrationIdReservations`), so trying them again shows nothing either.
+- **No account enumeration:** an email that already has a confirmed account gets the same 200 after the same password checks and the same Argon2id work. The real owner receives an "already registered" email instead. The IDs are checked before the email and stay reserved for that email for 5 days (`RegistrationIdReservations`), so trying them again shows nothing either. The reservations are in the database with a keyed hash of the email; `ReservedRegistrationIdCleanupJob` deletes ended ones daily.
 - **Unconfirmed registration for the same email:** the new one replaces it in the same transaction. If the new one is refused, the old one stays.
 - **Afterwards:** the confirmation email is sent. The client wipes all generated keys and shows A4. It doesn't try to sign in: the email isn't confirmed yet, and an email that already has an account gets the same 200, so a sign-in attempt would only fail. The first sign-in and unlock re-derive the keys from the master password. After any failure, keys are wiped too and a retry generates new ones.
 

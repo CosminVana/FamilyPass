@@ -305,6 +305,7 @@ Both are JSON documents, padded and encrypted under the vault key:
 
 - **Cipher:** AES-256-GCM with a random 12-byte nonce. Format: `0x01` + nonce + 73-byte ciphertext + 16-byte tag (102 bytes). The associated data holds the purpose and the user ID, so a value can't be moved to another user.
 - **Where it applies:** registration, master password change, KDF upgrade and account key rotation encrypt it. `GET /account/keys` decrypts it for its owner. The client's formats don't change.
+- **Second use:** a key derived from the server key (HKDF-SHA256 with its own purpose) hashes the email of a reserved registration ID (6.2), so the table doesn't show who tried to register.
 - **Where the key comes from** (`IServerKeyProvider`): if `ServerKeyConfig:KeyVaultUri` is set, always from Azure Key Vault, whatever else is configured. Otherwise from `ServerKeyConfig:Key`. If the vault can't be read, the API doesn't start; it never falls back to the other key.
 - **Start-up check:** the API refuses to start without a key, or with a key that doesn't open the most recently stored account key. If the database can't be reached at that moment, it logs a warning and starts.
 - **Losing the key locks everyone out for good.** Back it up apart from the database backups: together they undo the protection.
@@ -444,6 +445,10 @@ Item type is deliberately **inside** the payload. Add a plaintext column only if
 
 **RefreshTokens**: stores a **hash** of the token, the device name, `CreatedAt`, `ExpiresAt`, `RevokedAt` and `ReplacedByTokenHash` (rotation and reuse detection). This table backs the devices and sessions screen.
 
+**EmailCounters**: `Name, UserId, EndsAt, Count`. How many emails a user's actions sent in the current hour, and how many the server sent today (8.1). Ended rows are deleted daily.
+
+**ReservedRegistrationIds**: `Id, EmailHash, ExpiresAt`. The user ID and vault ID of each registration attempt, reserved for its email for 5 days (7.1). `EmailHash` is an HMAC-SHA256 over the ID and the email, with a key derived from the server key (5.7), so neither the email nor which IDs belong together can be read. Ended rows are deleted daily.
+
 ### 6.3 SQL Server hardening (defence in depth)
 
 - The application connects with a **least-privilege SQL login** (`db_datareader` / `db_datawriter` + `EXECUTE`). Migrations run with a separate, privileged principal.
@@ -468,7 +473,7 @@ Conventions: "client" = React app, "API" = ASP.NET Core. Steps marked 🔒 happe
 7. API creates the Identity user, `UserKeys` (storing SHA-256 of AuthK), the Personal vault and the `VaultMember` row in **one transaction**. It validates the KDF range, blob sizes and the self-signature. The account starts **unconfirmed** and a confirmation link is emailed (8.1).
    - **Confirming needs the mailbox and the login password:** the link alone confirms nothing. The page asks for the login password of that registration, so the owner of the mailbox can't activate an account somebody else created, and that person can't activate it without the mailbox. Wrong passwords count towards the lockout (8.1).
    - **Email with an unconfirmed registration:** the new registration replaces the old one, in the same transaction, and older links stop working. An account that is still unconfirmed after 3 days is deleted by a daily job. Nobody can reserve an address they don't own.
-   - **Email that already has a confirmed account:** the API changes nothing, emails the owner "Someone tried to create an account with your email", and answers the same `200` after the same password checks and Argon2id work. The form doesn't reveal which emails have accounts. The user ID and vault ID of a registration are checked before the email and stay reserved for that email for 5 days (`RegistrationIdReservations`), whether or not an account was created, so they can't be tried again to find out.
+   - **Email that already has a confirmed account:** the API changes nothing, emails the owner "Someone tried to create an account with your email", and answers the same `200` after the same password checks and Argon2id work. The form doesn't reveal which emails have accounts. The user ID and vault ID of a registration are checked before the email and stay reserved for that email for 5 days (`RegistrationIdReservations`, table `ReservedRegistrationIds`), whether or not an account was created, so they can't be tried again to find out.
 8. 🔒 Client wipes **every** generated secret (MP, MK, AK, private keys, VK) and shows "Check your inbox". It does **not** sign in: the email must be confirmed first, and an email that already had an account gets the same answer, so a sign-in attempt could only fail or mislead. The first login and unlock (7.2) derive the keys again from the master password.
 
 ### 7.2 Login and unlock (any device)

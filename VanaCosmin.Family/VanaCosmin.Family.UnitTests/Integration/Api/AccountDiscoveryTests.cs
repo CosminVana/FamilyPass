@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -58,8 +60,12 @@ public sealed class AccountDiscoveryTests : IDisposable
         StringAssert.StartsWith(existing, "400");
     }
 
+    private void ForgetEverythingInMemory() => ((MemoryCache)_factory.Services.GetRequiredService<IMemoryCache>()).Clear();
+
     [TestMethod]
-    public async Task The_ids_of_a_registration_do_not_show_later_whether_it_created_an_account()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task The_ids_of_a_registration_do_not_show_later_whether_it_created_an_account(bool afterRestart)
     {
         var client = _factory.CreateHttpsClient();
         await RegisterAsync(client, TestRegistration.Command(email: Existing));
@@ -69,6 +75,8 @@ public sealed class AccountDiscoveryTests : IDisposable
         {
             var probe = TestRegistration.Command(email: target);
             await RegisterAsync(client, probe);
+            if (afterRestart)
+                ForgetEverythingInMemory();
             answers.Add(await RegisterAsync(client, TestRegistration.Command(email: $"user-{target}", userId: probe.KeyBundle.UserId)));
             answers.Add(await RegisterAsync(client, TestRegistration.Command(email: $"vault-{target}", vaultId: probe.KeyBundle.PersonalVault.Id)));
         }

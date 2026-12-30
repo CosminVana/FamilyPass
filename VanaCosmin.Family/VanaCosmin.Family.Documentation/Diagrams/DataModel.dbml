@@ -166,6 +166,16 @@ Table RefreshTokens {
   }
 }
 
+Table ReservedRegistrationIds {
+  Id         uniqueidentifier  [pk, not null, note: 'User ID or vault ID of a registration attempt']
+  EmailHash  binary(32)        [not null, note: 'HMAC-SHA256 over the ID and the email, with a key derived from the server key (5.7)']
+  ExpiresAt  datetime2         [not null, note: '5 days after the last attempt']
+
+  indexes {
+    ExpiresAt
+  }
+}
+
 Table UserKeys {
   UserId                         uniqueidentifier  [pk, not null, note: '1:1 with AspNetUsers']
   KdfAlgorithm                   tinyint           [not null, note: '1 = Argon2id']

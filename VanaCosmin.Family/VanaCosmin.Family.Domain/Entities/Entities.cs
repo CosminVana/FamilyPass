@@ -42,6 +42,13 @@ public class RefreshToken
     public ApplicationUser User { get; set; } = null!;
 }
 
+public class ReservedRegistrationId
+{
+    public Guid Id { get; set; }
+    public required byte[] EmailHash { get; set; }
+    public DateTime ExpiresAt { get; set; }
+}
+
 public class UserKeys
 {
     public Guid UserId { get; set; }

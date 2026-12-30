@@ -90,6 +90,12 @@ erDiagram
         binary ReplacedByTokenHash
     }
 
+    ReservedRegistrationIds {
+        uniqueidentifier Id PK
+        binary EmailHash
+        datetime2 ExpiresAt
+    }
+
     UserKeys {
         uniqueidentifier UserId PK, FK
         tinyint KdfAlgorithm "1=Argon2id"
@@ -374,6 +380,16 @@ Opaque refresh tokens (SECURITY-GUIDE.md 6.2). Only the hash is stored; rotated 
 | ExpiresAt | `datetime2` | No | Sliding, default 14 days. Index `(UserId, ExpiresAt)` |
 | RevokedAt | `datetime2` | Yes | Logout, reuse detection, stamp change |
 | ReplacedByTokenHash | `binary(32)` | Yes | Set on rotation; concurrency token |
+
+### ReservedRegistrationIds
+
+The user ID and vault ID of each registration attempt, reserved for its email whether or not an account was created (SECURITY-GUIDE.md 7.1). Ended rows are deleted daily. Index on `ExpiresAt`.
+
+| Column | Type | Nullable | Notes |
+|---|---|---|---|
+| **Id** | `uniqueidentifier` | No | Primary key. User ID or vault ID. No FK: there may be no account |
+| EmailHash | `binary(32)` | No | HMAC-SHA256 over the ID and the email, with a key derived from the server key (5.7) |
+| ExpiresAt | `datetime2` | No | UTC. 5 days after the last attempt |
 
 ### UserKeys
 

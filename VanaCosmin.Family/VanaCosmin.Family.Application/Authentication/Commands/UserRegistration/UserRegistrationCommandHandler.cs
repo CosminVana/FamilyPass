@@ -34,7 +34,7 @@ public class UserRegistrationCommandHandler(
         var normalizedEmail = userManager.NormalizeEmail(request.Email)!;
         var bundle = request.KeyBundle;
         if (await BelongsToSomeoneElseAsync(bundle.UserId, bundle.PersonalVault.Id, normalizedEmail, cancellationToken)
-            || !idReservations.TryReserve(normalizedEmail, bundle.UserId, bundle.PersonalVault.Id))
+            || !await idReservations.TryReserveAsync(normalizedEmail, [bundle.UserId, bundle.PersonalVault.Id], cancellationToken))
             return CommandResponse.Failed(IdTaken);
 
         var existing = await userManager.Users.AsNoTracking()

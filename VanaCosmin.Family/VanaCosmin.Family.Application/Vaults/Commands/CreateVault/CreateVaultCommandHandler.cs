@@ -28,7 +28,8 @@ public class CreateVaultCommandHandler(
         if (isFamily && await familyAccess.RequireAdminAsync(dto.FamilyId!.Value, userId, cancellationToken) is null)
             return null;
 
-        if (idReservations.IsReserved(dto.Id) || await applicationDbContext.Vaults.AnyAsync(v => v.Id == dto.Id, cancellationToken))
+        if (await idReservations.IsReservedAsync(dto.Id, cancellationToken)
+            || await applicationDbContext.Vaults.AnyAsync(v => v.Id == dto.Id, cancellationToken))
             return IdTaken();
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
