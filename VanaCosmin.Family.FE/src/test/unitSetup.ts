@@ -11,6 +11,8 @@ import { MOCK_BASE_URL } from './__mocks__/constants';
 
 vi.mock('~/config', () => ({
   API_PATH: MOCK_BASE_URL,
+  OPERATOR_NAME: 'Test operator',
+  OPERATOR_CONTACT: 'operator@example.com',
 }));
 
 afterEach(() => {

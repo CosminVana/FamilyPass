@@ -143,7 +143,14 @@ export const Register = () => {
                   <Trans
                     i18nKey="policyConsentText"
                     values={{ terms: t('termsOfUse'), privacy: t('privacyPolicy') }}
-                    components={{ termsLink: <Link href="#" />, privacyLink: <Link href="#" /> }}
+                    components={{
+                      termsLink: (
+                        <Link component={RouterLink} to="/terms" target="_blank" rel="noopener" />
+                      ),
+                      privacyLink: (
+                        <Link component={RouterLink} to="/privacy" target="_blank" rel="noopener" />
+                      ),
+                    }}
                   />
                 }
               />

@@ -132,6 +132,7 @@ flowchart TD
 | See what happened | [security and family activity](#security-activity-and-family-activity) |
 | Change my passwords or keys | [login password](#login-password-reuse-change-and-reset), [master password](#change-master-password-and-kdf-upgrade), [account key rotation](#encryption-keys-and-full-account-key-rotation), [email change](#settings-and-account-email-change) |
 | Take my data out, or leave | [export](#export), [delete account](#delete-account) |
+| Know what is stored about me, and what I agree to | [privacy policy and terms of use](#privacy-policy-and-terms-of-use) |
 | Delete someone's account as the administrator | [administration](#administration) |
 | Run it for real | [release hardening](#release-hardening-and-run-guide) (with `deploy/README.md`, kept locally), [end-to-end tests](#end-to-end-smoke-tests) |
 
@@ -372,7 +373,7 @@ Nothing to do as a user. This is the encryption library that every later feature
 1. On the sign-in page, click **Create an account**.
 2. **Create your account** (step 1 of 2):
    - Enter your **Email**, **Login password** and **Confirm login password**. The login password needs at least 12 characters.
-   - Tick the terms of use and privacy policy box, then click **Continue**.
+   - Tick the box that you agree to the **Terms of use** and have read the **Privacy policy**, then click **Continue**. Both links open in a new tab, so what you typed stays. See [Privacy policy and terms of use](#privacy-policy-and-terms-of-use).
 3. **Create your master password** (step 2 of 2):
    - Enter **Master password** and **Confirm master password**.
    - A checklist must turn green:
@@ -1140,10 +1141,11 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 *Screens: P1, P2 · SECURITY-GUIDE.md: 7.11, 7.16, 8.1*
 
 #### How to use
-1. Open **Settings** (`/settings`). It has three groups:
+1. Open **Settings** (`/settings`). It has four groups:
    - **Account and security:** Account, Change master password, Devices and sessions, Security activity, Encryption keys.
    - **Locking:** Lock after, Clear clipboard after.
    - **Your data:** Export, Delete account.
+   - **Privacy and terms:** Privacy policy, Terms of use.
 
    A global administrator also sees **This server**, with [Administration](#administration). A **Sign out** button sits at the bottom.
 2. **Devices and sessions** shows an orange **Check** chip when another device signed in for the first time in the last 7 days.
@@ -1269,7 +1271,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 *Screens: P8 · SECURITY-GUIDE.md: 8.2*
 
 #### How to use
-1. Go to **Settings → Export** (`/settings/export`). "Nothing is uploaded."
+1. Go to **Settings → Export** (`/settings/export`). "Nothing is uploaded." The page asks you to make a new copy from time to time.
 2. Under **Vaults**, tick the vaults to export. My vault is selected by default. Picking a shared or family vault shows a warning: "Your file is a copy the other members can't take back."
 3. Under **Format**, choose one:
    - **Encrypted file (recommended):** enter a **File password**. It must reach at least Good strength. Confirm it.
@@ -1297,6 +1299,23 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - The server writes `ItemsExported` (56), shown as a warning in Security activity, and emails the user.
   - If this call fails, the file still exists, and the page says the export couldn't be recorded.
 - **What the server sees:** that an export happened, its format and its counts. It never receives item data or the file password.
+
+### Privacy policy and terms of use
+*SECURITY-GUIDE.md: 1, 6.1, 8.1*
+
+#### How to use
+1. Open **Privacy policy** (`/privacy`) or **Terms of use** (`/terms`). The links are in the registration form, at the bottom of every signed-out page, and in **Settings → Privacy and terms**. You don't need to be signed in. They open in a new tab.
+2. **Privacy policy:** what the server can't read, what it can read and why, who else gets some of it (other members, Brevo, Have I Been Pwned), how long everything is kept, the two cookies, your rights, and what encryption can't prevent.
+3. **Terms of use:** how the app keeps data private, how to handle the two passwords, sharing, what isn't allowed, and the limits of what the operator is responsible for. They ask everyone to **export their data from time to time**, because nobody can restore it for them, and say which export files can be opened without the app.
+4. Both pages name the person who runs the server and how to reach them. Without these two build settings, they show a warning instead.
+5. The section "Where your data is stored" is still open: it names the hosting companies, countries and backup times once they are chosen, and until then asks people only to try the app out.
+
+#### How it works behind
+- **Texts:** `src/locales/en/privacy.json` and `terms.json`: the date of the last change, an introduction, and sections made of paragraphs, lists and tables. `features/LegalDocument` shows them. Change `lastChanged` together with a text.
+- **Operator:** `VITE_OPERATOR_NAME` and `VITE_OPERATOR_CONTACT`, read when the web app is built. They aren't in the repository.
+- **Kept true by a test:** `features/LegalDocument/__tests__/common.unit.test.ts` compares the times, cookie names and services in the texts with `appsettings.json` and the constants of the API. An environment that overrides one of these settings needs its own text.
+- **New tab from Settings:** the auto-lock runs in the pages of the unlocked app, so the vault still locks on time while someone reads.
+- **Not recorded:** the server doesn't store that somebody ticked the box. Nobody can register in the app without it.
 
 ### Delete account
 *Screens: P9 · SECURITY-GUIDE.md: 7.13, 7.15, 8.1*

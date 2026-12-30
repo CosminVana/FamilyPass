@@ -1,5 +1,10 @@
-const { VITE_API_BASE_URL: API_PATH, DEV: DEV } = import.meta.env;
+const {
+  VITE_API_BASE_URL: API_PATH,
+  VITE_OPERATOR_NAME: OPERATOR_NAME,
+  VITE_OPERATOR_CONTACT: OPERATOR_CONTACT,
+  DEV: DEV,
+} = import.meta.env;
 
 const API_MOCK_ENABLE: boolean = import.meta.env.VITE_API_MOCK_ENABLE === 'true';
 
-export { API_MOCK_ENABLE, API_PATH, DEV };
+export { API_MOCK_ENABLE, API_PATH, DEV, OPERATOR_CONTACT, OPERATOR_NAME };

@@ -18,6 +18,8 @@ import { server } from './server';
 
 vi.mock('~/config', () => ({
   API_PATH: MOCK_BASE_URL,
+  OPERATOR_NAME: 'Test operator',
+  OPERATOR_CONTACT: 'operator@example.com',
 }));
 
 configure({ asyncUtilTimeout: 5000 });

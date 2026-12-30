@@ -167,6 +167,8 @@ dotnet user-secrets set "EmailConfig:DeliveryMethod" "Smtp"   # Development only
 
 Deployed: `EmailConfig__SenderAddress`, `EmailConfig__UserName`, `EmailConfig__Password`. `FrontendConfig:BaseUrl` must point at the web app, because emails link to it. Automated tests never send email (see `RecordingEmailTransport`).
 
+Brevo keeps logs and copies of sent emails without a time limit unless you set a retention period for transactional logs and previews in its settings, and it can record opened emails and used links. The privacy policy in the app says so: set a period before people join, and write it in the policy.
+
 ## Front-end hosting headers
 
 The static front-end must be served with the headers in `VanaCosmin.Family.FE/src/security/csp.ts`: `Content-Security-Policy` = `PRODUCTION_CSP` (SECURITY-GUIDE.md 8.2, including Trusted Types) and `SECURITY_HEADERS`. `npm run preview` serves the build with exactly these headers, which is the quickest way to check a build under the production policy.

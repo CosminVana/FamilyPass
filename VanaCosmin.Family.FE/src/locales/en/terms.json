@@ -1,0 +1,144 @@
+{
+  "lastChanged": "2026-12-30",
+  "intro": "These terms apply when you use Family Vault. You agree to them when you create an account.",
+  "sections": [
+    {
+      "id": "short",
+      "title": "In short",
+      "blocks": [
+        {
+          "list": [
+            "Your vaults are encrypted on your device. We can't read them, and we can't get them back for you.",
+            "If you forget your master password, what is in your own vault is lost.",
+            "Export your data from time to time, and keep the file somewhere safe.",
+            "We do our best, but we can't guarantee that the app always works."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "service",
+      "title": "What Family Vault is",
+      "blocks": [
+        "Family Vault keeps passwords, cards and notes, and lets you share them with your family or other people you trust. It runs in your browser and needs an internet connection."
+      ]
+    },
+    {
+      "id": "privacy",
+      "title": "How the app keeps your data private",
+      "blocks": [
+        {
+          "list": [
+            "Your items, their earlier versions, and the names of your vaults and folders are encrypted on your device before they are sent. The server only stores the encrypted form.",
+            "Your master password never leaves your device and isn't stored anywhere. It must be hard to guess, and different from your login password.",
+            "A stolen copy of the database isn't enough to try out master passwords. That also needs a key that isn't kept in the database.",
+            "Your login password is stored only as a one-way code. When you choose one, the app refuses it if it is known from a data leak.",
+            "Someone who only knows your login password can't open, change or delete anything in your vaults. That takes your master password.",
+            "Before you share a vault, you compare fingerprints with the other person. The app checks who is in a vault every time it opens it, and warns you if someone was added behind your back.",
+            "When someone is removed from a vault, the vault gets a new key, so they can't open what is added later.",
+            "The app locks itself after 15 minutes without activity, and removes a copied password from the clipboard after 30 seconds, or when you come back to the app. You can change both times in Settings.",
+            "You get an email when a new device signs in, when a password or your email address changes, and after an export. In Settings you see your devices and your activity, and can sign out a device.",
+            "The app contains no ads, no analytics and no code loaded from other companies. The logs contain no passwords, keys or vault contents, and IP addresses are deleted after 90 days at the latest."
+          ]
+        },
+        "How we host, protect and back up the server isn't described here yet. We'll add it before the app is used for real passwords.",
+        "The Privacy policy says what we can read, who else gets some of it, how long it is kept, and what encryption can't prevent."
+      ]
+    },
+    {
+      "id": "passwords",
+      "title": "Your two passwords",
+      "blocks": [
+        "The login password signs you in. You can reset it by email. The master password opens your vaults. Nobody can reset or recover it, and that includes us.",
+        {
+          "list": [
+            "Use a long master password that you don't use anywhere else.",
+            "If you're afraid of forgetting it, write it down and lock the paper away.",
+            "Don't tell anyone your passwords. We never ask for them.",
+            "If someone may know one of them, change it right away in Settings."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "backup",
+      "title": "Export and back up your data",
+      "blocks": [
+        "Export your data from time to time, for example once a month and whenever you have added something important. Your own copy is the only one you can count on: we can't restore anything if you forget your master password, or once an item has been in the trash for 30 days. We also can't promise to get everything back if the server fails.",
+        "To make a copy, go to Settings, then Export. Tick every vault you want in it, because only your own vault is ticked at first. The file contains the items as they are now, without the trash, earlier versions or the people you share with.",
+        "The app offers two kinds of files:",
+        {
+          "list": [
+            "A plain file (JSON or CSV) can be opened without Family Vault, for example in a spreadsheet. Anyone who gets it can read every password in it. Keep it where only you can reach it, such as a USB stick in a locked drawer, and not in your email or a shared folder.",
+            "An encrypted file opens only with the file password you choose for it. Family Vault can't open this file for you yet, so don't make it your only backup."
+          ]
+        },
+        "Open a plain file once after the export to check that your items are in it. Delete old copies you don't need any more."
+      ]
+    },
+    {
+      "id": "sharing",
+      "title": "Sharing with others",
+      "blocks": [
+        {
+          "list": [
+            "Share only with people you trust. Everyone in a vault can copy what is in it, and nobody can take that copy back.",
+            "Compare fingerprints face to face or on the phone, not in a message that someone else could have changed.",
+            "After you remove someone, change the passwords they knew on the websites themselves.",
+            "Share only what you're allowed to share."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rules",
+      "title": "What isn't allowed",
+      "blocks": [
+        {
+          "list": [
+            "using someone else's account, or trying to get into vaults you weren't given",
+            "attacking or overloading the app",
+            "sending invitations to people who don't want them",
+            "using the app for anything illegal"
+          ]
+        },
+        "If you're under 16, ask a parent or guardian before you create an account."
+      ]
+    },
+    {
+      "id": "administrator",
+      "title": "What we can and can't do",
+      "blocks": [
+        {
+          "list": [
+            "We can't open your vaults, see your passwords or reset your master password.",
+            "We can delete your account if you ask us to, for example because you lost your master password, or if you seriously break these terms. Vaults that other people still use aren't deleted with it."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "liability",
+      "title": "No guarantee",
+      "blocks": [
+        "You use Family Vault as it is. We try to keep it safe and running, but we can't promise that it is always available, has no faults or never loses data.",
+        "As far as the law allows, we aren't liable for damage from lost data, forgotten passwords or times when the app isn't available. This doesn't apply to damage we cause on purpose or through gross negligence, and it doesn't take away rights the law gives you as a consumer."
+      ]
+    },
+    {
+      "id": "ending",
+      "title": "If you or we want to stop",
+      "blocks": [
+        "You can stop at any time. Export your data first, then go to Settings and choose Delete account.",
+        "If we stop running Family Vault, we'll email you beforehand so that you have time to export your data. In an emergency that may not be possible, which is one more reason to have your own backup."
+      ]
+    },
+    {
+      "id": "changes",
+      "title": "Changes to these terms",
+      "blocks": [
+        "The date at the top says when these terms last changed. If a change matters to you, we'll email you before it applies. If you don't agree with it, you can export your data and delete your account."
+      ]
+    }
+  ]
+}

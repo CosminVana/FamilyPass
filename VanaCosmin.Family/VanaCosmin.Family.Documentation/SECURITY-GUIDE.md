@@ -327,6 +327,8 @@ Both are JSON documents, padded and encrypted under the vault key:
 | Number of items per vault, padded sizes, timestamps, who modified what | Item revision contents |
 | Public keys, KDF salt and parameters, SHA-256 of each user's auth key | Pinned contacts, known vaults (7.6) and seen item versions (7.4) |
 
+The privacy policy in the app (`src/locales/en/privacy.json`) tells users what is in the left column, who else gets it and how long it is kept. Whoever stores, sends or logs something new about a person, or keeps it longer, updates that text in the same change.
+
 If the family name should be private too, encrypt it under the default family vault's key. It's left plaintext here because invitations need to show it.
 
 ### 6.2 Tables

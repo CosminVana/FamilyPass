@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { BrandMark } from '~/components/BrandMark';
+import { LegalLinks } from '~/components/LegalLinks';
 
 export type AuthStep = {
   current: number;
@@ -127,6 +128,9 @@ export const AuthLayout = ({
         <Box sx={{ width: '100%', maxWidth: 440, mx: 'auto', py: { xs: 2, md: 6 } }}>
           {step && <StepProgress {...step} />}
           {children}
+        </Box>
+        <Box component="footer" sx={{ mt: 'auto', py: 2 }}>
+          <LegalLinks />
         </Box>
       </Box>
     </Box>

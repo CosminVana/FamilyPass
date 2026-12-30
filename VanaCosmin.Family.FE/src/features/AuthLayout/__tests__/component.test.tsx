@@ -24,7 +24,7 @@ describe('AuthLayout', () => {
 
     expect(screen.getByRole('complementary')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Aside title' })).toBeVisible();
-    expect(screen.getByText(/Zero-knowledge encryption/)).toBeVisible();
+    expect(screen.getByText(/encrypted on your device/)).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Form' })).toBeVisible();
   });
 

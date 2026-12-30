@@ -4,11 +4,13 @@ import {
   DeleteForeverRounded,
   DevicesRounded,
   FileDownloadRounded,
+  GavelRounded,
   HistoryRounded,
   KeyRounded,
   LockClockRounded,
   PasswordRounded,
   PersonRounded,
+  PolicyRounded,
 } from '@mui/icons-material';
 import { Alert, Box, Chip, List, MenuItem, Paper, Select, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
@@ -171,6 +173,23 @@ export const Settings = () => {
             icon={<DeleteForeverRounded />}
             title={t('settingsDeleteAccount')}
             description={t('settingsDeleteAccountDescription')}
+          />
+        </Group>
+
+        <Group id="settings-legal" title={t('settingsGroupLegal')}>
+          <SettingRow
+            to="/privacy"
+            newTab
+            icon={<PolicyRounded />}
+            title={t('privacyPolicy')}
+            description={t('settingsPrivacyDescription')}
+          />
+          <SettingRow
+            to="/terms"
+            newTab
+            icon={<GavelRounded />}
+            title={t('termsOfUse')}
+            description={t('settingsTermsDescription')}
           />
         </Group>
 

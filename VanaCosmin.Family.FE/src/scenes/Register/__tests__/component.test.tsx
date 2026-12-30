@@ -114,7 +114,9 @@ describe('Register', () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Passwords don't match.")).toBeInTheDocument();
     expect(
-      screen.getByText('Accept the terms of use and privacy policy to continue.'),
+      screen.getByText(
+        'To continue, agree to the terms of use and confirm that you have read the privacy policy.',
+      ),
     ).toBeInTheDocument();
   });
 

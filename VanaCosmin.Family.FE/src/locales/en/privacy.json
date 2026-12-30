@@ -1,0 +1,226 @@
+{
+  "lastChanged": "2026-12-30",
+  "intro": "Family Vault stores passwords and other private things. This page says what we can't read, what we can read, who else gets some of it, and how long it is kept.",
+  "sections": [
+    {
+      "id": "short",
+      "title": "In short",
+      "blocks": [
+        {
+          "list": [
+            "What you put in your vaults is encrypted on your device. We can't read it on the server, in its database or in its logs.",
+            "We can read some things about you: your email address, your name, who you share with, the names of your families, and when and from where you use the app.",
+            "We use this only to run the app and keep it safe. There are no ads, no analytics and no profiles, and we don't sell anything.",
+            "You can export your data and delete your account yourself, at any time."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "encrypted",
+      "title": "What we can't read",
+      "blocks": [
+        "The following is encrypted on your device before it is sent. The server only stores the encrypted form, which only you and the people you share with can open:",
+        {
+          "list": [
+            "everything inside an item: its title, username, password, web addresses, notes and other fields, and its earlier versions",
+            "the names of your vaults and folders",
+            "the people whose fingerprints you have compared",
+            "your private keys"
+          ]
+        },
+        "All of this depends on your master password, which never leaves your device. We can't look it up, reset it or open your vaults without it."
+      ]
+    },
+    {
+      "id": "readable",
+      "title": "What we can read, and why we need it",
+      "blocks": [
+        {
+          "table": {
+            "columns": ["What", "What it is for"],
+            "rows": [
+              [
+                "Your email address, the name you enter in Settings, and when you registered",
+                "To recognize you, to write to you, and so that people can share with you"
+              ],
+              [
+                "Your login password, only as a one-way code that can be compared but not turned back into the password",
+                "To check it when you sign in"
+              ],
+              [
+                "The names of families, and who is in which family and vault, with which rights, until when and invited by whom",
+                "To show each vault only to its members"
+              ],
+              [
+                "The email addresses of people you invite, also if they have no account",
+                "To send the invitation, and to show it only to the right person"
+              ],
+              [
+                "How many items and folders a vault has, how the folders are arranged, roughly how big each item is, and who added, changed or deleted it and when",
+                "To store your items, and to show the members of a vault who changed what"
+              ],
+              [
+                "Your favorites, and your lock and clipboard settings",
+                "To have them on all your devices"
+              ],
+              [
+                "The devices you sign in with: name, browser, IP address, and when each was used",
+                "To let you see your devices and sign them out, and to warn you about a new one"
+              ],
+              [
+                "The security log: who did what and when, with the IP address and browser. For example sign-ins, password changes, sharing and exports",
+                "To show you what happened in your account, and to find misuse"
+              ],
+              [
+                "The technical log: for each request the time, the web address, the IP address and the browser, and any errors",
+                "To find faults and attacks"
+              ]
+            ]
+          }
+        },
+        "The logs never contain passwords, keys or what is in your vaults."
+      ]
+    },
+    {
+      "id": "basis",
+      "title": "Why we may use this data",
+      "blocks": [
+        {
+          "list": [
+            "To provide what you signed up for (a contract with you): your account, vaults, families and settings, and the emails about them.",
+            "To keep the app safe (our legitimate interest): your devices, both logs, the limits on sign-in attempts, and the check for leaked passwords.",
+            "To deliver invitations (the legitimate interest of the person who invites): the email addresses of people who don't have an account."
+          ]
+        },
+        "You can't have an account without an email address and a login password. Your name is optional. We don't make automated decisions about you."
+      ]
+    },
+    {
+      "id": "recipients",
+      "title": "Who else gets some of your data",
+      "blocks": [
+        {
+          "table": {
+            "columns": ["Who", "What they get"],
+            "rows": [
+              [
+                "People in your vaults and families",
+                "Your name, your email address, your rights, and what you did there, such as changing an item. Never your IP address or your devices"
+              ],
+              [
+                "Anyone with an account here who enters your exact email address",
+                "That you have an account, and your name. They can't browse or search a list of people. Lookups are limited and recorded"
+              ],
+              [
+                "Brevo, the company that delivers our emails",
+                "Your email address and the text of each email. That can include names, family names, one-time links, and the IP address in a warning about a new device. Brevo can record when an email is opened and which links are used, and it keeps copies of the emails"
+              ],
+              [
+                "Have I Been Pwned, a service that lists leaked passwords",
+                "The first five characters of a one-way code of your login password, sent by our server when you choose a new one. That isn't enough to work out the password, and the service doesn't learn who you are"
+              ],
+              ["The companies that host the app", "See “Where your data is stored”"]
+            ]
+          }
+        },
+        "We give data to authorities only if the law requires it. We can only hand over what we can read ourselves."
+      ]
+    },
+    {
+      "id": "hosting",
+      "title": "Where your data is stored",
+      "blocks": [
+        "This part isn't finished. Before the app is used for real passwords, it will name the companies that host the app and its database, the countries they do it in, how long backups are kept, and how long Brevo keeps copies of emails.",
+        "Until then, please use Family Vault only to try it out."
+      ]
+    },
+    {
+      "id": "retention",
+      "title": "How long we keep it",
+      "blocks": [
+        {
+          "table": {
+            "columns": ["What", "How long"],
+            "rows": [
+              ["Your account, vaults and items", "Until you delete them"],
+              ["Items in the trash", "30 days"],
+              ["Earlier versions of an item", "The last 10"],
+              [
+                "An account whose email address was never confirmed",
+                "3 days. A code made from the email address stays for up to 5 days"
+              ],
+              [
+                "The devices you signed in with",
+                "Until 30 days after you sign out. Without signing out, you stay signed in until you haven't used the app for 14 days, and for 90 days at most"
+              ],
+              [
+                "The security log",
+                "12 months. The IP address, browser and device name in it are removed after 90 days"
+              ],
+              ["The technical log", "30 days"],
+              [
+                "Family invitations, with the invited email address",
+                "Until the family is deleted, or the invited person deletes their account. The link in the email works for 7 days"
+              ]
+            ]
+          }
+        },
+        "When you delete your account, your email address, name, keys, settings, devices and your own vault are deleted at once. What you added to vaults that other people still use stays there. The security log and those items keep an internal number for you, without your name, email address or IP address. The technical log is deleted after its 30 days."
+      ]
+    },
+    {
+      "id": "cookies",
+      "title": "Cookies",
+      "blocks": [
+        "We use two cookies. The app needs both to sign you in safely, and neither can follow you to other websites:",
+        {
+          "list": [
+            "fv_refresh keeps you signed in. It is deleted when you sign out. Otherwise it lasts until you haven't used the app for 14 days, and for 90 days at most.",
+            "fv_device recognizes this browser, so that you only get a warning about devices that are really new. It stays after you sign out, and lasts 120 days after you last signed in."
+          ]
+        },
+        "Your browser also keeps one number for each account that was used in it. The app uses it to notice when the server sends outdated data. It says nothing about you or your vaults."
+      ]
+    },
+    {
+      "id": "rights",
+      "title": "Your rights",
+      "blocks": [
+        "European data protection law (GDPR) gives you these rights:",
+        {
+          "list": [
+            "See your data: Settings shows your account, your devices and your activity. Write to us for the rest.",
+            "Correct it: change your name and email address in Settings, under Account.",
+            "Take it with you: go to Settings, then Export.",
+            "Delete it: go to Settings, then Delete account. If you have lost your master password, write to us and we'll delete the account for you. If other people still use a vault of yours, they first need time to copy what they need from it.",
+            "Object to how we use it, or ask us to limit that: write to us."
+          ]
+        },
+        "We answer within one month. If someone invited you and you don't have an account, you have the same rights.",
+        "You can also complain to the data protection authority of your country. In Romania this is ANSPDCP (dataprotection.ro)."
+      ]
+    },
+    {
+      "id": "limits",
+      "title": "What encryption can't prevent",
+      "blocks": [
+        {
+          "list": [
+            "Your browser loads the app from our server every time you open it. Whoever controls that server could send a changed app that records your master password. We can't read your vaults without doing that, but you do have to trust us not to.",
+            "People you share a vault with can copy what they see. Removing them later doesn't take that back.",
+            "Harmful software on your device can read whatever you read.",
+            "No independent expert has checked the encryption yet."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "changes",
+      "title": "Changes to this page",
+      "blocks": [
+        "The date at the top says when this page last changed. If a change matters to you, we'll email you before it applies."
+      ]
+    }
+  ]
+}

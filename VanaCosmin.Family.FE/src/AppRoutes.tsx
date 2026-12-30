@@ -37,6 +37,7 @@ import { Login } from './scenes/Login';
 import { NewFamily } from './scenes/NewFamily';
 import { NewVault } from './scenes/NewVault';
 import { Placeholder } from './scenes/Placeholder';
+import { PrivacyPolicy } from './scenes/PrivacyPolicy';
 import { PublicPlaceholder } from './scenes/PublicPlaceholder';
 import { Register } from './scenes/Register';
 import { RemovalReport } from './scenes/RemovalReport';
@@ -44,6 +45,7 @@ import { ResetPassword } from './scenes/ResetPassword';
 import { SecurityActivity } from './scenes/SecurityActivity';
 import { Settings } from './scenes/Settings';
 import { ShareItem } from './scenes/ShareItem';
+import { TermsOfUse } from './scenes/TermsOfUse';
 import { Trash } from './scenes/Trash';
 import { Unlock } from './scenes/Unlock';
 import { Vault } from './scenes/Vault';
@@ -302,6 +304,8 @@ export const AppRoutes = () => {
         <Route path="/confirm-email" element={<ConfirmEmail />} />
         <Route path="/forgot-master-password" element={<ForgotMasterPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/privacy" element={<PrivacyPolicy />} />
+        <Route path="/terms" element={<TermsOfUse />} />
       </Route>
 
       <Route element={<SignedInRoute leaveWhenUnlocked />}>

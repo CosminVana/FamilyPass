@@ -2,12 +2,14 @@ import i18next, { type Resource } from 'i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
 import { initReactI18next } from 'react-i18next';
 
+import privacyEn from './locales/en/privacy.json';
+import termsEn from './locales/en/terms.json';
 import translationEn from './locales/en/translation.json';
 
 type SupportedLanguages = 'en' | 'ro';
 
 const resources: Resource = {
-  en: { translation: translationEn },
+  en: { translation: translationEn, privacy: privacyEn, terms: termsEn },
 };
 
 export const i18n = i18next

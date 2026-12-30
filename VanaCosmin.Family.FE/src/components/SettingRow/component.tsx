@@ -1,4 +1,4 @@
-import { ChevronRightRounded } from '@mui/icons-material';
+import { ChevronRightRounded, OpenInNewRounded } from '@mui/icons-material';
 import { Box, ListItem, ListItemButton, Stack, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -9,11 +9,21 @@ type Props = {
   icon?: ReactNode;
   value?: ReactNode;
   to?: string;
+  newTab?: boolean;
   action?: ReactNode;
   danger?: boolean;
 };
 
-export const SettingRow = ({ title, description, icon, value, to, action, danger }: Props) => {
+export const SettingRow = ({
+  title,
+  description,
+  icon,
+  value,
+  to,
+  newTab,
+  action,
+  danger,
+}: Props) => {
   const body = (
     <>
       {icon && (
@@ -45,11 +55,13 @@ export const SettingRow = ({ title, description, icon, value, to, action, danger
   const rowSx = { minHeight: 64, gap: 1.75, px: 2, py: 1.5 };
 
   if (to) {
+    const target = newTab ? { target: '_blank', rel: 'noopener' } : {};
+    const Arrow = newTab ? OpenInNewRounded : ChevronRightRounded;
     return (
       <ListItem disablePadding>
-        <ListItemButton component={Link} to={to} sx={rowSx}>
+        <ListItemButton component={Link} to={to} {...target} sx={rowSx}>
           {body}
-          <ChevronRightRounded aria-hidden="true" sx={{ color: 'text.disabled' }} />
+          <Arrow aria-hidden="true" sx={{ color: 'text.disabled' }} />
         </ListItemButton>
       </ListItem>
     );
