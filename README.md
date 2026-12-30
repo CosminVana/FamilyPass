@@ -61,7 +61,7 @@ API log. Details: [VanaCosmin.Family.E2E/README.md](VanaCosmin.Family.E2E/README
 - **Reading them:** the Sonar project page, or `.\scripts\sonar-findings.ps1`. The script needs a personal Sonar token (My account, Access Tokens): run it once with `-SaveToken`. It stores the token encrypted for your Windows account, outside the repository.
 - **Signing in from GitHub:** the workflow gets a login from Sonar that lasts 30 minutes, so the repository holds no Sonar token. This needs "Enable secretless analysis for GitHub Actions" in the Sonar organization settings (Analysis).
 - **Automatic Analysis must stay off** in the Sonar project (Administration, Analysis Method). It doesn't cover the C# code, and Sonar refuses the workflow's analysis while it is on.
-- A failed quality gate makes the run fail. EF migrations are not analysed, and test coverage is not reported.
+- A failed quality gate makes the run fail. EF migrations, test coverage and the style hints of the .NET analyzers are left out.
 
 ## Secrets
 

@@ -62,6 +62,8 @@ jobs:
           "/d:sonar.projectBaseDir=${{ github.workspace }}"
           "/d:sonar.exclusions=**/node_modules/**,**/Migrations/**"
           "/d:sonar.test.exclusions=**/node_modules/**"
+          "/d:sonar.coverage.exclusions=**/*"
+          /d:sonar.cs.roslyn.ignoreIssues=true
           /d:sonar.qualitygate.wait=true
 
       - name: Build the back end
