@@ -182,4 +182,7 @@ export const {
   useUpdateFamilyMutation,
   useDeleteFamilyMutation,
   useLeaveFamilyMutation,
+  useLazyUserDeletionPreviewQuery,
+  useDeleteUserMutation,
+  useLazySettingChecksQuery,
 } = api;

@@ -74,7 +74,16 @@ export type {
   UpdateItemInput,
 } from './items';
 export { itemConflict, endpoints as itemEndpoints } from './items';
-export type { UserPublicKeysResponse } from './users';
+export type {
+  DeleteUserInput,
+  FamilyHandOverResponse,
+  NewFamilyOwner,
+  PersonResponse,
+  SettingChecksResponse,
+  UserDeletionPreviewResponse,
+  UserPublicKeysResponse,
+  VaultInUseResponse,
+} from './users';
 export { endpoints as userEndpoints } from './users';
 export type {
   ConfirmVaultMemberInput,

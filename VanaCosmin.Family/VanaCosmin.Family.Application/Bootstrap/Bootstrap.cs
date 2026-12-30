@@ -44,6 +44,7 @@ public static class ServiceBuilderExtensions
         services.AddScoped<UnconfirmedAccountRemover>();
         services.AddMemoryCache();
         services.AddScoped<SessionValidator>();
+        services.AddScoped<AccountEraser>();
 
         services.AddScoped<IMaintenanceJob, AuditLogRetentionJob>();
         services.AddScoped<IMaintenanceJob, AuditRequestInfoRetentionJob>();

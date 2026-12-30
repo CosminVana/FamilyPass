@@ -9,6 +9,7 @@ import { PublicRoute, SignedInRoute, UnlockedRoute } from './features/RouteGuard
 import { VaultDataLayout } from './features/VaultData';
 import { DEFAULT_RETURN_TO } from './hooks/useReturnTo';
 import { Account } from './scenes/Account';
+import { Administration } from './scenes/Administration';
 import { ChangeLoginPassword } from './scenes/ChangeLoginPassword';
 import { ChangeMasterPassword } from './scenes/ChangeMasterPassword';
 import { CheckInbox, ConfirmEmail } from './scenes/ConfirmEmail';
@@ -238,6 +239,13 @@ const UNLOCKED_SCREENS: Screen[] = [
     title: 'screenDeleteAccount',
     backTo: '/settings',
     element: <DeleteAccount />,
+  },
+  {
+    path: '/settings/administration',
+    screen: 'P10',
+    title: 'screenAdministration',
+    backTo: '/settings',
+    element: <Administration />,
   },
 ];
 

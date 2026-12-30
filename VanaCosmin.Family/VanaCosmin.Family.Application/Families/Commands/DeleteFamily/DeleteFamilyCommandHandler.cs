@@ -37,13 +37,7 @@ public class DeleteFamilyCommandHandler(
         if (family is null)
             return null;
 
-        var invitations = await applicationDbContext.FamilyInvitations
-            .Where(i => i.FamilyId == request.FamilyId)
-            .ToListAsync(cancellationToken);
-        applicationDbContext.FamilyInvitations.RemoveRange(invitations);
-        applicationDbContext.FamilyMembers.RemoveRange(family.Members);
-        applicationDbContext.Families.Remove(family);
-        await auditService.LogAsync(AuditAction.FamilyDeleted, AuditTargetType.Family, request.FamilyId, null, userId, cancellationToken);
+        await FamilyRemoval.ApplyAsync(applicationDbContext, auditService, family, AuditAction.FamilyDeleted, userId, cancellationToken);
         try
         {
             await applicationDbContext.SaveChangesAsync(cancellationToken);

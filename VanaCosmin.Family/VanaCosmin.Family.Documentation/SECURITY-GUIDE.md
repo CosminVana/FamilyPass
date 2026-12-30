@@ -697,7 +697,7 @@ What that means in practice:
 - Without the master password there is no auth key, so the user can **no longer change anything**: they cannot edit, delete or leave vaults, change keys, administer families or delete the account (7.15).
 - **Personal vault:** stays in the database as unreadable ciphertext.
 - **Shared and family vaults:** the other members keep their own copies of the key, so the vaults survive for them. Managers remove the user like any other member (7.7), except from a shared vault the user owns: its owner can't be removed (3.4), so the others move its items to a new vault. If the user was the **only `Manage` member**, nobody can manage that vault any more: members keep reading (and editing, with `Edit`) and can copy items into another vault. To avoid this, the client nudges managers of shared and family vaults to have **at least two `Manage` members**.
-- The user can start over only with a **new account under a different email**. The old account can't be deleted through the API (section 10 says what the operator can do).
+- The user can start over with a **new account**: under a different email, or under the same one after the administrator has deleted the old account (7.15).
 
 Make this very clear at registration (7.1 step 3) and on the unlock screen ("Forgot your master password? It cannot be recovered.").
 
@@ -707,7 +707,7 @@ Separate passwords per vault would multiply the offline-guessable secrets in the
 
 ### 7.15 Account deletion
 
-**An account cannot be deleted while any vault exists for that user.** The API enforces it: `DELETE /account` returns 409 (listing the vaults) while the user owns a vault (`OwnerUserId`) or has any `VaultMember` row. Removing a vault or a membership is a vault change, so it needs the master password (auth key, 7.16). Consequently a user who has lost the master password can never delete their account (7.13).
+**An account cannot be deleted while any vault exists for that user.** The API enforces it: `DELETE /account` returns 409 (listing the vaults) while the user owns a vault (`OwnerUserId`) or has any `VaultMember` row. Removing a vault or a membership is a vault change, so it needs the master password (auth key, 7.16). Consequently a user who has lost the master password can't delete their account themselves (7.13). The administrator can, see below.
 
 1. 🔒 While unlocked, the user (guided by the client's checklist, one step at a time):
    - hands over the shared vaults they own to another manager (7.7), or deletes them;
@@ -720,6 +720,18 @@ Separate passwords per vault would multiply the offline-guessable secrets in the
 3. API checks again, inside the transaction, that no vault or membership exists (409 with the list otherwise), then deletes, in one transaction: `FamilyMember` rows, `UserKeys`, `UserItemPreferences`, refresh tokens, the Identity user. Audit log entries keep the user ID but no personal data. The client ends the session.
 4. **If step 2.3 fails** and the app locks before a retry, the next unlock finds no personal vault and offers to finish the deletion (7.2). No operator help is needed.
 5. Purge from backups per the backup retention policy, and document that policy (`deploy/README.md`: 35 days).
+
+**Deletion by the administrator.** For someone who lost the master password, a global administrator (8.1) can delete the account: `GET /users/deletion-preview` shows what would happen, `DELETE /users/{userId}` does it.
+
+- **It needs both of the administrator's passwords:** the login password again (step-up) and the master password (auth key, 7.16). The role is read from the database on every call, not from the token.
+- **The administrator must first confirm by phone or in person** that the request comes from that person. The API can't check this. An email isn't enough: whoever can read someone's email could have their vaults deleted.
+- **Nothing that another person still uses is destroyed.** The API answers 409 and changes nothing while someone else has active, unexpired access to a shared vault the person owns, or to a family vault where the person is the only permanent manager. These people first copy what they need and leave.
+- **Vaults that only this person can open are deleted:** the personal vault, and the vaults above without other active members. So is a family without other accepted members.
+- **A family with other members gets a new owner**, whom the administrator chooses among them.
+- **Every other vault is left** as in a normal removal (7.7): its managers are told, and their devices give it a new key.
+- Everything runs in one transaction, with the same clean-up as step 3. The person gets an email. The audit entry (`AccountDeletedByAdministrator`) names the administrator.
+
+This lets the administrator delete any account, but not read one.
 
 ### 7.16 Proving knowledge of the master password (auth key)
 
@@ -754,7 +766,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - Validate **references**: an item's folder and a folder's parent belong to the same vault, folders have no cycles, client-generated IDs are new (409 otherwise).
 - **Verify the Ed25519 signatures** it can (self-signatures at registration and key rotation, grant signatures when a member is confirmed) and reject invalid ones. This is a sanity check against buggy clients; clients do their own verification.
 - Use **optimistic concurrency** (`rowversion`) for items, vaults and user keys.
-- Require **step-up authentication** (login password re-entered, e.g. ≤ 5 minutes ago, as a claim in the token) for: master password change, key rotation, account email change, account deletion, family ownership transfer.
+- Require **step-up authentication** (login password re-entered, e.g. ≤ 5 minutes ago, as a claim in the token) for: master password change, key rotation, account email change, account deletion (one's own, or someone else's as the administrator), family ownership transfer.
 - There is **no MFA** (deliberate). Compensate on the login: minimum length 12 and a breached-password check, Identity lockout, rate limiting, confirmed email, and a notification on every new-device login.
 - **Recognize a device by a secret, not by its description:** a successful sign-in leaves a random code in an `HttpOnly; Secure; SameSite=Strict` cookie, and the server stores only its hash together with the user ID. A sign-in without a known code is announced. The browser's name and the device name come from the client and are only shown. A device whose session is ended from elsewhere is forgotten, so it is announced again.
 - **End sessions completely:** signing out ends the whole session, also with a token that was already replaced or during a refresh. Whatever ends a session clears its entry in the `SessionValidator` cache, so access tokens stop working at once. A session ends at most 90 days after its sign-in, however much it is used.
@@ -764,7 +776,8 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - Let requests that hash a password **wait in a short queue without holding a thread** (`[HashesPassword]`, `PasswordHashingQueueMiddleware`), and answer `429` when it is full. The body is received first, so a slow sender can't keep a place.
 - **Check large requests before reading them:** a request that may be larger than 1 MiB, by its stated length or else by its endpoint's limit, gets one of 2 places, one per user, and up to 10 requests wait for one; the rest get `429`. The auth key is checked before the body is read. A request that takes longer than 5 minutes is cut off, so a slow sender can't keep a place. This applies to every endpoint without extra code (`LargeRequestMiddleware`, `RequestLimitsConfig`).
 - **Limit emails per user:** a command that sends email carries `[SendsEmail]`: 5 email changes, 30 invitations (vault and family together) and 60 of each other action an hour. After 200 emails in a day, invitations and email changes are refused until midnight UTC and the operator is told. Security emails, confirmations and password resets are never held back. The counters are in the database (`EmailCounters`), so a restart doesn't reset them. They are deleted by the daily maintenance job after they end. Emails are counted by the background outbox, not during the request, so the response time doesn't show whether an email was sent.
-- **Let the operator confirm the settings** before people join: `GET /setting-checks` names every setting that isn't safe, and shows the address the API sees for the caller. It never returns secrets. Only the role `GlobalAdministrator` may call it. That role is given in the database, never by the app, and it opens nothing else: no vaults, families or accounts.
+- **Let the operator confirm the settings** before people join: `GET /setting-checks` names every setting that isn't safe, and shows the address the API sees for the caller. It never returns secrets. Only the role `GlobalAdministrator` may call it.
+- **Keep the administrator's role small:** `GlobalAdministrator` is given in the database, never by the app. It opens two things: the setting checks, and deleting the account of someone who lost the master password (7.15). It gives no keys, no vault contents and no other access to vaults, families or accounts. Looking up an account to delete shows the names and email addresses of the people in its families and affected vaults, and is audited as `UserLookup`.
 - **Never log** request/response bodies of `/auth/*`, `/account/keys/*`, `/vaults/*/items` or `/vaults/*/rotate`, nor tokens, or the `Authorization` and `X-Auth-Key` headers.
 - **Let no browser keep an answer:** every API response carries `Cache-Control: no-store`, so names, emails and ciphertext don't stay in the browser's cache. The API serves no pages and has a CSP of its own that allows nothing (`default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`).
 - **Delete what isn't needed any more:** the daily maintenance job removes IP address, user agent and device name from audit entries after 90 days, audit entries after 12 months, and the rows of the technical log (`Logs` table) after 30 days. Logs kept outside the database need a retention period of their own.
@@ -815,7 +828,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 | Comparing fingerprints | Required before adding anyone to a vault, whatever the permission. Not required to change a key (7.6, 7.7) |
 | Secret Key on each device, needed with the master password | No: people would have to keep it safe, and could lose it. The server key protects a stolen database instead (5.7) |
 | Clients | A website now, a mobile app later. No desktop app or browser extension |
-| Lost master password | No recovery of any kind (7.13). Such an account can't be deleted in the app; the operator can remove it with `deploy/sql/04-delete-locked-account.sql`, a dry run by default |
+| Lost master password | No recovery of any kind (7.13). The administrator can delete such an account, but nothing that others still use (7.15) |
 | MFA | None. The login password only gives read access to ciphertext; every change needs the auth key (7.16) |
 | Family names | Readable by the server |
 | Item history | 10 revisions per item |

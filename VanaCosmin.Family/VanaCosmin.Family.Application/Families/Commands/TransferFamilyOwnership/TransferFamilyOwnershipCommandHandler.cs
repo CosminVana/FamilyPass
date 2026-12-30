@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using VanaCosmin.Family.Application.Families.Dto;
 using VanaCosmin.Family.Application.Families.Services;
 using VanaCosmin.Family.Application.Mediator.CQRS;
-using VanaCosmin.Family.Application.Shared.Audit;
 using VanaCosmin.Family.Application.Shared.Email;
 using VanaCosmin.Family.Application.Shared.Services;
 using VanaCosmin.Family.Application.Shared.Services.Interfaces;
@@ -37,19 +36,12 @@ public class TransferFamilyOwnershipCommandHandler(
             return CommandResponse.Failed([new ValidationFailure(nameof(TransferFamilyOwnershipDto.NewOwnerId), FamilyErrors.NewOwner)]);
 
         await using var transaction = await applicationDbContext.BeginTransactionAsync(cancellationToken);
-        owner.Role = FamilyRole.Admin;
-        await applicationDbContext.SaveChangesAsync(cancellationToken);
-        next.Role = FamilyRole.Owner;
-        await auditService.LogAsync(AuditAction.FamilyOwnershipTransferred, AuditTargetType.Family, request.FamilyId,
-            new FamilyMemberAuditDetails(newOwnerId, nameof(FamilyRole.Owner)), userId, cancellationToken);
-        await applicationDbContext.SaveChangesAsync(cancellationToken);
+        await FamilyOwnershipTransfer.ApplyAsync(applicationDbContext, auditService, emailService, owner, next,
+            AuditAction.FamilyOwnershipTransferred, userId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        var familyName = owner.Family.Name;
         if (owner.User.Email is { } oldEmail)
-            emailService.Enqueue(EmailTemplates.FamilyOwnershipGiven(oldEmail, familyName, next.User.DisplayName ?? next.User.Email ?? "Another member"));
-        if (next.User.Email is { } newEmail)
-            emailService.Enqueue(EmailTemplates.FamilyOwnershipReceived(newEmail, familyName));
+            emailService.Enqueue(EmailTemplates.FamilyOwnershipGiven(oldEmail, owner.Family.Name, next.User.DisplayName ?? next.User.Email ?? "Another member"));
         return CommandResponse.Ok();
     }
 }

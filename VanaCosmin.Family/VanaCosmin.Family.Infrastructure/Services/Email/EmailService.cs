@@ -11,6 +11,8 @@ public class EmailService(IEmailOutbox outbox) : IEmailService
 
     public void Enqueue(EmailMessage message) => _queue.Add(message);
 
+    public void DiscardQueued() => _queue.Clear();
+
     public async Task SendQueuedAsync(CancellationToken cancellationToken)
     {
         var messages = _queue.ToArray();

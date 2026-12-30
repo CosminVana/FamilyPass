@@ -86,6 +86,11 @@ public static class EmailTemplates
         $"Your Family Vault account, its keys and its personal data were deleted on {Format(deletedAtUtc)}. You can register again with this address at any time.",
         footer: "If you didn't do this, someone had your login password and your master password. Contact the family member who runs this server.");
 
+    public static EmailMessage AccountDeletedByAdministrator(string to, DateTime deletedAtUtc) => Build(to,
+        "Your account was deleted",
+        $"The administrator of this Family Vault server deleted your account, its keys and its personal data on {Format(deletedAtUtc)}. You can register again with this address at any time.",
+        footer: "This is done when someone asks for it because they can no longer open their account. If you didn't ask for it, contact the person who runs this server.");
+
     public static EmailMessage AccountKeysRotated(string to, DateTime rotatedAtUtc) => Build(to,
         "Your encryption keys were replaced",
         $"All encryption keys of your account were replaced on {Format(rotatedAtUtc)}. Other devices were signed out.",

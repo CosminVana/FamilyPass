@@ -1,4 +1,5 @@
 import {
+  AdminPanelSettingsRounded,
   ContentPasteOffRounded,
   DeleteForeverRounded,
   DevicesRounded,
@@ -14,6 +15,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SettingRow } from '~/components/SettingRow';
+import { isGlobalAdministrator } from '~/features/Administration';
 import { AppPage } from '~/features/AppShell';
 import { SignOutButton } from '~/features/SignOutButton';
 import { AUTO_LOCK_OPTIONS, CLIPBOARD_OPTIONS, withCurrent } from '~/hooks/useAccount';
@@ -21,6 +23,7 @@ import { usePreferences } from '~/hooks/usePreferences';
 import {
   type PreferencesResponse,
   useAccountDetailsQuery,
+  useAccountQuery,
   useSessionsSummaryQuery,
   useUpdatePreferencesMutation,
 } from '~/store';
@@ -54,6 +57,7 @@ export const Settings = () => {
   const { t } = useTranslation();
   const { data: summary } = useSessionsSummaryQuery();
   const { data: account } = useAccountDetailsQuery();
+  const { data: signedIn } = useAccountQuery();
   const preferences = usePreferences();
   const [updatePreferences, { isLoading: saving }] = useUpdatePreferencesMutation();
   const [failed, setFailed] = useState(false);
@@ -169,6 +173,17 @@ export const Settings = () => {
             description={t('settingsDeleteAccountDescription')}
           />
         </Group>
+
+        {isGlobalAdministrator(signedIn) && (
+          <Group id="settings-administration" title={t('settingsGroupAdministration')}>
+            <SettingRow
+              to="/settings/administration"
+              icon={<AdminPanelSettingsRounded />}
+              title={t('screenAdministration')}
+              description={t('settingsAdministrationDescription')}
+            />
+          </Group>
+        )}
 
         <Box>
           <SignOutButton />

@@ -102,30 +102,26 @@ dotnet user-secrets set "ServerKeyConfig:Key" ([Convert]::ToBase64String([Securi
 - **Never change it while there are accounts.** The API refuses to start with a key that doesn't match the database.
 - **To move to Key Vault,** store the *same* base64 value as the secret, give the API's identity the "Key Vault Secrets User" role, then set `ServerKeyConfig:KeyVaultUri`. The API signs in to Azure with `DefaultAzureCredential` (managed identity when deployed, `az login` locally). It reads the secret once, at start-up, and doesn't start if it can't.
 
-## Checking the settings
+## The administrator
 
-`GET /setting-checks` tells a global administrator whether every setting is safe, for example before people join. It only
-reports: the API also runs with an unsafe setting, except for those that stop it from starting (see `ProductionSettings.cs`).
+A global administrator gets **Settings → Administration** in the app, with two things:
 
-1. Make your account a global administrator. The app can't do this itself; run it on the database:
-   ```sql
-   INSERT INTO AspNetUserRoles (UserId, RoleId)
-   SELECT u.Id, r.Id FROM AspNetUsers u CROSS JOIN AspNetRoles r
-   WHERE u.NormalizedEmail = UPPER(N'you@example.com') AND r.Name = N'GlobalAdministrator';
-   ```
-2. Call the endpoint. In Development, use Swagger: sign in with `POST /auth/login`, put the `accessToken` in **Authorize**, then
-   run `GET /setting-checks`. Elsewhere, use PowerShell:
-   ```powershell
-   $api = 'https://app.example.com/api'
-   $me = Get-Credential
-   $body = @{ email = $me.UserName; password = $me.GetNetworkCredential().Password } | ConvertTo-Json
-   $login = Invoke-RestMethod "$api/auth/login" -Method Post -ContentType 'application/json' -Body $body -SessionVariable web
-   Invoke-RestMethod "$api/setting-checks" -Headers @{ Authorization = "Bearer $($login.accessToken)" } | ConvertTo-Json -Depth 4
-   Invoke-RestMethod "$api/auth/logout" -Method Post -WebSession $web -Headers @{ 'X-Requested-With' = 'XMLHttpRequest' }
-   ```
+- **Check the settings:** whether every setting is safe, for example before people join. It only reports: the API also runs
+  with an unsafe setting, except for those that stop it from starting (see `ProductionSettings.cs`). In Development some
+  checks always fail, such as the environment and the address. Elsewhere the address must be your own public one.
+  `GET /setting-checks` returns the same as JSON.
+- **Delete someone's account**, when they lost their master password. It asks for your login password, never deletes anything
+  that others still use, and tells the person by email. First confirm by phone or in person that they asked for it.
 
-`safe` must be `true`, and `yourAddress` must be your own public address. In Development some checks always fail, such as the
-environment and the address.
+The app can't make anyone an administrator. Run this on the database, then sign out and in again:
+
+```sql
+INSERT INTO AspNetUserRoles (UserId, RoleId)
+SELECT u.Id, r.Id FROM AspNetUsers u CROSS JOIN AspNetRoles r
+WHERE u.NormalizedEmail = UPPER(N'you@example.com') AND r.Name = N'GlobalAdministrator';
+```
+
+Give the role to as few accounts as possible, with long passwords: it can delete any account, though it can't read one.
 
 ## Other security-relevant configuration
 

@@ -132,6 +132,7 @@ flowchart TD
 | See what happened | [security and family activity](#security-activity-and-family-activity) |
 | Change my passwords or keys | [login password](#login-password-reuse-change-and-reset), [master password](#change-master-password-and-kdf-upgrade), [account key rotation](#encryption-keys-and-full-account-key-rotation), [email change](#settings-and-account-email-change) |
 | Take my data out, or leave | [export](#export), [delete account](#delete-account) |
+| Delete someone's account as the administrator | [administration](#administration) |
 | Run it for real | [release hardening](#release-hardening-and-run-guide) (with `deploy/README.md`, kept locally), [end-to-end tests](#end-to-end-smoke-tests) |
 
 ## Feature by feature
@@ -205,7 +206,7 @@ Nothing to do as a user. This is the plumbing. Later features use it to email yo
 
 #### How it works behind
 - **Email:**
-  - Handlers queue messages with `IEmailService.Enqueue`. `CommandEmailDispatchBehavior` releases the queue only after the handler has returned, that is after `SaveChangesAsync`. If the handler throws, nothing is sent.
+  - Handlers queue messages with `IEmailService.Enqueue`. `CommandEmailDispatchBehavior` releases the queue only after the handler has returned, that is after `SaveChangesAsync`. If the handler throws, nothing is sent. A handler that undoes its change without throwing calls `DiscardQueued`.
   - Released messages go to `BackgroundEmailOutbox`, an in-memory queue that one background service sends from. The request doesn't wait for SMTP, so the response time doesn't show whether an email was sent (for example by forgot-password, which emails only existing accounts). On shutdown the outbox gets 10 seconds to send what is still waiting.
   - A failed send is logged with the subject only, never the body, and doesn't fail the request.
   - Transports: SMTP in production (Brevo, `smtp-relay.brevo.com:587` with STARTTLS; sender, user name and password are set by the operator), and a pickup folder of `.eml` files in Development.
@@ -570,7 +571,7 @@ Nothing to do as a user. Every change you make (items, folders, vaults, settings
 #### How it works behind
 - **API:** `POST /auth/step-up { password }` (signed-in session required, auth-key exempt). It checks the login password with Identity and returns a **new access token for the same session** with a `step_up_at` claim (Unix seconds). A wrong password counts toward Identity lockout (5 attempts, 15 minutes); a locked account is refused before the password is checked, so it can't be used as a guessing oracle.
 - **Server check:** commands marked `[RequiresStepUp]` go through `CommandStepUpBehavior` (after current user, before the auth-key check). No claim, or a claim older than `JwtConfig:StepUpMinutes` (default 5, allowed 1–15) → 403 with error key `StepUpRequired`. A claim from the future is accepted only within 30 s of clock skew. The claim is inside the signed JWT, so the client can't forge it.
-- **Marked commands today:** `ChangeMasterPasswordCommand`, `RotateAccountKeysCommand`, `RequestEmailChangeCommand`, `DeleteAccountCommand`, `TransferFamilyOwnershipCommand`. `StepUpCoverageTests` fails if one of them loses the marker.
+- **Marked commands today:** `ChangeMasterPasswordCommand`, `RotateAccountKeysCommand`, `RequestEmailChangeCommand`, `DeleteAccountCommand`, `DeleteUserCommand`, `TransferFamilyOwnershipCommand`. `StepUpCoverageTests` fails if one of them loses the marker.
 - **Step-up does not replace the auth key:** those actions still need `X-Auth-Key`. Step-up is exempt from the auth key because it changes no data; requiring it would only block step-up while locked.
 - **Client:** `useStepUp().requireStepUp()` decodes the token's `step_up_at` and skips the dialog while it is fresh (UX only; the API re-checks). The base query also catches a `StepUpRequired` 403, opens the dialog and retries the request once. Only one dialog runs at a time.
 - **Design detail:** a token obtained through `/auth/refresh` does not carry the claim. If the 10-minute access token is refreshed inside the window, the user is asked again.
@@ -1144,7 +1145,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
    - **Locking:** Lock after, Clear clipboard after.
    - **Your data:** Export, Delete account.
 
-   A **Sign out** button sits at the bottom.
+   A global administrator also sees **This server**, with [Administration](#administration). A **Sign out** button sits at the bottom.
 2. **Devices and sessions** shows an orange **Check** chip when another device signed in for the first time in the last 7 days.
 3. **Lock after** (1, 5, 15, 30, 60 or 240 minutes) and **Clear clipboard after** (10 seconds to 5 minutes) save as soon as you choose a value.
 4. Open **Account** (`/settings/account`).
@@ -1309,7 +1310,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
    - **Delete My vault:** done by the final button. A link offers an export first.
 3. Under **Then confirm**, type your email and tick **I understand this can't be undone**. Click **Delete account**.
 4. Enter your login password in "Confirm it's you". The app deletes My vault, then the account. You land on the sign-in page with "Your account was deleted."
-5. If you've lost your master password, you can't unlock, so you can't use this page. The operator procedure in `deploy/README.md` covers that case.
+5. If you've lost your master password, you can't unlock, so you can't use this page. Ask the person who runs the server: they can [delete the account](#administration).
 
 #### How it works behind
 - **API:** `GET /account/deletion-blockers` lists:
@@ -1342,6 +1343,41 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Re-registration:** the same email can register again afterwards.
 - **Backups:** deleted data leaves backups within the 35-day retention (deploy/README.md section 4). Restoring a backup brings deleted accounts back, so the operator must delete them again.
 - **Edge case (inferred from the code, not tested):** if My vault was deleted but `DELETE /account` then fails and the app locks before a retry, the account can no longer be unlocked.
+
+### Administration
+*Screens: P10 · SECURITY-GUIDE.md: 7.13, 7.15, 8.1*
+
+#### How to use
+1. Only a **global administrator** sees **Settings → This server → Administration** (`/settings/administration`). The root README ("The administrator") says how to make an account one.
+2. **Delete someone's account**, for a person who lost their master password:
+   1. Confirm by phone or in person that the request really comes from them.
+   2. Type their email and click **Look up**. The page lists what would be deleted and what they would leave.
+   3. If other people still use a vault that would go with the account, the page names them and there is no delete button. Ask them to copy what they need to another vault and leave this one, then look up the account again.
+   4. For each family they own that has other members, choose the new owner.
+   5. Tick **I checked by phone or in person…**, click **Delete account** and confirm. Enter your login password in "Confirm it's you".
+   6. They get an email and can register again with the same address.
+3. **Settings of this server:** click **Check the settings** before you ask others to join, and after you change one. The page lists every setting that isn't safe, and the address the server sees you at. It should be your own public address.
+
+#### How it works behind
+- **API**, both for the role `GlobalAdministrator` only (401 signed out, 403 for everyone else):
+  - `GET /users/deletion-preview?email=`: what `DELETE` would do. It has the rate limit of user lookups and is audited as `UserLookup`. 404 for an unknown email.
+  - `DELETE /users/{userId} { newFamilyOwners: [{ familyId, newOwnerId }] }`: step-up and the auth key are required. 204, or 400 for the administrator's own account, 404 for an unknown one, 409 if something is in the way or changed since the preview.
+- **The role** is in the access token, which the endpoint checks, and is read again from the database by the handler. So taking it away works at once.
+- **What happens to the vaults and families** (`UserDeletionPlan`, used by both endpoints):
+
+  | The person… | What happens |
+  |---|---|
+  | has a personal vault | Deleted |
+  | owns a shared vault, or is the only permanent manager of a family vault | Deleted if nobody else has active, unexpired access; otherwise 409 |
+  | is in any other vault | Leaves it like a removed member: `RotationPending`, favorites removed, its managers get an email |
+  | has an unanswered vault invitation | It is cancelled, without a new key |
+  | owns a family with other accepted members | The chosen member becomes the owner and gets an email |
+  | owns a family without other accepted members | Deleted with its vaults and invitations |
+  | is in any other family | Leaves it |
+
+- **One transaction:** the plan is made inside it. A vault or membership that changes at the same moment makes a row version or a foreign key fail. Then everything is undone, the queued emails are discarded, and the answer is 409. The new owners must match the families that need one exactly, so a family that lost its last other member meanwhile isn't deleted unseen.
+- **The account itself:** `AccountEraser` does the same clean-up as for [Delete account](#delete-account). The person gets the email `AccountDeletedByAdministrator`.
+- **Audit:** every step names the administrator as the actor. `AccountDeletedByAdministrator` (60) keeps the administrator's IP address like their other entries, and is shown in their Security activity.
 
 ### End-to-end smoke tests
 *Screens: all · SECURITY-GUIDE.md: 2, 7*
@@ -1387,8 +1423,8 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 3. Configure the API through environment variables (connection string, JWT secret, CORS origin, front-end URL, `AllowedHosts`, SMTP). The API refuses to start in Production with an unsafe setting and names each one.
 4. Build the web app (`npm ci`, `npm run build`). Publish it with the security headers of `deploy/env1/cloudflare/_headers`.
 5. Point the host's health check at `GET /api/health`. It returns `Healthy` (200) or `Unhealthy` (503).
-6. For a user who lost the master password: confirm their identity out of band, run `04-delete-locked-account.sql` as a dry run, then for real.
-7. Before people join, call `GET /api/setting-checks` as a global administrator (root README, "Checking the settings"). Every check must be safe.
+6. For a user who lost the master password: confirm their identity by phone or in person, then delete the account in **Settings → Administration** ([Administration](#administration)).
+7. Before people join, check the settings in **Settings → Administration**. Every check must be safe.
 8. Before real data, work through the release checks in `deploy/README.md`.
 
 #### How it works behind
@@ -1412,8 +1448,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Backups and purge:**
   - deleted data leaves backups within 35 days;
   - audit rows are kept 12 months, their IP address, user agent and device name 90 days, technical logs and trashed items 30 days;
-  - restoring a backup brings deleted accounts back, and the README gives the SQL to find and re-delete them (`AuditLogs.Action = 57`).
-- **Lost-master-password script:** deletes the account, its personal vault, the shared vaults it owns, and any family (with its vaults) where the person is the only member. It refuses while the person owns a family that has other members. Audit entries are anonymized as in a normal account deletion, and an `AccountDeleted` entry without an actor is written. Transferring family ownership is a manual SQL step.
+  - restoring a backup brings deleted accounts back. `deploy/README.md` gives the SQL to find them (`AuditLogs.Action` 57 and 60), and the administrator deletes them again.
 - **Open, blocking real data:**
   - independent cryptographic review;
   - full test run (browser and E2E);

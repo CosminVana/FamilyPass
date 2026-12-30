@@ -6,5 +6,7 @@ public interface IEmailService
 {
     void Enqueue(EmailMessage message);
 
+    void DiscardQueued();
+
     Task SendQueuedAsync(CancellationToken cancellationToken);
 }

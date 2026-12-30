@@ -51,6 +51,20 @@ public sealed class EmailServiceTests : IDisposable
     }
 
     [TestMethod]
+    public async Task Discarded_messages_are_never_sent()
+    {
+        var service = new EmailService(_outbox);
+        service.Enqueue(First);
+        service.DiscardQueued();
+        service.Enqueue(Second);
+
+        await service.SendQueuedAsync(CancellationToken.None);
+
+        await _outbox.DidNotReceive().PostAsync(First, Arg.Any<CancellationToken>());
+        await _outbox.Received(1).PostAsync(Second, Arg.Any<CancellationToken>());
+    }
+
+    [TestMethod]
     [DataRow("operator@example.com", 1)]
     [DataRow("", 0)]
     public async Task The_operator_is_told_once_when_the_daily_limit_is_reached_and_emails_still_go_out(string alertAddress, int alerts)

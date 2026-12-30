@@ -53,6 +53,7 @@ const WARNING_ACTIONS = new Set([
   'EmailChanged',
   'VaultMemberRemoved',
   'FamilyMemberRemoved',
+  'AccountDeletedByAdministrator',
 ]);
 const SUCCESS_ACTIONS = new Set([
   'SignedIn',

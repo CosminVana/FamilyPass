@@ -229,8 +229,9 @@ public sealed class AccountDeletionTests : IDisposable
         requestInfo.IpAddress.Returns("10.0.0.9");
         requestInfo.UserAgent.Returns("Browser");
         var audit = new AuditService(_context, requestInfo, Substitute.For<ICurrentUserService>(), _time);
-        return new DeleteAccountCommandHandler(_context, UserManagerFactory.Create(_context), audit, _email,
-                validator ?? new SessionValidator(_context, _cache, _time), _time)
+        var users = UserManagerFactory.Create(_context);
+        var eraser = new AccountEraser(_context, users, audit, validator ?? new SessionValidator(_context, _cache, _time));
+        return new DeleteAccountCommandHandler(_context, users, audit, _email, eraser, _time)
             .Handle(command, CancellationToken.None);
     }
 

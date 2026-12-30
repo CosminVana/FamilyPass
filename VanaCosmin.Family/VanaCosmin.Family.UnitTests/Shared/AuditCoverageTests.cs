@@ -65,6 +65,11 @@ public sealed partial class AuditCoverageTests
         ["UpdateVaultMemberCommand"] = ["VaultMemberUpdated"],
         ["UpdateVaultRosterCommand"] = ["VaultRosterUpdated"],
         ["UpdateVaultMetadataCommand"] = ["VaultUpdated"],
+        ["DeleteUserCommand"] =
+        [
+            "AccountDeletedByAdministrator", "FamilyDeleted", "FamilyMemberRemoved", "FamilyOwnershipTransferred",
+            "VaultDeleted", "VaultInvitationCancelled", "VaultMemberRemoved",
+        ],
     };
 
     [GeneratedRegex(@"AuditAction\.([A-Za-z]+)")]
