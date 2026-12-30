@@ -76,6 +76,7 @@ app.UseMiddleware<PasswordHashingQueueMiddleware>();
 
 app.MapControllers();
 app.MapHealth();
+app.MapSettingChecks();
 
 await app.RunAsync();
 

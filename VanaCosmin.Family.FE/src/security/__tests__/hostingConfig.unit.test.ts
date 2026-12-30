@@ -4,22 +4,21 @@ import securityGuide from '../../../../VanaCosmin.Family/VanaCosmin.Family.Docum
 import npmrc from '../../../.npmrc?raw';
 import { PRODUCTION_CSP, SECURITY_HEADERS } from '../csp';
 
-const nginxFiles = import.meta.glob<string>('../../../../deploy/nginx/*.conf', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-});
-const nginxSite = nginxFiles['../../../../deploy/nginx/family-vault.conf'] ?? '';
-const nginxHeaders = nginxFiles['../../../../deploy/nginx/family-vault-headers.conf'] ?? '';
-const hasNginxConfig = Object.keys(nginxFiles).length > 0;
+const hostingFiles = import.meta.glob<string>(
+  [
+    '../../../../deploy/env1/cloudflare/_headers',
+    '../../../../deploy/env1/cloudflare/wrangler.jsonc',
+    '../../../../deploy/env1/app-settings.example.json',
+  ],
+  { query: '?raw', import: 'default', eager: true },
+);
+const hostingFile = (name: string) => hostingFiles[`../../../../deploy/env1/${name}`] ?? '';
+const hasHostingConfig = Object.keys(hostingFiles).length > 0;
 
-const headers = (config: string) =>
-  new Map(
-    [...config.matchAll(/^\s*add_header\s+([\w-]+)\s+"([^"]*)"\s+always;/gm)].map((m) => [
-      m[1],
-      m[2],
-    ]),
-  );
+const headersOfEveryPage = (config: string) => {
+  const block = /^\/\*\r?\n((?:[ \t]+\S.*\r?\n?)+)/m.exec(config)?.[1] ?? '';
+  return new Map([...block.matchAll(/^\s+([\w-]+):\s*(.*?)\s*$/gm)].map((m) => [m[1], m[2]]));
+};
 
 describe('production config', () => {
   it('documents the CSP the app is built and tested against', () => {
@@ -37,8 +36,8 @@ describe('production config', () => {
   });
 });
 
-describe.runIf(hasNginxConfig)('nginx hosting config', () => {
-  const sent = headers(nginxHeaders);
+describe.runIf(hasHostingConfig)('hosting config', () => {
+  const sent = headersOfEveryPage(hostingFile('cloudflare/_headers'));
 
   it('sends the CSP the app is built and tested against', () => {
     expect(sent.get('Content-Security-Policy')).toBe(PRODUCTION_CSP);
@@ -49,14 +48,10 @@ describe.runIf(hasNginxConfig)('nginx hosting config', () => {
     expect(sent.get('Strict-Transport-Security')).toMatch(/^max-age=31536000/);
   });
 
-  it('includes the headers in every location that serves the app, and serves the API on the same origin', () => {
-    const appLocations = [...nginxSite.matchAll(/location\s+(\/\S*)\s*\{([^}]*)\}/g)].filter(
-      ([, path]) => !path.startsWith('/api/'),
+  it('serves the API on the same origin, with the refresh cookie on its path', () => {
+    expect(hostingFile('cloudflare/wrangler.jsonc')).toContain('"run_worker_first": ["/api/*"]');
+    expect(hostingFile('app-settings.example.json')).toMatch(
+      /"JwtConfig__RefreshCookiePath",\s*"value": "\/api\/auth"/,
     );
-
-    expect(appLocations.length).toBeGreaterThan(0);
-    appLocations.forEach(([, , body]) => expect(body).toContain('family-vault-headers.conf'));
-    expect(nginxSite).toMatch(/location \/api\/ \{[^}]*proxy_cookie_path \/auth \/api\/auth;/);
-    expect(nginxSite).toMatch(/return 301 https:/);
   });
 });

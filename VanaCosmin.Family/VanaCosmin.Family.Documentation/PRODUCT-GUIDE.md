@@ -1378,17 +1378,18 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 *Screens: none · SECURITY-GUIDE.md: 2, 6.3, 8, 10*
 
 #### How to use
-1. The **operator** follows `deploy/README.md`. The browser reaches the app and the API on one HTTPS origin: nginx serves the web app at `/` and proxies `/api/` to the API on loopback.
+1. The **operator** follows `deploy/README.md`. The browser reaches the app and the API on one HTTPS origin, which serves the web app at `/` and forwards `/api/` to the API.
 2. **SQL Server (Standard or Enterprise):**
    - run `deploy/sql/01-logins.sql` to create an app login (`db_datareader`, `db_datawriter`, `EXECUTE`) and a separate migrator login;
    - apply the migrations with the migrator login;
    - turn on TDE with `02-enable-tde.sql` and back up its certificate off the server;
    - schedule daily encrypted backups with `03-backup.sql`, kept for 35 days.
 3. Configure the API through environment variables (connection string, JWT secret, CORS origin, front-end URL, `AllowedHosts`, SMTP). The API refuses to start in Production with an unsafe setting and names each one.
-4. Build the web app (`npm ci`, `npm run build`). Install the nginx site and headers files.
+4. Build the web app (`npm ci`, `npm run build`). Publish it with the security headers of `deploy/env1/cloudflare/_headers`.
 5. Point the host's health check at `GET /api/health`. It returns `Healthy` (200) or `Unhealthy` (503).
 6. For a user who lost the master password: confirm their identity out of band, run `04-delete-locked-account.sql` as a dry run, then for real.
-7. Before real data, work through the release checks in `deploy/README.md`.
+7. Before people join, call `GET /api/setting-checks` as a global administrator (root README, "Checking the settings"). Every check must be safe.
+8. Before real data, work through the release checks in `deploy/README.md`.
 
 #### How it works behind
 - **Startup checks (`ProductionSettings.cs`):** outside Development and Testing, startup fails if:
@@ -1399,9 +1400,12 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - the connection string uses `sa`, `TrustServerCertificate=True` or `Encrypt=False`.
 
   Swagger and EF sensitive data logging exist only in Development. HSTS is on outside Development.
+- **Setting checks (`SettingChecks.cs`):** `GET /setting-checks` returns `{ safe, yourAddress, checks: [{ setting, safe, problems }] }`, for the role `GlobalAdministrator` only (401 signed out, 403 for everyone else).
+  - It repeats the start-up checks and adds some that don't stop the API: the environment, `AutoConfirmEmail`, the breached-password check, emails saved to a folder, emails without encryption, and the visitor's address.
+  - The address is checked with the request itself. It isn't safe if it is an internal address, or if `X-Forwarded-For` still holds an address the API didn't use.
 - **Argon2id login hashing:** `PasswordHashingConfig.MaxConcurrentHashes` (default 4) caps parallel hashes. At startup the server checks that the peak memory (4 × 64 MiB) is at most half the memory available to the process.
 - **Front end:**
-  - the nginx CSP must equal `csp.ts` and SECURITY-GUIDE.md 8.2, which `hostingConfig.unit.test.ts` checks when the local `deploy/` folder is present;
+  - the hosting's CSP must equal `csp.ts` and SECURITY-GUIDE.md 8.2, which `hostingConfig.unit.test.ts` checks when the local `deploy/` folder is present;
   - `check-build.mjs` fails on any cross-origin script or stylesheet, inline scripts or `data:` assets;
   - `.npmrc` sets `min-release-age=6` and `save-exact`;
   - `npm audit`, build and test tools included, is checked for the front end and the E2E package, and `dotnet list package --vulnerable --include-transitive` for the back end.
