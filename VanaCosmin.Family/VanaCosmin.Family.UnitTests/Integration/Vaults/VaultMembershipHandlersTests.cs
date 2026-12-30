@@ -273,6 +273,41 @@ public sealed class VaultMembershipHandlersTests : IDisposable
     }
 
     [TestMethod]
+    public async Task An_unanswered_invitation_is_open_for_seven_days_only()
+    {
+        await InviteAsync(_owner, _vault.Id, _guest);
+        async Task<int> ListedAsync()
+        {
+            var query = new GetVaultsQuery();
+            query.SetExecutingUser(TestCurrentUser.Create(_guest));
+            return (await new GetVaultsQueryHandler(_context, new FamilyAccessService(_context), _time).Handle(query, CancellationToken.None))!.Length;
+        }
+
+        _time.Advance(TimeSpan.FromDays(7) - TimeSpan.FromMinutes(1));
+        Assert.AreEqual(1, await ListedAsync());
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.AreEqual(0, await ListedAsync());
+        Assert.IsNull(await AcceptAsync(_guest, _vault.Id));
+        Assert.AreEqual(VaultMemberStatus.Invited, (await MemberAsync(_guest))!.Status);
+    }
+
+    [TestMethod]
+    public async Task An_accepted_invitation_stays_open_while_it_waits_for_the_key()
+    {
+        await InviteAsync(_owner, _vault.Id, _guest);
+        _time.Advance(TimeSpan.FromDays(6));
+        await AcceptAsync(_guest, _vault.Id);
+        _time.Advance(TimeSpan.FromDays(6));
+
+        var query = new GetVaultsQuery();
+        query.SetExecutingUser(TestCurrentUser.Create(_guest));
+        var listed = await new GetVaultsQueryHandler(_context, new FamilyAccessService(_context), _time).Handle(query, CancellationToken.None);
+
+        Assert.AreEqual(VaultMemberStatus.PendingKey, listed!.Single().Membership.Status);
+    }
+
+    [TestMethod]
     public async Task The_invitee_declines_and_the_row_is_gone()
     {
         await InviteAsync(_owner, _vault.Id, _guest);

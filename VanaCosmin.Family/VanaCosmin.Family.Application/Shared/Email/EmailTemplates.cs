@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using VanaCosmin.Family.Application.Families;
+using VanaCosmin.Family.Application.Vaults;
 
 namespace VanaCosmin.Family.Application.Shared.Email;
 
@@ -113,7 +115,7 @@ public static class EmailTemplates
 
     public static EmailMessage AddedToVault(string to, string invitedBy) => Build(to,
         "You were invited to a shared vault",
-        $"{invitedBy} invited you to a shared vault. Open {ProductName} to accept the invitation.",
+        $"{invitedBy} invited you to a shared vault. Open {ProductName} within {VaultErrors.InvitationLifetimeDays} days to accept the invitation.",
         footer: "If you don't know this person, decline the invitation.");
 
     public static EmailMessage VaultAccessGranted(string to) => Build(to,
@@ -163,7 +165,7 @@ public static class EmailTemplates
 
     public static EmailMessage FamilyInvitation(string to, string familyName, string invitedBy, Uri link) => Build(to,
         $"{invitedBy} invited you to the family \"{familyName}\"",
-        $"{invitedBy} invited you to join the family \"{familyName}\" on {ProductName}.",
+        $"{invitedBy} invited you to join the family \"{familyName}\" on {ProductName}. The invitation is open for {FamilyErrors.InvitationLifetimeDays} days.",
         link: link, linkText: "View invitation",
         footer: "If you don't know this person, ignore this email.");
 

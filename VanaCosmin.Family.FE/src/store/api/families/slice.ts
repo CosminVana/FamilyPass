@@ -29,7 +29,6 @@ export type FamilyInvitationResponse = {
   invitedByUserId: string;
   createdAt: string;
   expiresAt: string;
-  expired: boolean;
   plannedVaults: PlannedVault[];
 };
 

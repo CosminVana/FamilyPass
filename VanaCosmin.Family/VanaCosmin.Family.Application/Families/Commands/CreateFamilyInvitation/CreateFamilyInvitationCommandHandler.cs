@@ -56,7 +56,7 @@ public class CreateFamilyInvitationCommandHandler(
 
         var open = await applicationDbContext.FamilyInvitations
             .Where(i => i.FamilyId == request.FamilyId && i.NormalizedEmail == normalizedEmail
-                && i.AcceptedAt == null && i.DeclinedAt == null && i.RevokedAt == null)
+                && i.AcceptedAt == null && i.DeclinedAt == null && i.RevokedAt == null && i.ExpiresAt > now)
             .ToListAsync(cancellationToken);
         foreach (var old in open)
             old.RevokedAt = now;

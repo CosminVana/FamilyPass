@@ -21,8 +21,7 @@ const member = (
   vaultIds: [],
 });
 
-const invitation = (email: string, expired: boolean) =>
-  ({ id: email, email, expired }) as unknown as FamilyInvitationResponse;
+const invitation = (email: string) => ({ id: email, email }) as unknown as FamilyInvitationResponse;
 
 describe('familyCandidates', () => {
   const family = [
@@ -47,9 +46,7 @@ describe('familyCandidates', () => {
 
 describe('waitingInvitees and canCreateFamilyVault', () => {
   it('lists open family invitations as people who can be added after joining', () => {
-    expect(
-      waitingInvitees([invitation('new@example.com', false), invitation('old@example.com', true)]),
-    ).toEqual(['new@example.com']);
+    expect(waitingInvitees([invitation('new@example.com')])).toEqual(['new@example.com']);
   });
 
   it('lets only the Owner and Admins create family vaults', () => {

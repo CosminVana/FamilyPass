@@ -8,6 +8,7 @@ using VanaCosmin.Family.Application.Families.Commands.AnswerFamilyInvitation;
 using VanaCosmin.Family.Application.Families.Commands.CreateFamilyInvitation;
 using VanaCosmin.Family.Application.Families.Commands.RevokeFamilyInvitation;
 using VanaCosmin.Family.Application.Families.Dto;
+using VanaCosmin.Family.Application.Families.Maintenance;
 using VanaCosmin.Family.Application.Families.Queries.GetFamilyInvitationByToken;
 using VanaCosmin.Family.Application.Families.Queries.GetFamilyInvitations;
 using VanaCosmin.Family.Application.Families.Queries.GetMyFamilyInvitations;
@@ -86,6 +87,24 @@ public sealed class FamilyInvitationHandlersTests : IDisposable
                 Invitation = new CreateFamilyInvitationDto { Email = email, Role = role, PlannedVaults = planned ?? [] },
             }, user), CancellationToken.None);
     }
+
+    private async Task RevokeAsync(Guid invitationId)
+    {
+        _context.ChangeTracker.Clear();
+        var response = await new RevokeFamilyInvitationCommandHandler(_context, new FamilyAccessService(_context), _audit, _time)
+            .Handle(As(new RevokeFamilyInvitationCommand { FamilyId = _family.Id, InvitationId = invitationId }, _admin), CancellationToken.None);
+        Assert.IsTrue(response!.IsValid);
+    }
+
+    private async Task<Guid[]> StoredAfterCleanupAsync()
+    {
+        await new FamilyInvitationCleanupJob(_context, _time).RunAsync(CancellationToken.None);
+        return await _context.FamilyInvitations.AsNoTracking().Select(i => i.Id).ToArrayAsync();
+    }
+
+    private Task<FamilyInvitationDto[]?> ListedAsync() =>
+        new GetFamilyInvitationsQueryHandler(_context, new FamilyAccessService(_context), _time)
+            .Handle(As(new GetFamilyInvitationsQuery { FamilyId = _family.Id }, _owner), CancellationToken.None);
 
     private async Task<CommandResponse?> AnswerAsync(Guid user, Guid invitationId, bool accept = true)
     {
@@ -233,9 +252,7 @@ public sealed class FamilyInvitationHandlersTests : IDisposable
         Assert.IsTrue((await AnswerAsync(_bob, expiring.Id))!.Errors!.ContainsKey(FamilyErrors.InvitationGoneKey));
 
         var revoked = (await InviteAsync(_owner, "bob@example.com"))!.Result!;
-        _context.ChangeTracker.Clear();
-        Assert.IsTrue((await new RevokeFamilyInvitationCommandHandler(_context, new FamilyAccessService(_context), _audit, _time)
-            .Handle(As(new RevokeFamilyInvitationCommand { FamilyId = _family.Id, InvitationId = revoked.Id }, _admin), CancellationToken.None))!.IsValid);
+        await RevokeAsync(revoked.Id);
         Assert.IsTrue((await AnswerAsync(_bob, revoked.Id))!.Errors!.ContainsKey(FamilyErrors.InvitationGoneKey));
 
         var declined = (await InviteAsync(_owner, "bob@example.com"))!.Result!;
@@ -243,6 +260,72 @@ public sealed class FamilyInvitationHandlersTests : IDisposable
         Assert.IsTrue((await AnswerAsync(_bob, declined.Id))!.Errors!.ContainsKey(FamilyErrors.InvitationGoneKey));
         Assert.IsFalse(await _context.FamilyMembers.AnyAsync(m => m.UserId == _bob));
         Assert.IsTrue(_sent.Any(m => m.To == "owner@example.com" && m.Subject.Contains("declined", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task An_invitation_is_listed_and_kept_only_while_it_can_be_accepted()
+    {
+        var invitation = (await InviteAsync(_owner, "stranger@example.com"))!.Result!;
+
+        _time.Advance(TimeSpan.FromDays(7) - TimeSpan.FromMinutes(1));
+        Assert.AreEqual(invitation.Id, (await ListedAsync())!.Single().Id);
+        CollectionAssert.AreEqual(new[] { invitation.Id }, await StoredAfterCleanupAsync());
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.IsEmpty((await ListedAsync())!);
+        Assert.IsEmpty(await StoredAfterCleanupAsync());
+    }
+
+    [TestMethod]
+    public async Task Declined_cancelled_and_replaced_invitations_are_deleted_by_the_next_cleanup()
+    {
+        var declined = (await InviteAsync(_owner, "bob@example.com"))!.Result!;
+        await AnswerAsync(_bob, declined.Id, accept: false);
+        var cancelled = (await InviteAsync(_owner, "cancelled@example.com"))!.Result!;
+        await RevokeAsync(cancelled.Id);
+        await InviteAsync(_owner, "again@example.com");
+        var open = (await InviteAsync(_owner, "again@example.com"))!.Result!;
+
+        CollectionAssert.AreEqual(new[] { open.Id }, await StoredAfterCleanupAsync());
+    }
+
+    [TestMethod]
+    public async Task An_accepted_invitation_is_kept_as_long_as_its_planned_vaults_can_be_given()
+    {
+        var invitation = (await InviteAsync(_owner, "bob@example.com", planned: [new() { VaultId = _familyVault.Id, Permission = VaultPermission.Edit }]))!.Result!;
+        await AnswerAsync(_bob, invitation.Id);
+        Task<SentFamilyInvitationDto[]> SentAsync() => new GetSentFamilyInvitationsQueryHandler(_context, _time)
+            .Handle(As(new GetSentFamilyInvitationsQuery(), _owner), CancellationToken.None);
+
+        _time.Advance(TimeSpan.FromDays(30) - TimeSpan.FromMinutes(1));
+        CollectionAssert.AreEqual(new[] { invitation.Id }, await StoredAfterCleanupAsync());
+        Assert.HasCount(1, await SentAsync());
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.IsEmpty(await SentAsync());
+        Assert.IsEmpty(await StoredAfterCleanupAsync());
+        Assert.IsTrue(await _context.FamilyMembers.AnyAsync(m => m.UserId == _bob));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task An_answer_to_an_invitation_that_is_deleted_meanwhile_is_refused(bool accept)
+    {
+        var invitation = (await InviteAsync(_owner, "bob@example.com"))!.Result!;
+        await using var racing = new RacingContext(_factory.Options, () =>
+        {
+            using var other = _factory.CreateContext();
+            other.FamilyInvitations.ExecuteDelete();
+        });
+        _sent.Clear();
+
+        var response = await new AnswerFamilyInvitationCommandHandler(racing, _audit, _email, _time)
+            .Handle(As(new AnswerFamilyInvitationCommand { InvitationId = invitation.Id, Accept = accept }, _bob), CancellationToken.None);
+
+        Assert.IsTrue(response!.Errors!.ContainsKey(FamilyErrors.InvitationGoneKey));
+        Assert.IsFalse(await _context.FamilyMembers.AnyAsync(m => m.UserId == _bob));
+        Assert.IsEmpty(_sent);
     }
 
     [TestMethod]

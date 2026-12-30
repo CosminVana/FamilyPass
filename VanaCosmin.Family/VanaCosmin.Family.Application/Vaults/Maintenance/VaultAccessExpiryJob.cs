@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using VanaCosmin.Family.Application.Shared.Audit;
 using VanaCosmin.Family.Application.Shared.Email;
 using VanaCosmin.Family.Application.Shared.Services.Interfaces;
+using VanaCosmin.Family.Application.Vaults.Services;
 using VanaCosmin.Family.Domain.Entities;
 
 namespace VanaCosmin.Family.Application.Vaults.Maintenance;
@@ -15,13 +16,23 @@ public class VaultAccessExpiryJob(
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var expired = await applicationDbContext.VaultMembers
+        var invitationsOpenSince = VaultInvitations.OpenSince(now);
+        var ended = await applicationDbContext.VaultMembers
             .Include(m => m.Vault)
             .Include(m => m.User)
-            .Where(m => m.ExpiresAt != null && m.ExpiresAt <= now)
+            .Where(m => (m.ExpiresAt != null && m.ExpiresAt <= now)
+                || (m.Status == VaultMemberStatus.Invited && m.CreatedAt <= invitationsOpenSince))
             .ToListAsync(cancellationToken);
-        if (expired.Count == 0)
+        if (ended.Count == 0)
             return 0;
+
+        var expired = ended.Where(m => m.ExpiresAt <= now).ToList();
+        foreach (var invitation in ended.Except(expired))
+        {
+            applicationDbContext.VaultMembers.Remove(invitation);
+            await auditService.LogAsync(AuditAction.VaultInvitationExpired, AuditTargetType.Vault, invitation.VaultId,
+                new VaultMemberAuditDetails(invitation.UserId, invitation.Permission.ToString()), actorUserId: null, cancellationToken);
+        }
 
         foreach (var member in expired)
         {
@@ -67,6 +78,6 @@ public class VaultAccessExpiryJob(
             return 0;
         }
 
-        return expired.Count;
+        return ended.Count;
     }
 }

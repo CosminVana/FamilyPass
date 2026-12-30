@@ -5,6 +5,7 @@ using System.Reflection;
 using VanaCosmin.Family.Application.Account.Services;
 using VanaCosmin.Family.Application.Authentication.Maintenance;
 using VanaCosmin.Family.Application.Authentication.Services;
+using VanaCosmin.Family.Application.Families.Maintenance;
 using VanaCosmin.Family.Application.Items.Maintenance;
 using VanaCosmin.Family.Application.Mediator.RequestBehaviors;
 using VanaCosmin.Family.Application.Shared.Email;
@@ -49,6 +50,7 @@ public static class ServiceBuilderExtensions
         services.AddScoped<IMaintenanceJob, AuditLogRetentionJob>();
         services.AddScoped<IMaintenanceJob, AuditRequestInfoRetentionJob>();
         services.AddScoped<IMaintenanceJob, EmailCounterCleanupJob>();
+        services.AddScoped<IMaintenanceJob, FamilyInvitationCleanupJob>();
         services.AddScoped<IMaintenanceJob, RefreshTokenCleanupJob>();
         services.AddScoped<IMaintenanceJob, ReservedRegistrationIdCleanupJob>();
         services.AddScoped<IMaintenanceJob, UnconfirmedAccountCleanupJob>();

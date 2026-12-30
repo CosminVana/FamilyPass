@@ -159,9 +159,10 @@
                 "12 months. The IP address, browser and device name in it are removed after 90 days"
               ],
               ["The technical log", "30 days"],
+              ["Invitations to a vault that nobody answers", "7 days"],
               [
                 "Family invitations, with the invited email address",
-                "Until the family is deleted, or the invited person deletes their account. The link in the email works for 7 days"
+                "Until the person declines or you cancel it, and for 7 days at most. If they join, 30 more days, so that you can still add them to the vaults you planned"
               ]
             ]
           }

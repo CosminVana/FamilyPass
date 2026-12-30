@@ -63,6 +63,7 @@ public enum AuditAction
     VaultRosterUpdated = 58,
     VaultOwnershipTransferred = 59,
     AccountDeletedByAdministrator = 60,
+    VaultInvitationExpired = 61,
 }
 
 public enum AuditTargetType

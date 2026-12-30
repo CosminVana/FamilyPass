@@ -67,6 +67,10 @@ public class AnswerFamilyInvitationCommandHandler(
         {
             await applicationDbContext.SaveChangesAsync(cancellationToken);
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Failed(FamilyErrors.InvitationGoneKey, FamilyErrors.InvitationGone);
+        }
         catch (DbUpdateException)
         {
             return Failed(FamilyErrors.AlreadyMemberKey, FamilyErrors.AlreadyMember);

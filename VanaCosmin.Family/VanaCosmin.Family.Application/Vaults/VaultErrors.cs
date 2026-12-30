@@ -14,6 +14,8 @@ public static class VaultErrors
 
     public const int RowVersionLength = 8;
 
+    public const int InvitationLifetimeDays = 7;
+
     public const string ConflictKey = "Conflict";
 
     public const string IdTaken = "A vault with this ID already exists.";

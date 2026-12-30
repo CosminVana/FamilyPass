@@ -31,7 +31,8 @@ public static class ActivityCategories
             or AuditAction.ItemsExported or AuditAction.AccountDeleted
             or AuditAction.AccountDeletedByAdministrator => ActivityCategory.Security,
         AuditAction.VaultMemberInvited or AuditAction.VaultInvitationAccepted or AuditAction.VaultInvitationDeclined
-            or AuditAction.VaultInvitationCancelled or AuditAction.VaultMemberConfirmed or AuditAction.VaultMemberUpdated
+            or AuditAction.VaultInvitationCancelled or AuditAction.VaultInvitationExpired
+            or AuditAction.VaultMemberConfirmed or AuditAction.VaultMemberUpdated
             or AuditAction.VaultMemberExpired or AuditAction.VaultMemberRemoved or AuditAction.VaultLeft
             or AuditAction.VaultOwnershipTransferred => ActivityCategory.Sharing,
         AuditAction.VaultCreated or AuditAction.VaultUpdated or AuditAction.VaultDeleted

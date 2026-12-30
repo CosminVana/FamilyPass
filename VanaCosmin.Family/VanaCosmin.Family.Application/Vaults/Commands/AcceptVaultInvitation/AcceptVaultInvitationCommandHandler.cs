@@ -5,6 +5,7 @@ using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Audit;
 using VanaCosmin.Family.Application.Shared.Services;
 using VanaCosmin.Family.Application.Shared.Services.Interfaces;
+using VanaCosmin.Family.Application.Vaults.Services;
 using VanaCosmin.Family.Domain.Entities;
 
 namespace VanaCosmin.Family.Application.Vaults.Commands.AcceptVaultInvitation;
@@ -26,6 +27,8 @@ public class AcceptVaultInvitationCommandHandler(
             return null;
         if (member.Status != VaultMemberStatus.Invited)
             return CommandResponse.Failed([new ValidationFailure(nameof(request.VaultId), VaultErrors.NotInvited)]);
+        if (member.CreatedAt <= VaultInvitations.OpenSince(now))
+            return null;
 
         member.Status = VaultMemberStatus.PendingKey;
         await auditService.LogAsync(AuditAction.VaultInvitationAccepted, AuditTargetType.Vault, member.VaultId,

@@ -207,9 +207,7 @@ export const FamilyMembers = () => {
     >
       <ListItemText
         primary={invitation.email}
-        secondary={t(invitation.expired ? 'familyInvitationExpired' : 'familyInvitationPending', {
-          role: t(`familyRole${invitation.role}`),
-        })}
+        secondary={t('familyInvitationPending', { role: t(`familyRole${invitation.role}`) })}
       />
       <Stack direction="row" gap={1}>
         <Button

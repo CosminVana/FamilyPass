@@ -25,7 +25,7 @@ export function familyCandidates(
 }
 
 export const waitingInvitees = (invitations: readonly FamilyInvitationResponse[]) =>
-  invitations.filter((invitation) => !invitation.expired).map((invitation) => invitation.email);
+  invitations.map((invitation) => invitation.email);
 
 export const canCreateFamilyVault = (role: FamilyRoleName | undefined) =>
   role === 'Owner' || role === 'Admin';

@@ -22,7 +22,8 @@ public class GetFamilyInvitationsQueryHandler(
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var invitations = await applicationDbContext.FamilyInvitations
             .AsNoTracking()
-            .Where(i => i.FamilyId == request.FamilyId && i.AcceptedAt == null && i.DeclinedAt == null && i.RevokedAt == null)
+            .Where(i => i.FamilyId == request.FamilyId
+                && i.AcceptedAt == null && i.DeclinedAt == null && i.RevokedAt == null && i.ExpiresAt > now)
             .OrderByDescending(i => i.CreatedAt)
             .ToListAsync(cancellationToken);
         return [.. invitations.Select(i => new FamilyInvitationDto
@@ -34,7 +35,6 @@ public class GetFamilyInvitationsQueryHandler(
             InvitedByUserId = i.InvitedByUserId,
             CreatedAt = i.CreatedAt,
             ExpiresAt = i.ExpiresAt,
-            Expired = i.ExpiresAt <= now,
             PlannedVaults = FamilyInvitationViews.Planned(i),
         })];
     }

@@ -1,5 +1,6 @@
 using Cortex.Mediator.Commands;
 using Microsoft.EntityFrameworkCore;
+using VanaCosmin.Family.Application.Families.Dto;
 using VanaCosmin.Family.Application.Families.Services;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Audit;
@@ -26,10 +27,11 @@ public class RevokeFamilyInvitationCommandHandler(
             .SingleOrDefaultAsync(i => i.Id == request.InvitationId && i.FamilyId == request.FamilyId, cancellationToken);
         if (invitation is null)
             return null;
-        if (invitation.AcceptedAt is not null || invitation.DeclinedAt is not null || invitation.RevokedAt is not null)
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (FamilyInvitationViews.StateAt(invitation, now) != FamilyInvitationState.Pending)
             return CommandResponse.Ok();
 
-        invitation.RevokedAt = timeProvider.GetUtcNow().UtcDateTime;
+        invitation.RevokedAt = now;
         await auditService.LogAsync(AuditAction.FamilyInvitationRevoked, AuditTargetType.Family, request.FamilyId,
             new FamilyInvitationAuditDetails(invitation.Id, invitation.Role.ToString()), userId, cancellationToken);
         await applicationDbContext.SaveChangesAsync(cancellationToken);

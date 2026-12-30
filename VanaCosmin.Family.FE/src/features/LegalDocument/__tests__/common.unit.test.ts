@@ -10,6 +10,7 @@ import refreshCookie from '../../../../../VanaCosmin.Family/VanaCosmin.Family.Ap
 import sessionCleanup from '../../../../../VanaCosmin.Family/VanaCosmin.Family.Application/Authentication/Maintenance/RefreshTokenCleanupJob.cs?raw';
 import unconfirmedCleanup from '../../../../../VanaCosmin.Family/VanaCosmin.Family.Application/Authentication/Maintenance/UnconfirmedAccountCleanupJob.cs?raw';
 import familyErrors from '../../../../../VanaCosmin.Family/VanaCosmin.Family.Application/Families/FamilyErrors.cs?raw';
+import vaultErrors from '../../../../../VanaCosmin.Family/VanaCosmin.Family.Application/Vaults/VaultErrors.cs?raw';
 import entities from '../../../../../VanaCosmin.Family/VanaCosmin.Family.Domain/Entities/Entities.cs?raw';
 import {
   LEGAL_PAGES,
@@ -126,9 +127,14 @@ describe('what the texts promise', () => {
     expect(devices).toContain(`for ${JwtConfig.maximumSessionDays} days at most`);
     expect(unconfirmed).toContain(`${unconfirmedDays} days.`);
     expect(unconfirmed).toContain(`up to ${unconfirmedDays + 2} days`);
-    expect(row('retention', 'Family invitations')).toContain(
-      `works for ${constant(familyErrors, 'InvitationLifetimeDays')} days`,
+    const invitations = row('retention', 'Family invitations');
+    expect(row('retention', 'Invitations to a vault')).toBe(
+      `${constant(vaultErrors, 'InvitationLifetimeDays')} days`,
     );
+    expect(invitations).toContain(
+      `for ${constant(familyErrors, 'InvitationLifetimeDays')} days at most`,
+    );
+    expect(invitations).toContain(`${constant(familyErrors, 'PlannedVaultsWindowDays')} more days`);
   });
 
   it('names the cookies and how long they last', () => {

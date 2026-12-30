@@ -381,7 +381,7 @@ Filtered unique index: one `Owner` per family.
 |---|---|---|
 | Id, FamilyId, Email, Role | | |
 | TokenHash | varbinary(32) | SHA-256 of a random token sent by email. **Never store the raw token.** |
-| ExpiresAt, AcceptedAt, RevokedAt | | |
+| ExpiresAt, AcceptedAt, DeclinedAt, RevokedAt | | Deleted daily once it can't be accepted, or 30 days after it was accepted (8.1) |
 
 **Vaults**
 
@@ -573,7 +573,7 @@ Two separate things are checked: that the public keys really belong to that pers
   - Every member's client compares the server's `VaultMember` rows (users and permissions) with the roster when it opens the vault, and warns about any user or permission the roster doesn't have. A user on the `removed` list whom the server lists again is flagged as removed. The user's **own** entry decides more: if the server gives the user another permission than the roster, says their access ended when the roster doesn't (or the other way round), or the roster doesn't list them, the vault stays closed with its own message, and "Rotate all keys" stops before changing anything. Users the roster lists but the server no longer does left, expired or declined: that is an unfinished removal, and the next rotation drops them (7.7).
   - Permission and access end changes update the roster and the `VaultMember` row in one request. A person whose `expiresAt` has passed gets no key, even if the server still lists them.
   - Removing one person from a vault moves them to `removed` in the same request, so from then on no manager's client gives them a key. If the roster changed on another device meanwhile, the client repeats the removal without a roster, because ending the access comes first, and the rotation records it.
-  - When a manager's client sees that the server no longer lists someone on the roster (they left, declined or expired, or were removed from the family), it moves them to `removed` right away with `PUT /vaults/{id}/roster`, before it delivers any key. Coming back needs a new invitation from a manager.
+  - When a manager's client sees that the server no longer lists someone on the roster (they left, declined, didn't answer in time or expired, or were removed from the family), it moves them to `removed` right away with `PUT /vaults/{id}/roster`, before it delivers any key. Coming back needs a new invitation from a manager.
 - **Auto-confirm:** for convenience, a manager's client confirms pending members automatically on unlock when the roster check passes. The roster records the fingerprint verified at invite time, so any manager can confirm, not only the one who invited.
 - **Checking a sealed key (recipient):** there is one way for a sealed key to enter the key ring, and it runs every check every time, whatever the key ring already holds:
   1. The vault isn't personal, and the granter's fingerprint isn't changed or rejected.
@@ -623,6 +623,8 @@ Until the rotation, clients still read and write with the old key (the removed u
 ### 7.8 Expiring access
 
 Expiry is enforced **on every request**: authorization treats a `VaultMember` row with `ExpiresAt <= now` as absent. A background job (hosted service) then deletes those rows and marks the vaults `RotationPending`, exactly as in 7.7.
+
+An **invitation to a vault** is open for 7 days. After that it can't be accepted, and the same job deletes it. The person never had the key, but managers' clients treat them like someone who declined (7.6): they move them to `removed`, so a late answer gets no key without a new invitation.
 
 ### 7.9 Moving and copying items
 
@@ -782,7 +784,7 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - **Keep the administrator's role small:** `GlobalAdministrator` is given in the database, never by the app. It opens two things: the setting checks, and deleting the account of someone who lost the master password (7.15). It gives no keys, no vault contents and no other access to vaults, families or accounts. Looking up an account to delete shows the names and email addresses of the people in its families and affected vaults, and is audited as `UserLookup`.
 - **Never log** request/response bodies of `/auth/*`, `/account/keys/*`, `/vaults/*/items` or `/vaults/*/rotate`, nor tokens, or the `Authorization` and `X-Auth-Key` headers.
 - **Let no browser keep an answer:** every API response carries `Cache-Control: no-store`, so names, emails and ciphertext don't stay in the browser's cache. The API serves no pages and has a CSP of its own that allows nothing (`default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`).
-- **Delete what isn't needed any more:** the daily maintenance job removes IP address, user agent and device name from audit entries after 90 days, audit entries after 12 months, and the rows of the technical log (`Logs` table) after 30 days. Logs kept outside the database need a retention period of their own.
+- **Delete what isn't needed any more:** the daily maintenance job removes IP address, user agent and device name from audit entries after 90 days, audit entries after 12 months, and the rows of the technical log (`Logs` table) after 30 days. It also deletes family invitations, with the invited email address, once they can't be accepted any more; an accepted one 30 days after it was accepted (7.6). Logs kept outside the database need a retention period of their own.
 - Send **email notifications** for: new device login, login/master password change, account email change (to both addresses), failed auth-key check, key rotation (account key; vault key: every other active member after a complete rotation), added to a family or vault, made the owner of a family or shared vault.
 - Send email **after the change is saved and outside the request**: handlers queue messages, which are released only when the command succeeded and then sent by a background outbox. Response times then don't show whether an email was sent (registration and forgot-password email only existing accounts). Failed sends are logged without the body.
 - Answer **unknown and existing emails the same way** on registration, login, forgot-password and email change (7.1, 7.2, 7.11). An invitation by user ID finds only confirmed accounts. Only the vault-member lookup by email reveals whether an account exists; it is rate-limited and audited (7.6).

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using VanaCosmin.Family.Application.Families.Services;
 using VanaCosmin.Family.Application.Shared.Services.Interfaces;
 using VanaCosmin.Family.Application.Vaults.Dto;
+using VanaCosmin.Family.Application.Vaults.Services;
 using VanaCosmin.Family.Domain.Entities;
 
 namespace VanaCosmin.Family.Application.Vaults.Queries.GetVaults;
@@ -21,10 +22,12 @@ public class GetVaultsQueryHandler(
             return null;
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
+        var invitationsOpenSince = VaultInvitations.OpenSince(now);
 
         var vaults = await applicationDbContext.VaultMembers
             .AsNoTracking()
             .Where(m => m.UserId == userId && (m.ExpiresAt == null || m.ExpiresAt > now))
+            .Where(m => m.Status != VaultMemberStatus.Invited || m.CreatedAt > invitationsOpenSince)
             .Where(m => request.FamilyId == null || m.Vault.OwnerFamilyId == request.FamilyId)
             .OrderBy(m => m.Vault.CreatedAt)
             .Select(VaultDto.FromMembership(now))

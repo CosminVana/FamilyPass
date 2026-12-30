@@ -225,6 +225,50 @@ public sealed class VaultMemberUpdateAndExpiryTests : IDisposable
     }
 
     [TestMethod]
+    public async Task An_invitation_nobody_answered_for_seven_days_is_removed_quietly()
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        var invited = await AddMemberAsync("invited@example.com", VaultMemberStatus.Invited, now);
+        var waiting = await AddMemberAsync("waiting@example.com", VaultMemberStatus.PendingKey, now);
+        var invitedLater = await AddMemberAsync("later@example.com", VaultMemberStatus.Invited, now.AddMinutes(1));
+        await _context.VaultMembers.Where(m => m.UserId == _guest).ExecuteDeleteAsync();
+        var job = new VaultAccessExpiryJob(_context, _audit, _email, _time);
+
+        _time.Advance(TimeSpan.FromDays(7) - TimeSpan.FromSeconds(1));
+        Assert.AreEqual(0, await job.RunAsync(CancellationToken.None));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.AreEqual(1, await job.RunAsync(CancellationToken.None));
+
+        Assert.IsNull(await MemberAsync(invited));
+        Assert.IsNotNull(await MemberAsync(waiting));
+        Assert.IsNotNull(await MemberAsync(invitedLater));
+        Assert.IsFalse((await VaultAsync()).RotationPending);
+        await _audit.Received(1).LogAsync(AuditAction.VaultInvitationExpired, AuditTargetType.Vault, _vault.Id,
+            new VaultMemberAuditDetails(invited, "View"), null, Arg.Any<CancellationToken>());
+        await _audit.DidNotReceive().LogAsync(AuditAction.VaultMemberExpired, Arg.Any<AuditTargetType>(), Arg.Any<Guid?>(),
+            Arg.Any<IAuditDetails>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
+        _email.DidNotReceive().Enqueue(Arg.Any<EmailMessage>());
+    }
+
+    private async Task<Guid> AddMemberAsync(string email, VaultMemberStatus status, DateTime createdAt)
+    {
+        var userId = _context.AddUser(email);
+        _context.VaultMembers.Add(new VaultMember
+        {
+            VaultId = _vault.Id,
+            UserId = userId,
+            Permission = VaultPermission.View,
+            Status = status,
+            InvitedByUserId = _owner,
+            KeyVersion = 1,
+            CreatedAt = createdAt,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        return userId;
+    }
+
+    [TestMethod]
     public async Task An_expired_invitation_is_removed_without_a_rotation()
     {
         var invited = _context.AddUser("invited@example.com");

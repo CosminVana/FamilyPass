@@ -33,7 +33,6 @@ public sealed record FamilyInvitationDto
     public Guid InvitedByUserId { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime ExpiresAt { get; init; }
-    public bool Expired { get; init; }
     public PlannedVaultDto[] PlannedVaults { get; init; } = [];
 }
 

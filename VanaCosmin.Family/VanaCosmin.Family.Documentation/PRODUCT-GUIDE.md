@@ -831,7 +831,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
    - **Not compared yet:** choose **Compare fingerprints**, read the numbers together, and tap **Mark as verified**. **Send invitation** stays off until then.
    - **Changed or rejected fingerprint:** you are blocked until you compare again.
 2. Choose a **Permission** (**Can view**, **Can edit**, **Manage**) and **Access ends** (Never, After 1 day, After 1 week, After 30 days, On a date). Tap **Send invitation**. On S2 the person shows "Waiting for {name} to accept", with **Cancel**.
-3. **Invitee:** receives an email and sees "{name} invited you to a shared vault" under **Invitations** on S1. The vault name stays hidden until they have the key. Tap **Accept** or **Decline**. After accepting, the row shows **Waiting for key**.
+3. **Invitee:** receives an email and sees "{name} invited you to a shared vault" under **Invitations** on S1. The vault name stays hidden until they have the key. Tap **Accept** or **Decline** within 7 days. After that the invitation is gone, and a manager has to send a new one. After accepting, the row shows **Waiting for key**, without a time limit.
 4. **Any manager's device**, at its next unlock or vault reload, delivers the key automatically. The invitee gets an email "You now have access to a shared vault" and sees the vault.
 5. **The first time someone shares with you**, the vault shows "Were you expecting this vault?" with the person's name and email. Choose **Compare fingerprints** (safest: the name and email come from the server), **Accept** if you expected it, or **Not now** to leave it closed. You are asked again only if a vault you already use gets a new key from someone who wasn't one of its managers.
 6. If the person's keys changed since you last saw them, the vault stays closed until you compare fingerprints again.
@@ -841,7 +841,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Invite (client):** looks up the person, requires a compared fingerprint, and adds `{userId, permission, fingerprint, expiresAt?}` to the roster and takes them off its `removed` list. It signs the roster and re-encrypts it with `rosterVersion + 1` (AAD `fam/v1/roster/{vaultId}/{vkVersion}/{rosterVersion}`).
 - **API:**
   - `POST /vaults/{id}/members { userId, permission, expiresAt?, encryptedRoster, rosterVersion }` needs Manage. The roster version must be exactly current + 1, otherwise 409. A personal vault, an unknown user, an existing member, or an access end in the past returns 400. The new row has status `Invited`.
-  - `POST …/members/me/accept` moves `Invited` to `PendingKey`. `DELETE …/members/me` while invited is a decline.
+  - `POST …/members/me/accept` moves `Invited` to `PendingKey`. `DELETE …/members/me` while invited is a decline. An invitation older than 7 days (`VaultErrors.InvitationLifetimeDays`) is no longer listed for the invitee and can't be accepted (404). `VaultAccessExpiryJob` deletes it.
   - `DELETE …/members/{userId}` while invited cancels the invitation and requires the roster without the person, who moves to its `removed` list. The client then changes the vault key, as after a removal.
   - `PUT /vaults/{id}/roster { encryptedRoster, rosterVersion }` needs Manage and saves only the roster. The version must be exactly current + 1, otherwise 409. A personal vault returns 400. Audit `VaultRosterUpdated`.
   - `GET …/members?status=PendingKey` is Manage-only and includes each member's public keys and self-signature.
@@ -856,7 +856,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 
   Only then does the key enter the key ring. The client re-wraps VK under its own AK and sends `PUT …/members/me/key` (73 bytes). The server stores `AccountKey` and clears the grant fields. If saving that copy fails, all checks run again at the next vault load. A key that fails any check is wiped and the vault stays closed, with the reason (`grantOutcomes`).
 - **Why the roster matters:** the server cannot write the roster (it has no VK). A row the server injects for a real, pinned user is therefore never confirmed. Server-side signature checks are only a sanity check. Clients never rely on them.
-- **Emails and audit:** "You were invited to a shared vault" and "You now have access to a shared vault". Audit `VaultMemberInvited`, `VaultInvitationAccepted`, `VaultInvitationDeclined`, `VaultInvitationCancelled`, `VaultMemberConfirmed`. After a decline, the next manager's app that loads the vault moves the person to `removed` (`recordDepartures`) and shows **Finish removing**.
+- **Emails and audit:** "You were invited to a shared vault" and "You now have access to a shared vault". Audit `VaultMemberInvited`, `VaultInvitationAccepted`, `VaultInvitationDeclined`, `VaultInvitationCancelled`, `VaultInvitationExpired`, `VaultMemberConfirmed`. After a decline or an expired invitation, the next manager's app that loads the vault moves the person to `removed` (`recordDepartures`) and shows **Finish removing**.
 
 ### Vault permissions and access expiry
 *Screens: S2, S5 · SECURITY-GUIDE.md: 3.3, 3.4, 7.6, 7.8, 8.1*
@@ -879,10 +879,12 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - deletes the person's favorites in that vault;
   - writes `VaultMemberExpired` with no actor;
   - emails the vault's active managers;
-  - sets `RotationPending` **only if the person was `Active`**. An expired invitation never had the key, so no rotation is needed.
+  - sets `RotationPending` **only if the person was `Active`**. An invited person never had the key, so no rotation is needed.
+
+  It also deletes invitations that nobody answered for 7 days, writes `VaultInvitationExpired` with no actor, and sends no email.
 - **View vs Edit is server-enforced, not cryptographic** (3.4). A View member holds VK and could encrypt data, so every write endpoint calls `RequireEdit`/`RequireManage` and returns 403. After a downgrade, the next edit fails with 403.
 - **Roster check on other clients:** if the server changed a permission without a manager's roster, other members' clients flag it ("This permission isn't the one a manager set.").
-- **Audit:** `VaultMemberUpdated` (user, permission, end date), `VaultMemberExpired`.
+- **Audit:** `VaultMemberUpdated` (user, permission, end date), `VaultMemberExpired`, `VaultInvitationExpired`.
 
 ### Remove member, leave vault and key rotation
 *Screens: S2, S8 (`/vaults/:vaultId/removed/:userId`), F3/F6 banners · SECURITY-GUIDE.md: 7.7, 7.8, 8.1*
@@ -1007,7 +1009,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 3. Invitees with an account also see the invitation on F1 under **Invitations** ("{name} invited you to {family}") with **Join**/**Decline**.
 4. With a different or unconfirmed email, F9 explains: "This invitation was sent to another email address…" or "Confirm your email address first…".
 5. After the person joins, the inviter's app shows "1 person joined your family and waits for access to vaults" at its next unlock. **Review** opens the vault list, which names the person, the vaults and the permissions. The inviter compares fingerprints and then clicks **Give access**. Nothing is sent before that. If the plan isn't saved in the inviter's contacts, or the server's answer differs from it, the inviter chooses the vaults again. The person must still accept each vault invitation.
-6. Owner/Admin can **Resend** or **Cancel** pending invitations on the Members tab.
+6. Owner/Admin can **Resend** or **Cancel** pending invitations on the Members tab. An invitation disappears there once it can't be accepted any more: when it is answered or cancelled, or after 7 days. To invite the person later, send a new one.
 
 #### How it works behind
 - **Token:** 32 random bytes, base64url, sent **only in the email link**. The table `FamilyInvitations` stores just `TokenHash` = SHA-256 of the bytes. A database copy cannot open invitations.
@@ -1019,6 +1021,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - `POST /families/invitations/{id}/accept` and `/decline` (auth key) take the invitation **ID**, not the token. What authorizes the answer is the check that the caller's email is **confirmed and equal** to the invited one. The token only helps find the invitation. Expired, revoked, already answered or replaced invitations are refused. Accepting creates a `FamilyMember` row (`Accepted`) with the invited role.
 - **Key lookup:** `GET /users/{id}/keys` now also serves accepted co-members of a family.
 - **Planned vaults:** `GET /families/invitations/sent` returns the caller's accepted invitations from the last 30 days. `usePlannedInvites` lists what is still to send (only vaults of that family), and `PlannedInvites` on S1 asks the user, because the server names the person, the vaults and the permissions. When the invitation is sent, `saveInvitationPlan` keeps the email, vaults and permissions in the encrypted contacts (`plans` section, latest 100). `pendingPlannedInvites` offers only what matches them. **Give access** appears once the fingerprint is compared, and `sendPlannedInvites` runs the vault invite flow. `buildInvite` refuses a personal vault, and `deliverPendingKeys` never delivers its key. The server never adds anyone to a vault by itself.
+- **Clean-up:** `FamilyInvitationCleanupJob` deletes declined, revoked, replaced and expired invitations once a day, with the invited email address. An accepted one goes 30 days after it was accepted, when its planned vaults are no longer offered. An answer that arrives while an invitation is being deleted is refused like an expired one.
 - **Emails:** the invitation; `FamilyInvitationAccepted`/`Declined` to the inviter; `AddedToFamily` to the new member.
 - **Audit:** `FamilyInvitationSent`, `FamilyInvitationRevoked`, `FamilyInvitationAccepted`, `FamilyInvitationDeclined`.
 
@@ -1349,7 +1352,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - Inside one database transaction it re-checks the blockers. Any vault (owned or personal), any `VaultMember` row (pending invitations included) or any owned family returns 409 with the list.
 - **What is deleted (same transaction):**
   - family memberships, each audited as `FamilyLeft`;
-  - family invitations addressed to the user (by email, or accepted by them). Pending invitations the user sent are revoked, not deleted;
+  - family invitations addressed to the user (by email, or accepted by them). Pending invitations the user sent are revoked, and deleted by the next daily clean-up;
   - refresh tokens, favorites (`UserItemPreferences`), `UserPreferences` and `UserKeys`;
   - the Identity user, with its claims, logins, tokens and roles.
 
