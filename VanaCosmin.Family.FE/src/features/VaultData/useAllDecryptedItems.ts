@@ -53,7 +53,7 @@ export function useAllDecryptedItems({ deleted = false } = {}): AllDecryptedItem
     }
 
     let cancelled = false;
-    Promise.all(
+    void Promise.all(
       active.map((vault) =>
         decryptItems(
           vault,
@@ -81,8 +81,8 @@ export function useAllDecryptedItems({ deleted = false } = {}): AllDecryptedItem
     isError: vaultsQuery.isError || (hasVaults && itemsQuery.isError),
     failedVaultIds: itemsQuery.data?.failedVaultIds ?? [],
     refetch: () => {
-      if (vaultsQuery.isError) vaultsQuery.refetch();
-      if (hasVaults) itemsQuery.refetch();
+      if (vaultsQuery.isError) void vaultsQuery.refetch();
+      if (hasVaults) void itemsQuery.refetch();
     },
   };
 }

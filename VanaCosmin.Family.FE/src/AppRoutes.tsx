@@ -265,7 +265,7 @@ export const AppRoutes = () => {
 
   useEffect(() => {
     if (status === 'unknown') {
-      dispatch(restoreSession());
+      void dispatch(restoreSession());
     }
   }, [dispatch, status]);
 

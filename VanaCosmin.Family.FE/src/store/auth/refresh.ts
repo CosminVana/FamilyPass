@@ -8,8 +8,16 @@ const RETRY_DELAY_MS = 300;
 
 type TokenResponse = { accessToken: string; expiresIn: number; tokenType: string };
 
-export const apiUrl = (path: string) =>
-  `${API_PATH.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (url[end - 1] === '/') end -= 1;
+  return url.slice(0, end);
+}
+
+export const joinUrl = (base: string, path: string) =>
+  `${withoutTrailingSlashes(base)}/${path.replace(/^\/+/, '')}`;
+
+export const apiUrl = (path: string) => joinUrl(API_PATH, path);
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

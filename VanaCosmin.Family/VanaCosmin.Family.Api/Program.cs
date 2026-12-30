@@ -86,6 +86,6 @@ app.UseMiddleware<PasswordHashingQueueMiddleware>();
 app.MapControllers();
 app.MapHealth();
 
-app.Run();
+await app.RunAsync();
 
 public partial class Program;

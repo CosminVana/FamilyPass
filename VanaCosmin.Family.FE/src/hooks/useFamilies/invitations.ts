@@ -10,7 +10,7 @@ import type {
 
 import { vaultsOfFamily } from './common';
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 
 export function inviteEmailProblem(email: string): 'required' | 'invalid' | undefined {
   const trimmed = email.trim();

@@ -11,7 +11,7 @@ public sealed class ActivityCategoriesTests
     public void Every_audit_action_has_a_category()
     {
         foreach (var action in Enum.GetValues<AuditAction>())
-            _ = ActivityCategories.Of(action);
+            Assert.IsTrue(Enum.IsDefined(ActivityCategories.Of(action)), $"{action} has no category.");
     }
 
     [TestMethod]

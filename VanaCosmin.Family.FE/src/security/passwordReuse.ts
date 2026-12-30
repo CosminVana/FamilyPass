@@ -1,10 +1,10 @@
-const TRAILING_DIGITS_AND_SYMBOLS = /[^\p{L}]+$/u;
+const UP_TO_LAST_LETTER = /^.*\p{L}/su;
+
+const withoutTrailingDigitsAndSymbols = (password: string) =>
+  UP_TO_LAST_LETTER.exec(password)?.[0] ?? '';
 
 export function normalizeForReuseCheck(password: string): string {
-  return password
-    .normalize('NFKC')
-    .toLocaleLowerCase('en-US')
-    .replace(TRAILING_DIGITS_AND_SYMBOLS, '');
+  return withoutTrailingDigitsAndSymbols(password.normalize('NFKC').toLocaleLowerCase('en-US'));
 }
 
 export function isPasswordReuse(masterPassword: string, loginPassword: string): boolean {
@@ -16,7 +16,7 @@ export function isPasswordReuse(masterPassword: string, loginPassword: string): 
 
 export function reuseCandidates(loginPassword: string): string[] {
   const typed = loginPassword.normalize('NFKC');
-  const stripped = typed.replace(TRAILING_DIGITS_AND_SYMBOLS, '');
+  const stripped = withoutTrailingDigitsAndSymbols(typed);
   return [
     ...new Set([
       loginPassword,

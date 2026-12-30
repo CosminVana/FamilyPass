@@ -11,7 +11,7 @@ export const MAX_ACCOUNT_NAME_LENGTH = 100;
 export const accountNameProblem = (name: string) =>
   name.trim().length > MAX_ACCOUNT_NAME_LENGTH ? 'tooLong' : undefined;
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 
 export type EmailChangeProblem = 'invalid' | 'same' | 'tooMany' | 'failed';
 

@@ -40,7 +40,9 @@ export function usePersonResolver({ pin = true } = {}) {
         !result.person.isSelf &&
         contactsStore.takeKeyChangedNotice(result.person.userId)
       ) {
-        navigate(keyChangedPath(result.person.userId, `${location.pathname}${location.search}`));
+        void navigate(
+          keyChangedPath(result.person.userId, `${location.pathname}${location.search}`),
+        );
       }
       return result;
     },

@@ -6,7 +6,7 @@ export const STORAGE_ALLOW_LIST: Record<string, string> = {
 };
 
 const stripComments = (source: string) =>
-  source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*/gm, '$1');
 
 export const findStorageUsages = (
   sources: Record<string, string>,

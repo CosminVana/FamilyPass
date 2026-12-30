@@ -10,7 +10,7 @@ export const SignOutButton = (props: Omit<ButtonProps, 'onClick'>) => {
   const [logout, { isLoading }] = useLogoutMutation();
 
   const onSignOut = () => {
-    logout().finally(() => dispatch(endSession()));
+    void logout().finally(() => dispatch(endSession()));
   };
 
   return (

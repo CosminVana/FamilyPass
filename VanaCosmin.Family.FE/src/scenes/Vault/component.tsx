@@ -77,11 +77,11 @@ import {
   type VaultSummary,
 } from '~/hooks/useVaultSummaries';
 import {
+  api,
   useAppDispatch,
   useFamilyMembersQuery,
   useFamilyQuery,
   useVaultMembersQuery,
-  useVaultsQuery,
   type VaultMemberResponse,
 } from '~/store';
 
@@ -165,13 +165,12 @@ export const Vault = () => {
   const [noticeName, setNoticeName] = useState<string>();
   const location = useLocation();
   const [notice, setNotice] = useState(() => noticeKey(location.state as unknown));
-  const { refetch: reloadVaults } = useVaultsQuery();
 
   useEffect(() => {
-    try {
-      void reloadVaults();
-    } catch {}
-  }, [reloadVaults]);
+    void dispatch(
+      api.endpoints.vaults.initiate(undefined, { subscribe: false, forceRefetch: true }),
+    );
+  }, [dispatch]);
   const [tab, setTab] = useState<'items' | 'people'>('items');
   const [query, setQuery] = useState('');
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);

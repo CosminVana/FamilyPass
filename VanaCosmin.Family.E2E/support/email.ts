@@ -23,7 +23,7 @@ function decodeQuotedPrintable(body: string) {
   const text = body.replace(/=\r?\n/g, '');
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '=' && /^[0-9A-F]{2}$/i.test(text.slice(i + 1, i + 3))) {
-      bytes.push(parseInt(text.slice(i + 1, i + 3), 16));
+      bytes.push(Number.parseInt(text.slice(i + 1, i + 3), 16));
       i += 2;
     } else {
       bytes.push(...Buffer.from(text[i], 'utf8'));

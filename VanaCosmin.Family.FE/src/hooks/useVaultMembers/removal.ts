@@ -19,7 +19,7 @@ export const rosterAfterRemoval = (
 ): VaultRosterInput =>
   encryptNextRoster(
     target,
-    userIds.reduce(withoutMember, [...target.roster]),
+    userIds.reduce((roster, userId) => withoutMember(roster, userId), [...target.roster]),
     userIds.reduce(
       (removed, userId) => withRemoved(removed, userId, target.currentKeyVersion),
       [...target.removed],

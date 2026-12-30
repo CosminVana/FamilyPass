@@ -16,7 +16,7 @@ export const stepUpAt = (token: string | null): number | null => {
     const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
     const claims: unknown = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')));
     const seconds =
-      claims && typeof claims === 'object' && CLAIM in claims ? Number(claims[CLAIM]) : NaN;
+      claims && typeof claims === 'object' && CLAIM in claims ? Number(claims[CLAIM]) : Number.NaN;
     return Number.isFinite(seconds) ? seconds * 1000 : null;
   } catch {
     return null;

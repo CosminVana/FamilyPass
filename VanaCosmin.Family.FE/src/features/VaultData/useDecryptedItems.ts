@@ -48,7 +48,7 @@ export function useDecryptedItems(vaultId: string, { deleted = false } = {}): De
     }
 
     let cancelled = false;
-    decryptItems(vault, source).then((decrypted) => {
+    void decryptItems(vault, source).then((decrypted) => {
       if (!cancelled) store.set(key, { source, keyVersions, items: decrypted });
     });
     return () => {
@@ -68,7 +68,7 @@ export function useDecryptedItems(vaultId: string, { deleted = false } = {}): De
     isError: vaults.isError || items.isError,
     notFound: vaultsLoaded && !vault,
     refetch: () => {
-      items.refetch();
+      void items.refetch();
     },
   };
 }

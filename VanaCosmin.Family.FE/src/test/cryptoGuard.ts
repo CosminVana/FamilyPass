@@ -1,5 +1,5 @@
 const stripComments = (source: string) =>
-  source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
 
 export function findCryptoViolations(sources: Record<string, string>): string[] {
   const violations: string[] = [];

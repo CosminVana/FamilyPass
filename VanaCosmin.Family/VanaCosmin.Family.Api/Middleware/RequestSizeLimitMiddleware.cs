@@ -19,7 +19,7 @@ public class RequestSizeLimitMiddleware(RequestDelegate next, RequestLimitsConfi
         if (context.Request.ContentLength > limit)
         {
             context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-            await context.Response.WriteAsJsonAsync(CommandResponse.Failed($"The request body is larger than {limit} bytes."));
+            await context.Response.WriteAsJsonAsync(CommandResponse.Failed($"The request body is larger than {limit} bytes."), CancellationToken.None);
             return;
         }
 

@@ -123,8 +123,10 @@ const toDocument = ({
 export const encryptContactsData = (data: ContactsContent): string =>
   toBase64(keyRing.encryptJsonWithAccountKey(toDocument(data), contactsAad()));
 
+const FIRST_CONTACTS: ContactsContent = { ...NO_CONTACTS, version: FIRST_VERSION };
+
 export const encryptContactsFor = (
   { accountKey, userId, accountKeyVersion }: ContactsOwner,
-  data: ContactsContent = { ...NO_CONTACTS, version: FIRST_VERSION },
+  data: ContactsContent = FIRST_CONTACTS,
 ): string =>
   toBase64(encryptJson(accountKey, toDocument(data), aadContacts(userId, accountKeyVersion)));
