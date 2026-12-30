@@ -5,6 +5,7 @@ using VanaCosmin.Family.Application.Mediator.CQRS;
 namespace VanaCosmin.Family.Application.Families.Commands.TransferFamilyOwnership;
 
 [RequiresStepUp]
+[SendsEmail(EmailKind.Notification)]
 public class TransferFamilyOwnershipCommand : BaseCommand<CommandResponse?>
 {
     public Guid FamilyId { get; set; }

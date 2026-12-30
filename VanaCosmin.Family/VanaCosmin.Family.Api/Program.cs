@@ -78,9 +78,10 @@ if (ProductionSettings.SwaggerEnabled(app.Environment))
 app.UseRouting();
 app.UseMiddleware<RequestSizeLimitMiddleware>();
 app.UseAuthentication();
-app.UseMiddleware<AuthEmailExtractionMiddleware>();
+app.UseMiddleware<AuthRequestBodyMiddleware>();
 app.UseRateLimiter();
 app.UseAuthorization();
+app.UseMiddleware<PasswordHashingQueueMiddleware>();
 
 app.MapControllers();
 app.MapHealth();

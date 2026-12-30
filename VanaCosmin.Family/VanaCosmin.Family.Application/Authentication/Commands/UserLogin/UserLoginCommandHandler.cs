@@ -1,5 +1,4 @@
 using Cortex.Mediator.Commands;
-using FluentValidation.Results;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using VanaCosmin.Family.Application.Authentication.Dto;
@@ -20,47 +19,40 @@ public class UserLoginCommandHandler(
     IAuditService auditService,
     IEmailService emailService,
     IRequestInfoService requestInfoService,
-    TimeProvider timeProvider,
-    UnknownAccountLockout unknownAccounts)
+    TimeProvider timeProvider)
     : ICommandHandler<UserLoginCommand, CommandResponse<AuthenticationResultDto>>
 {
-    public const string InvalidCredentials = "Invalid username or password";
+    public const string InvalidCredentials = "Wrong email or password, or too many attempts. Try again later.";
     public const string LockedOut = "Too many failed sign-in attempts. Try again in 15 minutes.";
-    public const string EmailNotConfirmed = "Confirm your email address before signing in.";
 
     public const string LockedOutKey = "LockedOut";
-    public const string EmailNotConfirmedKey = "EmailNotConfirmed";
 
     public async Task<CommandResponse<AuthenticationResultDto>> Handle(UserLoginCommand request, CancellationToken cancellationToken)
     {
         var applicationUser = await userManager.FindByEmailAsync(request.Email);
-        if (applicationUser == null)
-            return UnknownAccount(request);
-
-        if (await userManager.IsLockedOutAsync(applicationUser))
-            return Failure(LockedOutKey, LockedOut);
+        if (applicationUser == null || await userManager.IsLockedOutAsync(applicationUser))
+            return RefuseWithoutChecking(request);
 
         var deviceName = NormalizeDeviceName(request.DeviceName);
 
         if (!await userManager.CheckPasswordAsync(applicationUser, request.Password))
         {
             await userManager.AccessFailedAsync(applicationUser);
-            var lockedOut = await userManager.IsLockedOutAsync(applicationUser);
 
             await auditService.LogAsync(AuditAction.SignInFailed, AuditTargetType.User, applicationUser.Id,
                 new SignInAuditDetails(deviceName), applicationUser.Id, cancellationToken);
-            if (lockedOut)
+            if (await userManager.IsLockedOutAsync(applicationUser))
                 await auditService.LogAsync(AuditAction.AccountLockedOut, AuditTargetType.User, applicationUser.Id,
                     new SignInAuditDetails(deviceName), applicationUser.Id, cancellationToken);
             await applicationDbContext.SaveChangesAsync(cancellationToken);
 
-            return lockedOut ? Failure(LockedOutKey, LockedOut) : CommandResponse<AuthenticationResultDto>.Failed(InvalidCredentials);
+            return CommandResponse<AuthenticationResultDto>.Failed(InvalidCredentials);
         }
 
-        await userManager.ResetAccessFailedCountAsync(applicationUser);
-
         if (userManager.Options.SignIn.RequireConfirmedEmail && !await userManager.IsEmailConfirmedAsync(applicationUser))
-            return Failure(EmailNotConfirmedKey, EmailNotConfirmed);
+            return CommandResponse<AuthenticationResultDto>.Failed(InvalidCredentials);
+
+        await userManager.ResetAccessFailedCountAsync(applicationUser);
 
         var newDevice = await IsNewDeviceAsync(applicationUser, deviceName, cancellationToken);
 
@@ -110,20 +102,12 @@ public class UserLoginCommandHandler(
     private static string? _dummyHash;
     private static readonly ApplicationUser DummyUser = new();
 
-    private CommandResponse<AuthenticationResultDto> UnknownAccount(UserLoginCommand request)
+    private CommandResponse<AuthenticationResultDto> RefuseWithoutChecking(UserLoginCommand request)
     {
-        if (unknownAccounts.IsLockedOut(request.Email))
-            return Failure(LockedOutKey, LockedOut);
-
         var hasher = userManager.PasswordHasher;
         _dummyHash ??= hasher.HashPassword(DummyUser, Convert.ToBase64String(Guid.NewGuid().ToByteArray()));
         hasher.VerifyHashedPassword(DummyUser, _dummyHash, request.Password ?? string.Empty);
 
-        return unknownAccounts.RecordFailure(request.Email)
-            ? Failure(LockedOutKey, LockedOut)
-            : CommandResponse<AuthenticationResultDto>.Failed(InvalidCredentials);
+        return CommandResponse<AuthenticationResultDto>.Failed(InvalidCredentials);
     }
-
-    private static CommandResponse<AuthenticationResultDto> Failure(string key, string message) =>
-        CommandResponse<AuthenticationResultDto>.Failed([new ValidationFailure(key, message)]);
 }

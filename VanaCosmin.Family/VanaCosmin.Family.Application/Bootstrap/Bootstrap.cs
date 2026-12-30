@@ -7,6 +7,7 @@ using VanaCosmin.Family.Application.Authentication.Maintenance;
 using VanaCosmin.Family.Application.Authentication.Services;
 using VanaCosmin.Family.Application.Items.Maintenance;
 using VanaCosmin.Family.Application.Mediator.RequestBehaviors;
+using VanaCosmin.Family.Application.Shared.Email;
 using VanaCosmin.Family.Application.Shared.Maintenance;
 using VanaCosmin.Family.Application.Vaults.Maintenance;
 using VanaCosmin.Family.Common;
@@ -29,13 +30,15 @@ public static class ServiceBuilderExtensions
         services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(CommandStepUpBehavior<,>));
         services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(CommandAuthKeyBehavior<,>));
         services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(CommandValidationBehavior<,>));
+        services.AddTransient(typeof(ICommandPipelineBehavior<,>), typeof(CommandEmailLimitBehavior<,>));
         services.AddTransient(typeof(IQueryPipelineBehavior<,>), typeof(QueryCurrentUserBehavior<,>));
         services.AddTransient(typeof(IQueryPipelineBehavior<,>), typeof(QueryValidationBehavior<,>));
 
         services.AddSingleton<AccountKeyProtector>();
         services.AddScoped<ServerKeyCheck>();
         services.AddSingleton<TokenService>();
-        services.AddSingleton<UnknownAccountLockout>();
+        services.AddSingleton<RegistrationIdReservations>();
+        services.AddSingleton<EmailLimiter>();
         services.AddScoped<RefreshTokenService>();
         services.AddScoped<EmailConfirmationService>();
         services.AddScoped<UnconfirmedAccountRemover>();
@@ -43,6 +46,7 @@ public static class ServiceBuilderExtensions
         services.AddScoped<SessionValidator>();
 
         services.AddScoped<IMaintenanceJob, AuditLogRetentionJob>();
+        services.AddScoped<IMaintenanceJob, EmailCounterCleanupJob>();
         services.AddScoped<IMaintenanceJob, RefreshTokenCleanupJob>();
         services.AddScoped<IMaintenanceJob, UnconfirmedAccountCleanupJob>();
         services.AddScoped<IMaintenanceJob, TrashPurgeJob>();

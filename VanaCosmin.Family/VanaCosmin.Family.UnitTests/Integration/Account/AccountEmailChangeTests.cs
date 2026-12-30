@@ -111,15 +111,34 @@ public sealed class AccountEmailChangeTests : IDisposable
     }
 
     [TestMethod]
-    public async Task The_new_email_must_differ_and_be_free()
+    public async Task The_new_email_must_differ_and_a_used_one_only_gets_a_notice()
     {
         await CreateUserAsync();
         var other = new ApplicationUser { Email = "taken@example.com", UserName = "taken@example.com", EmailConfirmed = true };
         Assert.IsTrue((await _userManager.CreateAsync(other, "another long passphrase")).Succeeded);
 
         Assert.AreEqual(AccountErrors.SameEmail, (await RequestAsync("ANA@example.com"))!.Errors![nameof(EmailChangeDto.NewEmail)].Single());
-        Assert.AreEqual(AccountErrors.EmailTaken, (await RequestAsync("taken@example.com"))!.Errors![nameof(EmailChangeDto.NewEmail)].Single());
         Assert.IsEmpty(_sent);
+
+        var response = await RequestAsync("taken@example.com");
+
+        Assert.IsTrue(response!.IsValid);
+        Assert.AreEqual("taken@example.com", response.Result!.PendingEmail);
+        CollectionAssert.AreEquivalent(new[] { "taken@example.com", OldEmail }, _sent.Select(m => m.To).ToArray());
+        Assert.DoesNotContain("token=", _sent.Single(m => m.To == "taken@example.com").TextBody);
+    }
+
+    [TestMethod]
+    public async Task An_address_that_got_an_account_meanwhile_is_refused_only_with_a_valid_link()
+    {
+        await CreateUserAsync();
+        await RequestAsync(NewEmail);
+        var token = await _userManager.GenerateChangeEmailTokenAsync(_user, NewEmail);
+        var other = new ApplicationUser { Email = NewEmail, UserName = NewEmail, EmailConfirmed = true };
+        Assert.IsTrue((await _userManager.CreateAsync(other, "another long passphrase")).Succeeded);
+
+        Assert.AreEqual(AccountErrors.EmailChangeLink, (await ConfirmAsync(NewEmail, "guess"))!.Errors![string.Empty].Single());
+        Assert.AreEqual(AccountErrors.EmailTaken, (await ConfirmAsync(NewEmail, token))!.Errors![nameof(EmailChangeDto.NewEmail)].Single());
     }
 
     [TestMethod]

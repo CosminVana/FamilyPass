@@ -13,6 +13,14 @@ public class AuditLog
     public string? Details { get; set; }
 }
 
+public class EmailCounter
+{
+    public required string Name { get; set; }
+    public Guid UserId { get; set; }
+    public DateTime EndsAt { get; set; }
+    public int Count { get; set; }
+}
+
 public class RefreshToken
 {
     public Guid Id { get; set; }

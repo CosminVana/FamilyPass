@@ -5,6 +5,7 @@ using VanaCosmin.Family.Common.Constants;
 namespace VanaCosmin.Family.Application.Authentication.Commands.ChangePassword;
 
 [AuthKeyExempt]
+[SendsEmail(EmailKind.Notification)]
 public class ChangePasswordCommand : BaseCommand<CommandResponse>
 {
     public string CurrentPassword { get; set; } = string.Empty;

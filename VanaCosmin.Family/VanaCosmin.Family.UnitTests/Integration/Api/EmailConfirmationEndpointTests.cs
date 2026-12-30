@@ -56,7 +56,6 @@ public sealed class EmailConfirmationEndpointTests : IDisposable
         var blocked = await LoginAsync(client);
 
         Assert.AreEqual(HttpStatusCode.BadRequest, blocked.StatusCode);
-        StringAssert.Contains(await blocked.Content.ReadAsStringAsync(), "EmailNotConfirmed");
         var email = _factory.SentEmails.Single();
         Assert.AreEqual(Email, email.To);
         Assert.AreEqual("/confirm-email", email.Link().AbsolutePath);

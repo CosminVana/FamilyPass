@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using VanaCosmin.Family.Application.Shared.Email;
 using VanaCosmin.Family.Common.Configuration;
 using VanaCosmin.Family.Infrastructure.Bootstrap;
 using VanaCosmin.Family.Infrastructure.Services.Email;
@@ -39,6 +40,9 @@ public class EmailRegistrationTests
             SenderAddress = "no-reply@example.com",
             PickupDirectory = "emails",
         });
+        services.AddSingleton(new EmailLimitsConfig());
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<EmailLimiter>();
         using var provider = services.BuildServiceProvider();
 
         var outbox = provider.GetRequiredService<IEmailOutbox>();

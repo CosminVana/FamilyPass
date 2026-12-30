@@ -23,6 +23,8 @@ public class PasswordHashingConfig
 
     public int MaxConcurrentHashes { get; set; } = 4;
 
+    public int QueueLimit { get; set; } = 20;
+
     public long PeakMemoryBytes => (long)MemoryKiB * 1024 * MaxConcurrentHashes;
 
     public void Validate()
@@ -38,6 +40,9 @@ public class PasswordHashingConfig
 
         if (MaxConcurrentHashes < 1)
             throw new InvalidOperationException($"{SectionName}:MaxConcurrentHashes must be at least 1.");
+
+        if (QueueLimit < 0)
+            throw new InvalidOperationException($"{SectionName}:QueueLimit can't be negative.");
     }
 
     public void ValidateAgainstMemory(long availableBytes)

@@ -42,7 +42,7 @@ public class InviteVaultMemberCommandHandler(
 
         var invitee = await applicationDbContext.UserKeys
             .AsNoTracking()
-            .Where(k => k.UserId == dto.UserId)
+            .Where(k => k.UserId == dto.UserId && k.User.EmailConfirmed)
             .Select(k => new { k.User.Email, k.User.DisplayName })
             .SingleOrDefaultAsync(cancellationToken);
         if (invitee?.Email is null)

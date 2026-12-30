@@ -26,6 +26,7 @@ public class AuthController(JwtConfig jwtConfig) : BaseController
     public const string RefreshCookieName = RefreshCookie.Name;
 
     [HttpPost("register")]
+    [HashesPassword]
     [ProducesResponseType((int)HttpStatusCode.OK)]
     [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.BadRequest)]
     public async Task<IActionResult> Register([FromBody] UserRegistrationCommand userRegistrationCommand)
@@ -35,6 +36,7 @@ public class AuthController(JwtConfig jwtConfig) : BaseController
     }
 
     [HttpPost("confirm-email")]
+    [HashesPassword]
     [ProducesResponseType((int)HttpStatusCode.NoContent)]
     [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.BadRequest)]
     public async Task<IActionResult> ConfirmEmail([FromBody] ConfirmEmailCommand command)
@@ -53,6 +55,7 @@ public class AuthController(JwtConfig jwtConfig) : BaseController
     }
 
     [HttpPost("login")]
+    [HashesPassword]
     [ProducesResponseType(typeof(TokenDto), (int)HttpStatusCode.OK)]
     [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.BadRequest)]
     public async Task<IActionResult> Login([FromBody] UserLoginCommand userLoginCommand)
@@ -67,6 +70,7 @@ public class AuthController(JwtConfig jwtConfig) : BaseController
 
     [Authorize]
     [HttpPost("step-up")]
+    [HashesPassword]
     [ProducesResponseType(typeof(TokenDto), (int)HttpStatusCode.OK)]
     [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.BadRequest)]
     [ProducesResponseType((int)HttpStatusCode.Unauthorized)]
@@ -86,6 +90,7 @@ public class AuthController(JwtConfig jwtConfig) : BaseController
     }
 
     [HttpPost("reset-password")]
+    [HashesPassword]
     [ProducesResponseType((int)HttpStatusCode.NoContent)]
     [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.BadRequest)]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordCommand command)

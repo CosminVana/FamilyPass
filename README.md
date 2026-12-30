@@ -97,7 +97,7 @@ dotnet user-secrets set "ServerKeyConfig:Key" ([Convert]::ToBase64String([Securi
 | Section | Notes |
 |---|---|
 | `CorsConfig:AllowedOrigins` | Exact origins only (e.g. `https://app.example.com`). `*`, wildcards or paths fail startup. Development allows `http://localhost:5173`. |
-| `PasswordHashingConfig` | Argon2id cost for login passwords (default 64 MiB, 3 iterations, parallelism 1). Never below 19 MiB / 2 iterations; startup fails otherwise. |
+| `PasswordHashingConfig` | Argon2id cost for login passwords (default 64 MiB, 3 iterations, parallelism 1). Never below 19 MiB / 2 iterations; startup fails otherwise. `maxConcurrentHashes` (4) run at once, `queueLimit` (20) more requests wait, further ones get 429. |
 | `BreachedPasswordConfig:Enabled` | Have I Been Pwned range check on new login passwords. Set to `false` for offline development. |
 | `RegistrationConfig:AutoConfirmEmail` | Default `false`: new accounts must open the emailed confirmation link before they can sign in. `true` is a Development-only shortcut (startup fails elsewhere). |
 | `JwtConfig` | `expiresIn` = access-token minutes (5–15, default 10); `refreshTokenLifetimeDays` (sliding, default 14); `refreshCookiePath` must equal the URL prefix of the auth endpoints as the browser sees it (`/auth` when the API is at the site root); `concurrentRefreshGraceSeconds` (default 10); `stepUpMinutes` = how long the step-up claim stays valid after the login password was re-entered (1–15, default 5). |
@@ -108,6 +108,7 @@ dotnet user-secrets set "ServerKeyConfig:Key" ([Convert]::ToBase64String([Securi
 | `ItemsConfig:MaxRevisions` | How many previous revisions of an item are kept (default 10); older ones are deleted on every edit. |
 | `ItemsConfig:TrashRetentionDays` | How long a trashed item can be restored (default 30); the daily maintenance job then deletes it with its revisions. |
 | `RateLimitConfig` | Per-minute limits: `authPerIpPerMinute` (10) and `authPerEmailPerMinute` (5) for credential endpoints under `/auth`; `defaultPerUserPerMinute` (300); `lookupPerUserPerMinute` (10). 429 + `Retry-After` when exceeded. Behind a reverse proxy, configure forwarded headers so the client IP is the real one. |
+| `EmailLimitsConfig` | Emails per user and hour: `emailChangesPerUserPerHour` (5), `invitationsPerUserPerHour` (30), `notificationsPerUserPerHour` (60, for each other action). `dailyLimit` (200): after that many emails in a day, invitations and email changes are refused until midnight UTC; security emails still go out. Keep it below the mail provider's quota. `alertAddress`: who is emailed when the daily limit is reached (empty: only logged). The counters are in the database, so a restart doesn't reset them. |
 | `RequestLimitsConfig:MaxRequestBodyBytes` | Default request body limit (256 KiB, 413 above it). |
 | `LoggingConfig:WriteToDatabase` | Serilog `Logs` table sink (default `true`). Bodies, credentials and auth keys are never logged. |
 | `DatabaseConfig:EnableSensitiveDataLogging` | EF Core parameter logging; honoured **only** in Development and off by default. |

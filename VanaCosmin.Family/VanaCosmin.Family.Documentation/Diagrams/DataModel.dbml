@@ -37,6 +37,18 @@ Table AuditLogs {
   }
 }
 
+Table EmailCounters {
+  Name    nvarchar(100)     [not null, note: 'Invitation, EmailChange, the command name for other actions, or DailyTotal']
+  UserId  uniqueidentifier  [not null, note: 'No FK; all zeros for DailyTotal']
+  EndsAt  datetime2         [not null, note: 'An hour after the first email; midnight UTC for DailyTotal']
+  Count   int               [not null]
+
+  indexes {
+    (Name, UserId) [pk]
+    EndsAt
+  }
+}
+
 Table Families {
   Id               uniqueidentifier  [pk, not null]
   Name             nvarchar(100)     [not null, note: 'Plaintext (6.1)']

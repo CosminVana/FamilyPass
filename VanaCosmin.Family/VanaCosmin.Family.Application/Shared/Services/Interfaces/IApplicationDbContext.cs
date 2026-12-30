@@ -7,6 +7,7 @@ namespace VanaCosmin.Family.Application.Shared.Services.Interfaces;
 public interface IApplicationDbContext
 {
     DbSet<AuditLog> AuditLogs { get; set; }
+    DbSet<EmailCounter> EmailCounters { get; set; }
     DbSet<RefreshToken> RefreshTokens { get; set; }
     DbSet<UserKeys> UserKeys { get; set; }
     DbSet<UserPreferences> UserPreferences { get; set; }

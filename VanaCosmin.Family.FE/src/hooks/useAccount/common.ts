@@ -1,4 +1,4 @@
-import { commandErrors } from '~/store/api';
+import { commandErrors, isTooManyRequests } from '~/store/api';
 
 export const AUTO_LOCK_OPTIONS: readonly number[] = [1, 5, 15, 30, 60, 240];
 export const CLIPBOARD_OPTIONS: readonly number[] = [10, 30, 60, 120, 300];
@@ -13,7 +13,7 @@ export const accountNameProblem = (name: string) =>
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export type EmailChangeProblem = 'invalid' | 'same' | 'taken' | 'failed';
+export type EmailChangeProblem = 'invalid' | 'same' | 'tooMany' | 'failed';
 
 export function emailChangeProblem(
   newEmail: string,
@@ -25,12 +25,11 @@ export function emailChangeProblem(
   return undefined;
 }
 
-const TAKEN = 'Another account uses this email address.';
 const SAME = 'This is already your email address.';
 
 export function emailChangeFailure(error: unknown): EmailChangeProblem {
   const messages = commandErrors(error)?.NewEmail ?? [];
-  if (messages.includes(TAKEN)) return 'taken';
+  if (isTooManyRequests(error)) return 'tooMany';
   if (messages.includes(SAME)) return 'same';
   if (messages.length > 0) return 'invalid';
   return 'failed';

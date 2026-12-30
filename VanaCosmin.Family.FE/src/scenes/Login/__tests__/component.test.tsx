@@ -74,14 +74,14 @@ describe('Login', () => {
     expect(store.getState().auth.status).toBe('signedOut');
   });
 
-  it('shows one generic error for wrong credentials and clears the password', async () => {
+  it('shows one generic error for every refusal and clears the password', async () => {
     failWith({ isValid: false, errors: { '': ['Invalid username or password'] } });
     const { user, store } = setup();
 
     await signIn(user);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Email or login password is incorrect.',
+      'Wrong email or password, or too many attempts.',
     );
     expect(screen.getByLabelText(/^Login password/)).toHaveValue('');
     expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('ana@example.com');
@@ -89,19 +89,8 @@ describe('Login', () => {
     expect(getLoginPassword()).toBeUndefined();
   });
 
-  it('tells a locked-out user to wait 15 minutes', async () => {
-    failWith({ isValid: false, errors: { LockedOut: ['Too many failed sign-in attempts.'] } });
-    const { user } = setup();
-
-    await signIn(user);
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Too many attempts. Try again in 15 minutes.',
-    );
-  });
-
-  it('asks to confirm the email when it is not confirmed and can resend the link', async () => {
-    failWith({ isValid: false, errors: { EmailNotConfirmed: ['Confirm your email address.'] } });
+  it('reminds of the confirmation email after a refusal and can resend the link', async () => {
+    failWith({ isValid: false, errors: { '': ['Wrong email or password'] } });
     let resent: unknown;
     server.use(
       http.post(`${MOCK_BASE_URL}/auth/confirm-email/resend`, async ({ request }) => {
@@ -113,7 +102,7 @@ describe('Login', () => {
 
     await signIn(user);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Confirm your email first.');
+    expect(await screen.findByText(/Confirm your email first/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Resend confirmation email' }));
 
     expect(
@@ -122,8 +111,8 @@ describe('Login', () => {
     expect(resent).toEqual({ email: 'ana@example.com' });
   });
 
-  it('offers no resend for other sign-in problems', async () => {
-    failWith({ isValid: false, errors: { '': ['Invalid username or password'] } });
+  it('offers no resend for a rate limit', async () => {
+    failWith({}, 429);
     const { user } = setup();
 
     await signIn(user);

@@ -21,6 +21,7 @@ public class UserRegistrationCommandHandler(
     IEmailService emailService,
     EmailConfirmationService emailConfirmationService,
     UnconfirmedAccountRemover unconfirmedAccountRemover,
+    RegistrationIdReservations idReservations,
     RegistrationConfig registrationConfig,
     AccountKeyProtector accountKeyProtector,
     TimeProvider timeProvider)
@@ -30,7 +31,12 @@ public class UserRegistrationCommandHandler(
 
     public async Task<CommandResponse> Handle(UserRegistrationCommand request, CancellationToken cancellationToken)
     {
-        var normalizedEmail = userManager.NormalizeEmail(request.Email);
+        var normalizedEmail = userManager.NormalizeEmail(request.Email)!;
+        var bundle = request.KeyBundle;
+        if (await BelongsToSomeoneElseAsync(bundle.UserId, bundle.PersonalVault.Id, normalizedEmail, cancellationToken)
+            || !idReservations.TryReserve(normalizedEmail, bundle.UserId, bundle.PersonalVault.Id))
+            return CommandResponse.Failed(IdTaken);
+
         var existing = await userManager.Users.AsNoTracking()
             .SingleOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
         if (existing is { EmailConfirmed: true })
@@ -42,14 +48,6 @@ public class UserRegistrationCommandHandler(
         {
             await transaction.RollbackAsync(cancellationToken);
             return await AnswerForExistingAccount(existing, request.LoginPassword);
-        }
-
-        var bundle = request.KeyBundle;
-        if (await userManager.FindByIdAsync(bundle.UserId.ToString()) is not null
-            || await applicationDbContext.Vaults.AnyAsync(v => v.Id == bundle.PersonalVault.Id, cancellationToken))
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return CommandResponse.Failed(IdTaken);
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -139,6 +137,11 @@ public class UserRegistrationCommandHandler(
 
         return CommandResponse.Ok();
     }
+
+    private async Task<bool> BelongsToSomeoneElseAsync(Guid userId, Guid vaultId, string normalizedEmail, CancellationToken cancellationToken) =>
+        await userManager.Users.AnyAsync(u => u.Id == userId && u.NormalizedEmail != normalizedEmail, cancellationToken)
+        || await applicationDbContext.Vaults.AnyAsync(v => v.Id == vaultId
+            && (v.Type != VaultType.Personal || v.OwnerUser!.NormalizedEmail != normalizedEmail), cancellationToken);
 
     private async Task<CommandResponse> AnswerForExistingAccount(ApplicationUser existing, string loginPassword)
     {

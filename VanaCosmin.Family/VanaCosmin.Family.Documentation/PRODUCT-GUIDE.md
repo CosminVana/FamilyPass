@@ -189,7 +189,7 @@ Nothing to do as a user. What you notice:
 4. You can't sign in until your email address is confirmed (see *Email confirmation*).
 
 #### How it works behind
-- **Login password hashing:** an Argon2id `IPasswordHasher` (Konscious library) replaces Identity's PBKDF2. Defaults are 64 MiB, 3 iterations, parallelism 1, a 16-byte salt and a 32-byte hash, compared with `FixedTimeEquals`. Startup refuses anything below 19 MiB or 2 iterations. Hashes use the PHC format `$argon2id$v=19$m=…,t=…,p=…$salt$hash`, so the cost can be raised later. A hash with a lower cost, or an old PBKDF2 hash, returns `SuccessRehashNeeded` and is re-hashed at the next correct login. At most 4 hashes run at once (`MaxConcurrentHashes`), which caps server memory during a burst of logins.
+- **Login password hashing:** an Argon2id `IPasswordHasher` (Konscious library) replaces Identity's PBKDF2. Defaults are 64 MiB, 3 iterations, parallelism 1, a 16-byte salt and a 32-byte hash, compared with `FixedTimeEquals`. Startup refuses anything below 19 MiB or 2 iterations. Hashes use the PHC format `$argon2id$v=19$m=…,t=…,p=…$salt$hash`, so the cost can be raised later. A hash with a lower cost, or an old PBKDF2 hash, returns `SuccessRehashNeeded` and is re-hashed at the next correct login. At most 4 hashes run at once (`MaxConcurrentHashes`), which caps server memory during a burst of logins; 20 more requests wait in a queue.
 - **Why Argon2id on the server:** users sometimes reuse the master password as the login password. A cheap PBKDF2 hash would then be an easier offline target than `EncryptedAccountKey`.
 - **Breached passwords:** `PwnedPasswordValidator` calls the HIBP range API. Only the first 5 hex characters of the SHA-1 are sent, with `Add-Padding: true`. If HIBP can't be reached, the check fails open and logs a warning. `BreachedPasswordConfig:Enabled` can turn it off for offline development.
 - **Identity policy** (`IdentityPolicy`): minimum length 12, no composition rules, lockout after 5 failures for 15 minutes, unique email, confirmed email required.
@@ -275,9 +275,11 @@ Nothing to do as a user. What you notice:
   - Trusted Types work without a default policy. Two issues were fixed to make that possible: zod runs `jitless` (no `new Function`), and build assets are never inlined as `data:` URIs.
   - No CDN scripts or fonts are used.
 - **Rate limits:** one global chained limiter, so no endpoint can be missed.
-  - `auth` (credential endpoints under `/auth`): 10 per minute per IP, plus 5 per minute per email. The email is read from the JSON body.
+  - `auth` (credential endpoints under `/auth`): 10 per minute per IP (IPv6: per /64 network, `ClientNetwork`), plus 5 per minute per email. `AuthRequestBodyMiddleware` reads the email and refuses a body it can't read unambiguously: only `application/json` (415), at most 16 KiB, or 192 KiB for registration (413), no duplicate fields and an email in printable ASCII (400).
   - `default` (everything else): 300 per minute per user, or per IP when anonymous.
   - `lookup`: 10 per minute per user, opt-in for user lookup by email.
+  - Password hashing: requests to actions marked `[HashesPassword]` wait for one of 4 slots, at most 20 at a time (`PasswordHashingQueueMiddleware`, `PasswordHashingConfig`). `HashesPasswordCoverageTests` pins the list.
+  - Emails: `CommandEmailLimitBehavior` limits commands marked `[SendsEmail]` per user and hour (`EmailLimitsConfig`: 5 email changes, 30 invitations, 60 of each other action). Once the server sent 200 emails in a day, invitations and email changes get 429 until midnight UTC. This is logged as an error and emailed to `AlertAddress`, if set. The counters are rows in `EmailCounters`, so they survive a restart; `EmailCounterCleanupJob` deletes ended ones daily. `SendsEmailCoverageTests` finds commands without the marker.
   - A rejected request gets 429 with `Retry-After`.
   - Deviation: `/auth/refresh` and `/auth/logout` use `default`. Page reloads otherwise exhausted the credential limit, and a 429 on logout would leave the session valid.
 - **Log redaction:**
@@ -398,7 +400,7 @@ Nothing to do as a user. This is the encryption library that every later feature
   - Your `VaultMember` row: `Manage`, `Active`, `AccountKey` wrap.
   - The audit entry `UserRegistered`.
   - Any failure rolls everything back.
-- **No account enumeration:** an email that already has a confirmed account gets the same 200 after the same password checks and the same Argon2id work. The real owner receives an "already registered" email instead.
+- **No account enumeration:** an email that already has a confirmed account gets the same 200 after the same password checks and the same Argon2id work. The real owner receives an "already registered" email instead. The IDs are checked before the email and stay reserved for that email for 5 days (`RegistrationIdReservations`), so trying them again shows nothing either.
 - **Unconfirmed registration for the same email:** the new one replaces it in the same transaction. If the new one is refused, the old one stays.
 - **Afterwards:** the confirmation email is sent. The client wipes all generated keys and shows A4. It doesn't try to sign in: the email isn't confirmed yet, and an email that already has an account gets the same 200, so a sign-in attempt would only fail. The first sign-in and unlock re-derive the keys from the master password. After any failure, keys are wiped too and a retry generates new ones.
 
@@ -414,7 +416,7 @@ Nothing to do as a user. This is the encryption library that every later feature
    - Forgot the login password before confirming, or didn't register yourself? Click **Register again**: a new registration replaces the unconfirmed one.
    - An account that isn't confirmed within 3 days is deleted. You can then register again.
 5. No email? Click **Resend confirmation email**. The button then waits 60 seconds ("You can resend the email in … seconds").
-6. If you try to sign in before confirming, the sign-in page says "Confirm your email first…" and offers the same resend button.
+6. If you try to sign in before confirming, sign-in is refused. The page reminds you to confirm your email and offers the same resend button.
 
 #### How it works behind
 - **`POST /auth/confirm-email { userId, token, loginPassword }`:**
@@ -428,7 +430,7 @@ Nothing to do as a user. This is the encryption library that every later feature
 - **Clean-up:** `UnconfirmedAccountCleanupJob`, a daily `IMaintenanceJob`, deletes accounts that are still unconfirmed after 3 days, with their keys, personal vault and memberships. It uses `UnconfirmedAccountRemover`, like a registration that replaces an unconfirmed one. The removal only succeeds while the account is unconfirmed, and it removes IP address, browser, device name and email from the audit entries.
 - **Auth key:** both endpoints are on the auth-key allow-list (`[AuthKeyExempt]`), pinned by `AuthKeyCoverageTests`.
 - **The link:** built from `FrontendConfig` as `/confirm-email?userId=…&token=…`. The email contains only this one-time link.
-- **Sign-in:** an unconfirmed account gets the `EmailNotConfirmed` error key **only after** the correct password. Someone without the password can't learn that the account exists this way.
+- **Sign-in:** an unconfirmed account is refused with the general sign-in message, also after the correct password. Naming the reason would show anyone who registers somebody's address whether it was free.
 - **Development:** `AutoConfirmEmail` is off by default and allowed only in Development or Testing. Development writes emails to a pickup folder instead of sending them.
 
 ### Sign in and unlock
@@ -438,10 +440,8 @@ Nothing to do as a user. This is the encryption library that every later feature
 1. **Sign in** (`/login`):
    - Enter your **Email** and **Login password**, then click **Sign in**.
    - Possible errors:
-     - "Email or login password is incorrect."
-     - "Too many attempts. Try again in 15 minutes." (locked out)
-     - "Confirm your email first…" (with a resend button)
-     - "Too many attempts. Wait a minute and try again." (rate limited)
+     - "Wrong email or password, or too many attempts…" It is the same for a wrong password, a locked account and an unconfirmed email. Below it: "New account? Confirm your email first…" with a resend button.
+     - "Too many attempts. Wait a minute and try again." (rate limited, or the server is busy with other sign-ins)
 2. **Unlock** (`/unlock`):
    - Enter your **Master password** and click **Unlock**. You land on your items.
    - A wrong password shows "That master password is incorrect." After 5 wrong tries you must wait 2, 4, 8, 16, then 30 seconds between attempts.
@@ -457,7 +457,7 @@ Nothing to do as a user. This is the encryption library that every later feature
   - The lockout check runs before the password check.
   - A wrong password counts toward lockout (5 failures, then 15 minutes) and writes `SignInFailed`, plus `AccountLockedOut` when the account locks.
   - On success: a new session ID, a refresh cookie, a 10-minute access token and the audit entry `SignedIn`.
-  - Unknown emails write no audit row, but are answered like a real account: a dummy Argon2id check runs (same cost), and after 5 failures the address is "locked out" for 15 minutes (`UnknownAccountLockout`, in memory). Neither the response time nor the lockout message shows whether an account exists.
+  - Unknown emails write no audit row. An unknown email, a locked account, a wrong password and an unconfirmed email get the same answer, after the same Argon2id work (a dummy check for the first two), so neither the message nor the response time shows whether an account exists.
 - **New device:**
   - A device is new when none of your refresh tokens has the same device name **and** browser/OS family. Versions are ignored, so a browser update doesn't count.
   - A new device triggers `NewDeviceLogin` and a "new sign-in" email.
@@ -1121,7 +1121,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 3. **Lock after** (1, 5, 15, 30, 60 or 240 minutes) and **Clear clipboard after** (10 seconds to 5 minutes) save as soon as you choose a value.
 4. Open **Account** (`/settings/account`).
    - **Name:** edit it (at most 100 characters) and save. People you share with see it.
-   - **Email:** type a **New email address** and click **Change email**. Enter your login password in "Confirm it's you". The page then says it is waiting for confirmation. Open the link sent to the new address. It opens **Confirm new email**, where you sign in and unlock first if needed, then click **Confirm**. Your old address gets a notice when you request the change. Both addresses get an email when it is confirmed.
+   - **Email:** type a **New email address** and click **Change email**. Enter your login password in "Confirm it's you". The page then says it is waiting for confirmation. It doesn't say whether the address already has an account; in that case no link arrives. At most 5 changes an hour. Open the link sent to the new address. It opens **Confirm new email**, where you sign in and unlock first if needed, then click **Confirm**. Your old address gets a notice when you request the change. Both addresses get an email when it is confirmed.
    - **Login password:** enter **Current login password**, **New login password** and the confirmation, then click **Change login password**. Your other devices are signed out. This does not touch your vaults.
 
 #### How it works behind
@@ -1133,13 +1133,13 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - `PUT /account/password` is exempt from the auth key (7.16). It revokes every other refresh token.
 - **Email change, step 1:** `POST /account/email-change { newEmail }`.
   - Needs `[RequiresStepUp]` (5 minutes) **and** `X-Auth-Key`. The reason: the email is the reset channel for the login password, so someone holding only the login password must not be able to move it.
-  - The new address must differ from the current one and must not belong to another account.
+  - The new address must differ from the current one. If it already has an account, the answer is the same, but its owner gets a notice (`EmailTemplates.EmailChangeToExistingAccount`) instead of a link.
   - The server stores `AspNetUsers.PendingEmail` and `PendingEmailRequestedAt` and audits `EmailChangeRequested`.
   - It emails a link to the new address (`/settings/account/confirm-email?email=…&token=…`) and a notice to the old address.
   - It answers 202.
 - **The token:** ASP.NET Identity's change-email token. It is bound to the user, the new address and the security stamp. Its lifetime is Identity's default; the code does not configure it.
 - **Email change, step 2:** `POST /account/email-change/confirm { email, token }`. This is a normal command, so it needs the user signed in, unlocked, and sending the auth key.
-  - The address must equal the current `PendingEmail`, so only the latest request counts.
+  - The address must equal the current `PendingEmail`, so only the latest request counts. The token is checked before the address, so a guess doesn't show whether the address has an account.
   - `ChangeEmailAsync` checks the token, sets the email as confirmed and replaces the security stamp. The user name (which is the email) is updated in the same transaction.
   - `PendingEmail` is cleared and `EmailChanged` is audited. The `AccountEmailChanged` email goes to both addresses.
 - **Resemblance check (client):** the login password form cannot compare against the master password, because the app doesn't keep it after unlocking. It runs Argon2id over a few likely spellings of the new login password (as typed, lower case, without trailing digits or symbols) with the stored parameters. It rejects the new password if one of them decrypts `EncryptedAccountKey`. Other spellings are still caught by the reuse check at the next unlock (7.2).
@@ -1449,13 +1449,13 @@ Writing this guide meant re-reading the code. These points came up, and all six 
 | # | Where | Finding | Fix |
 |---|---|---|---|
 | 1 | Sign in, `UserLoginCommandHandler` | **Account enumeration by timing:** an unknown email was answered at once, while a known one first ran a 64 MiB Argon2id check | Unknown emails run a dummy Argon2id verification with the same cost |
-| 2 | Sign in | **Account enumeration by lockout:** after 5 wrong passwords a real account answered "locked out", while an unknown email kept the generic error | `UnknownAccountLockout` locks unknown emails out the same way (5 failures, 15 minutes, in memory) |
+| 2 | Sign in | **Account enumeration by lockout:** after 5 wrong passwords a real account answered "locked out", while an unknown email kept the generic error | A lockout, a wrong password and an unknown email get the same answer at the same cost |
 | 3 | Forgot password, and every email | **Account enumeration by timing:** the reset email was sent over SMTP inside the request, so existing accounts answered more slowly | Emails go to a background outbox (`BackgroundEmailOutbox`) after the response; still only after the change is saved |
 | 4 | Delete account | If `DELETE /account` failed after My vault was deleted and the app locked before a retry, the account couldn't be unlocked again and needed the operator procedure | Unlock reports a missing personal vault separately and offers **Finish deleting my account** (step-up only, no keys). Still refused as a possible attack if you weren't deleting |
 | 5 | Transfer family ownership, text `familyTransferText` | The dialog said "master password", but the step-up asks for the **login** password | Wording fixed |
 | 6 | Vault key rotation | No email was sent when a vault key rotated (SECURITY-GUIDE.md 8.1 lists "key rotation") | Every other active member is emailed after a complete rotation (`EmailTemplates.VaultKeyRotated`) |
 
-Tests: `RegistrationAndLoginTests.An_unknown_email_gets_the_same_answers_and_lockout_as_a_real_account`, `EmailServiceTests`, `EmailRegistrationTests`, `VaultRemovalAndRotationTests.A_rotation_emails_the_other_members_but_not_the_manager_or_the_removed_member`, `personalVault.unit.test.ts`.
+Tests: `AccountDiscoveryTests`, `EmailServiceTests`, `EmailRegistrationTests`, `VaultRemovalAndRotationTests.A_rotation_emails_the_other_members_but_not_the_manager_or_the_removed_member`, `personalVault.unit.test.ts`.
 
 ## Glossary
 

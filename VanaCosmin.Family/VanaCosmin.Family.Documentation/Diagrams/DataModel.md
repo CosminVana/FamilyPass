@@ -33,6 +33,13 @@ erDiagram
         nvarchar Details
     }
 
+    EmailCounters {
+        nvarchar Name PK
+        uniqueidentifier UserId PK
+        datetime2 EndsAt
+        int Count
+    }
+
     Folders {
         uniqueidentifier Id PK
         uniqueidentifier VaultId FK
@@ -243,6 +250,17 @@ Security-relevant events (SECURITY-GUIDE.md 6.2). Deleted after `AuditConfig.Ret
 | IpAddress | `nvarchar(45)` | Yes | Personal data |
 | UserAgent | `nvarchar(512)` | Yes | Personal data |
 | Details | `nvarchar(4000)` | Yes | Typed JSON (`IAuditDetails`); never secrets, keys, tokens or ciphertext |
+
+### EmailCounters
+
+How many emails each user's actions sent in the current hour, and how many the server sent today (SECURITY-GUIDE.md 8.1). Ended rows are deleted daily. Index on `EndsAt`.
+
+| Column | Type | Nullable | Notes |
+|---|---|---|---|
+| **Name** | `nvarchar(100)` | No | Composite PK. `Invitation`, `EmailChange`, the command name for other actions, or `DailyTotal` |
+| **UserId** | `uniqueidentifier` | No | Composite PK. No FK; all zeros for `DailyTotal` |
+| EndsAt | `datetime2` | No | UTC. An hour after the first email; midnight for `DailyTotal` |
+| Count | `int` | No | |
 
 ### Families
 

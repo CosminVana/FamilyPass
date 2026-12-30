@@ -15,7 +15,7 @@ import { type AccountDetailsResponse, useRequestEmailChangeMutation } from '~/st
 const PROBLEM_TEXT: Record<EmailChangeProblem, string> = {
   invalid: 'accountEmailInvalid',
   same: 'accountEmailSame',
-  taken: 'accountEmailTaken',
+  tooMany: 'accountEmailTooMany',
   failed: 'accountEmailFailed',
 };
 

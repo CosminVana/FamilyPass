@@ -90,6 +90,7 @@ const RESULT_TEXT: Partial<Record<InviteResult, string>> = {
   forbidden: 'vaultActionForbidden',
   conflict: 'inviteConflict',
   invalid: 'inviteInvalid',
+  tooMany: 'inviteTooMany',
   failed: 'vaultActionFailed',
 };
 

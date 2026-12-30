@@ -5,6 +5,7 @@ using VanaCosmin.Family.Domain.Entities;
 
 namespace VanaCosmin.Family.Application.Families.Commands.CreateFamilyInvitation;
 
+[SendsEmail(EmailKind.Invitation)]
 public class CreateFamilyInvitationCommand : BaseCommand<CommandResponse<FamilyInvitationDto>?>
 {
     public Guid FamilyId { get; set; }

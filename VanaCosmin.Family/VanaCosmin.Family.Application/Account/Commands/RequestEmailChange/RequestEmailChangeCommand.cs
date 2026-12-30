@@ -5,6 +5,7 @@ using VanaCosmin.Family.Application.Mediator.CQRS;
 namespace VanaCosmin.Family.Application.Account.Commands.RequestEmailChange;
 
 [RequiresStepUp]
+[SendsEmail(EmailKind.EmailChange)]
 public class RequestEmailChangeCommand : BaseCommand<CommandResponse<AccountDto>?>
 {
     public EmailChangeDto Change { get; set; } = new();

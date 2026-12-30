@@ -53,6 +53,7 @@ public static class ServiceBuilderExtensions
         else
             services.AddSingleton<IEmailTransport, SmtpEmailService>();
 
+        services.AddSingleton<DailyEmailCounter>();
         services.AddSingleton<BackgroundEmailOutbox>();
         services.AddSingleton<IEmailOutbox>(provider => provider.GetRequiredService<BackgroundEmailOutbox>());
         services.AddHostedService(provider => provider.GetRequiredService<BackgroundEmailOutbox>());

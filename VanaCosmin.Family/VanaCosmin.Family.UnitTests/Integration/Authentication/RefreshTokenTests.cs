@@ -59,8 +59,7 @@ public sealed class RefreshTokenTests : IDisposable
         await _userManager.CreateAsync(new ApplicationUser { Email = Email, UserName = Email, EmailConfirmed = true }, Password);
 
         var response = await new UserLoginCommandHandler(_userManager, Tokens(), RefreshTokens(), _context,
-                new AuditService(_context, _requestInfo, Substitute.For<ICurrentUserService>(), _time), _email, _requestInfo, _time,
-                new UnknownAccountLockout(new MemoryCache(new MemoryCacheOptions()), _time))
+                new AuditService(_context, _requestInfo, Substitute.For<ICurrentUserService>(), _time), _email, _requestInfo, _time)
             .Handle(new UserLoginCommand { Email = Email, Password = Password, DeviceName = "Laptop" }, CancellationToken.None);
 
         Assert.IsTrue(response.IsValid);

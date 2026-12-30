@@ -5,7 +5,7 @@ using VanaCosmin.Family.Application.Shared.Email;
 
 namespace VanaCosmin.Family.Infrastructure.Services.Email;
 
-public sealed class BackgroundEmailOutbox(IEmailTransport transport, ILogger<BackgroundEmailOutbox> logger)
+public sealed class BackgroundEmailOutbox(IEmailTransport transport, DailyEmailCounter counter, ILogger<BackgroundEmailOutbox> logger)
     : BackgroundService, IEmailOutbox
 {
     public static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(10);
@@ -15,6 +15,7 @@ public sealed class BackgroundEmailOutbox(IEmailTransport transport, ILogger<Bac
 
     public Task PostAsync(EmailMessage message, CancellationToken cancellationToken)
     {
+        counter.AddQueued();
         if (!_channel.Writer.TryWrite(message))
             logger.LogError("Email \"{Subject}\" was not queued: the API is stopping.", message.Subject);
         return Task.CompletedTask;
@@ -44,6 +45,7 @@ public sealed class BackgroundEmailOutbox(IEmailTransport transport, ILogger<Bac
 
     private async Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
+        await counter.SaveAsync();
         try
         {
             await transport.SendAsync(message, cancellationToken);

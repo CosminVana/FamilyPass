@@ -47,7 +47,7 @@ public static class EmailTemplates
 
     public static EmailMessage AccountEmailChangedNotice(string oldAddress, string newAddress) => Build(oldAddress,
         "Your account email is changing",
-        $"Your account email is being changed to {newAddress}. From now on, notifications and password resets go to the new address.",
+        $"Your account email is being changed to {newAddress}. Once that address is confirmed, notifications and password resets go there.",
         footer: NotYou);
 
     public static EmailMessage ConfirmNewAccountEmail(string newAddress, Uri link) => Build(newAddress,
@@ -55,6 +55,16 @@ public static class EmailTemplates
         "Confirm this address to make it the email of your account.",
         link: link, linkText: "Confirm new email address",
         footer: "If you didn't ask for this, ignore this email.");
+
+    public static EmailMessage EmailChangeToExistingAccount(string to) => Build(to,
+        "Someone tried to use your email for another account",
+        "Someone asked to change the email of another account to this address, but this address already has an account. Nothing was changed.",
+        footer: "If this was you, use another address, or delete the account with this address first. If it wasn't you, you can ignore this email.");
+
+    public static EmailMessage DailyEmailLimitReached(string to, int dailyLimit) => Build(to,
+        "Daily email limit reached",
+        $"The server sent {dailyLimit} emails today. Invitations and email changes are refused until midnight UTC. Security emails, confirmations and password resets are still sent.",
+        footer: "If this is unexpected, check the activity log for accounts that send many invitations or email changes.");
 
     public static EmailMessage AccountEmailChanged(string to, string newAddress) => Build(to,
         "Your account email was changed",

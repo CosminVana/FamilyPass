@@ -4,6 +4,7 @@ using VanaCosmin.Family.Application.Mediator.CQRS;
 
 namespace VanaCosmin.Family.Application.Families.Commands.LeaveFamily;
 
+[SendsEmail(EmailKind.Notification)]
 public class LeaveFamilyCommand : BaseCommand<CommandResponse<FamilyVaultsDto>?>
 {
     public Guid FamilyId { get; set; }

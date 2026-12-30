@@ -32,13 +32,12 @@ public sealed class RegistrationAndLoginTests : IDisposable
     private readonly ApplicationDbContext _context;
     private readonly TestTimeProvider _time = new();
     private readonly IEmailService _email = Substitute.For<IEmailService>();
-    private readonly UnknownAccountLockout _unknownAccounts;
+    private readonly RegistrationIdReservations _idReservations = new(new MemoryCache(new MemoryCacheOptions()));
     private StubHttpMessageHandler _hibp = StubHttpMessageHandler.Returning("");
 
     public RegistrationAndLoginTests()
     {
         _context = _factory.CreateContext();
-        _unknownAccounts = new UnknownAccountLockout(new MemoryCache(new MemoryCacheOptions()), _time);
     }
 
     public void Dispose()
@@ -68,7 +67,7 @@ public sealed class RegistrationAndLoginTests : IDisposable
         new(UserManager(), _context,
             new AuditService(_context, Substitute.For<IRequestInfoService>(), Substitute.For<ICurrentUserService>(), _time),
             _email, new EmailConfirmationService(UserManager(), _email, new FrontendConfig { BaseUrl = "https://app.test" }),
-            new UnconfirmedAccountRemover(UserManager(), _context),
+            new UnconfirmedAccountRemover(UserManager(), _context), _idReservations,
             new RegistrationConfig { AutoConfirmEmail = autoConfirmEmail }, TestServerKey.Protector, _time);
 
     private Task<CommandResponse> Register(UserRegistrationCommand command) =>
@@ -81,7 +80,7 @@ public sealed class RegistrationAndLoginTests : IDisposable
         new UserLoginCommandHandler(UserManager(), new TokenService(TestConfigs.Jwt(), TimeProvider.System),
                 new RefreshTokenService(TestConfigs.Jwt(), Substitute.For<IRequestInfoService>(), TimeProvider.System), _context,
                 new AuditService(_context, Substitute.For<IRequestInfoService>(), Substitute.For<ICurrentUserService>(), _time),
-                _email, Substitute.For<IRequestInfoService>(), _time, _unknownAccounts)
+                _email, Substitute.For<IRequestInfoService>(), _time)
             .Handle(new UserLoginCommand { Email = email, Password = password }, CancellationToken.None);
 
     private async Task AssertNothingWasCreated()
@@ -204,19 +203,7 @@ public sealed class RegistrationAndLoginTests : IDisposable
         var response = await Login(Password);
 
         Assert.IsFalse(response.IsValid);
-        Assert.AreEqual(UserLoginCommandHandler.EmailNotConfirmed, response.Errors[UserLoginCommandHandler.EmailNotConfirmedKey].Single());
-    }
-
-    [TestMethod]
-    public async Task The_unconfirmed_error_is_only_given_after_the_password_was_verified()
-    {
-        await Handler(autoConfirmEmail: false).Handle(TestRegistration.Command(), CancellationToken.None);
-
-        var response = await Login("a different wrong password");
-
-        Assert.IsFalse(response.IsValid);
-        Assert.IsFalse(response.Errors.ContainsKey(UserLoginCommandHandler.EmailNotConfirmedKey));
-        Assert.AreEqual(UserLoginCommandHandler.InvalidCredentials, response.Errors[string.Empty].Single());
+        Assert.AreEqual(UserLoginCommandHandler.InvalidCredentials, response.Errors[""].Single());
     }
 
     [TestMethod]
@@ -335,36 +322,16 @@ public sealed class RegistrationAndLoginTests : IDisposable
     {
         await Register();
 
-        for (var attempt = 1; attempt <= 4; attempt++)
+        for (var attempt = 1; attempt <= 5; attempt++)
             Assert.AreEqual(UserLoginCommandHandler.InvalidCredentials, (await Login("wrong password")).Errors![""].Single());
-
-        Assert.AreEqual(UserLoginCommandHandler.LockedOut, (await Login("wrong password")).Errors![UserLoginCommandHandler.LockedOutKey].Single());
 
         var sixth = await Login(Password);
         Assert.IsFalse(sixth.IsValid);
-        Assert.AreEqual(UserLoginCommandHandler.LockedOut, sixth.Errors[UserLoginCommandHandler.LockedOutKey].Single());
+        Assert.AreEqual(UserLoginCommandHandler.InvalidCredentials, sixth.Errors[""].Single());
 
         var user = await _context.Users.AsNoTracking().SingleAsync();
         var remaining = user.LockoutEnd!.Value - DateTimeOffset.UtcNow;
         Assert.IsTrue(remaining > TimeSpan.FromMinutes(14) && remaining <= TimeSpan.FromMinutes(15));
-    }
-
-    [TestMethod]
-    public async Task An_unknown_email_gets_the_same_answers_and_lockout_as_a_real_account()
-    {
-        const string Unknown = "nobody@example.com";
-
-        for (var attempt = 1; attempt <= 4; attempt++)
-        {
-            var response = await Login("wrong password", Unknown);
-            Assert.AreEqual(UserLoginCommandHandler.InvalidCredentials, response.Errors![""].Single());
-        }
-
-        Assert.AreEqual(UserLoginCommandHandler.LockedOut, (await Login("wrong password", Unknown)).Errors![UserLoginCommandHandler.LockedOutKey].Single());
-        Assert.AreEqual(UserLoginCommandHandler.LockedOut, (await Login("wrong password", "NOBODY@example.com ")).Errors![UserLoginCommandHandler.LockedOutKey].Single());
-
-        _time.Advance(IdentityPolicy.LockoutDuration + TimeSpan.FromSeconds(1));
-        Assert.AreEqual(UserLoginCommandHandler.InvalidCredentials, (await Login("wrong password", Unknown)).Errors![""].Single());
     }
 
     [TestMethod]

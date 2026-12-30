@@ -29,6 +29,9 @@ public class ConfirmEmailChangeCommandHandler(
         if (user.PendingEmail is null
             || !string.Equals(userManager.NormalizeEmail(user.PendingEmail), userManager.NormalizeEmail(newEmail), StringComparison.Ordinal))
             return Failed(AccountErrors.EmailChangeLink);
+        if (!await userManager.VerifyUserTokenAsync(user, userManager.Options.Tokens.ChangeEmailTokenProvider,
+                UserManager<ApplicationUser>.GetChangeEmailTokenPurpose(user.PendingEmail), request.Confirmation.Token))
+            return Failed(AccountErrors.EmailChangeLink);
         if (await userManager.FindByEmailAsync(newEmail) is { } other && other.Id != userId)
             return CommandResponse<AccountDto>.Failed([new ValidationFailure(nameof(EmailChangeDto.NewEmail), AccountErrors.EmailTaken)]);
 

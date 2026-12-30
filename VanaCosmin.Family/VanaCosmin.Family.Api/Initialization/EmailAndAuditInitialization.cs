@@ -12,6 +12,10 @@ public static class EmailAndAuditInitialization
             emailConfig.PickupDirectory = Path.Combine(builder.Environment.ContentRootPath, emailConfig.PickupDirectory);
         builder.Services.RegisterEmail(emailConfig);
 
+        var emailLimitsConfig = new EmailLimitsConfig(builder.Configuration);
+        emailLimitsConfig.Validate();
+        builder.Services.AddSingleton(emailLimitsConfig);
+
         var frontendConfig = new FrontendConfig(builder.Configuration);
         frontendConfig.Validate();
         builder.Services.AddSingleton(frontendConfig);

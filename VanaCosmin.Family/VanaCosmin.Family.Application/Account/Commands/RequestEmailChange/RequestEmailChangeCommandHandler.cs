@@ -31,8 +31,7 @@ public class RequestEmailChangeCommandHandler(
         var newEmail = request.Change.NewEmail.Trim();
         if (string.Equals(userManager.NormalizeEmail(newEmail), user.NormalizedEmail, StringComparison.Ordinal))
             return Failed(AccountErrors.SameEmail);
-        if (await userManager.FindByEmailAsync(newEmail) is not null)
-            return Failed(AccountErrors.EmailTaken);
+        var taken = await userManager.FindByEmailAsync(newEmail) is not null;
 
         user.PendingEmail = newEmail;
         user.PendingEmailRequestedAt = timeProvider.GetUtcNow().UtcDateTime;
@@ -44,7 +43,9 @@ public class RequestEmailChangeCommandHandler(
 
         var token = await userManager.GenerateChangeEmailTokenAsync(user, newEmail);
         var link = frontendConfig.Link(AccountErrors.EmailChangePath, [new("email", newEmail), new("token", token)]);
-        emailService.Enqueue(EmailTemplates.ConfirmNewAccountEmail(newEmail, link));
+        emailService.Enqueue(taken
+            ? EmailTemplates.EmailChangeToExistingAccount(newEmail)
+            : EmailTemplates.ConfirmNewAccountEmail(newEmail, link));
         emailService.Enqueue(EmailTemplates.AccountEmailChangedNotice(user.Email, newEmail));
 
         var query = new GetAccountQuery();

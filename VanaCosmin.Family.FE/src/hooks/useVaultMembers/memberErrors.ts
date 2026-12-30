@@ -1,5 +1,5 @@
 import { keyRing } from '~/crypto';
-import { LOCKED_ERROR } from '~/store';
+import { isTooManyRequests, LOCKED_ERROR } from '~/store';
 
 export type MemberActionResult =
   | 'done'
@@ -7,6 +7,7 @@ export type MemberActionResult =
   | 'forbidden'
   | 'conflict'
   | 'invalid'
+  | 'tooMany'
   | 'failed';
 
 const status = (error: unknown) =>
@@ -20,5 +21,6 @@ export function classifyMemberError(error: unknown): Exclude<MemberActionResult,
   if (code === 403 || code === 404) return 'forbidden';
   if (code === 409) return 'conflict';
   if (code === 400) return 'invalid';
+  if (isTooManyRequests(error)) return 'tooMany';
   return 'failed';
 }

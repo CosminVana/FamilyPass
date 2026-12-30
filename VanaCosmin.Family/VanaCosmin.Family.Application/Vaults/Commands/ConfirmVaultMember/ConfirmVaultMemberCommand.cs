@@ -5,6 +5,7 @@ using VanaCosmin.Family.Common.Crypto;
 
 namespace VanaCosmin.Family.Application.Vaults.Commands.ConfirmVaultMember;
 
+[SendsEmail(EmailKind.Notification)]
 public class ConfirmVaultMemberCommand : BaseCommand<CommandResponse?>
 {
     public Guid VaultId { get; set; }

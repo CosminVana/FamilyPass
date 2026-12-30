@@ -5,6 +5,7 @@ using VanaCosmin.Family.Application.Vaults.Services;
 
 namespace VanaCosmin.Family.Application.Vaults.Commands.InviteVaultMember;
 
+[SendsEmail(EmailKind.Invitation)]
 public class InviteVaultMemberCommand : BaseCommand<CommandResponse<VaultMemberDto>?>
 {
     public Guid VaultId { get; set; }

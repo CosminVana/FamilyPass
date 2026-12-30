@@ -125,6 +125,10 @@ Every command requires proof of the master password: `BaseCommand<T>` implements
 
 A command that must work without the master password carries `[AuthKeyExempt]` (`Mediator/CQRS/AuthKeyExemptAttribute.cs`; the allow-list is in SECURITY-GUIDE.md 7.16). The allow-list is pinned by `AuthKeyCoverageTests`: adding an exemption is a security decision, so it needs a change to SECURITY-GUIDE.md 7.16 and that test. Queries (`GET`) never need the key. Every command must derive from `BaseCommand<T>`.
 
+## Email limits
+
+A command whose handler can send email carries `[SendsEmail(EmailKind.X)]` (`Notification`, `Invitation` or `EmailChange`). `CommandEmailLimitBehavior` (after validation) limits it per user and hour and answers 429. The counters are in the `EmailCounters` table (`EmailLimiter`). `SendsEmailCoverageTests` fails without it. Commands without a signed-in user are limited per IP and email instead and listed in that test.
+
 ## Accessing Current User
 
 The current user is automatically set on `BaseCommand`/`BaseQuery` via `CommandCurrentUserBehavior`/`QueryCurrentUserBehavior`:

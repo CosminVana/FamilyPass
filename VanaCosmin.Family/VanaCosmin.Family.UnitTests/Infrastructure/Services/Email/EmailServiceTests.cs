@@ -4,11 +4,12 @@ using NSubstitute.ExceptionExtensions;
 using VanaCosmin.Family.Application.Shared.Email;
 using VanaCosmin.Family.Common.Configuration;
 using VanaCosmin.Family.Infrastructure.Services.Email;
+using VanaCosmin.Family.UnitTests.TestHelpers;
 
 namespace VanaCosmin.Family.UnitTests.Infrastructure.Services.Email;
 
 [TestClass]
-public class EmailServiceTests
+public sealed class EmailServiceTests : IDisposable
 {
     private static readonly EmailMessage First = new("a@example.com", "First", "text", "<p>html</p>");
     private static readonly EmailMessage Second = new("b@example.com", "Second", "text", "<p>html</p>");
@@ -16,9 +17,17 @@ public class EmailServiceTests
     private readonly IEmailTransport _transport = Substitute.For<IEmailTransport>();
     private readonly IEmailOutbox _outbox = Substitute.For<IEmailOutbox>();
 
-    private EmailService Service() => new(_outbox);
+    private readonly SqliteDbContextFactory _database = new();
 
-    private BackgroundEmailOutbox Outbox() => new(_transport, NullLogger<BackgroundEmailOutbox>.Instance);
+    public void Dispose() => _database.Dispose();
+
+    private BackgroundEmailOutbox Outbox(EmailLimitsConfig? limits = null)
+    {
+        limits ??= new EmailLimitsConfig();
+        var counter = new DailyEmailCounter(EmailLimiterFactory.Create(_database, limits, TimeProvider.System), limits, _transport,
+            NullLogger<DailyEmailCounter>.Instance);
+        return new BackgroundEmailOutbox(_transport, counter, NullLogger<BackgroundEmailOutbox>.Instance);
+    }
 
     private async Task WaitForSendsAsync(int count)
     {
@@ -29,7 +38,7 @@ public class EmailServiceTests
     [TestMethod]
     public async Task Queued_messages_are_released_only_when_flushed_and_only_once()
     {
-        var service = Service();
+        var service = new EmailService(_outbox);
         service.Enqueue(First);
         service.Enqueue(Second);
 
@@ -39,6 +48,33 @@ public class EmailServiceTests
 
         await _outbox.Received(1).PostAsync(First, Arg.Any<CancellationToken>());
         await _outbox.Received(1).PostAsync(Second, Arg.Any<CancellationToken>());
+    }
+
+    [TestMethod]
+    [DataRow("operator@example.com", 1)]
+    [DataRow("", 0)]
+    public async Task The_operator_is_told_once_when_the_daily_limit_is_reached_and_emails_still_go_out(string alertAddress, int alerts)
+    {
+        using var outbox = Outbox(new EmailLimitsConfig { DailyLimit = 2, AlertAddress = alertAddress });
+
+        foreach (var message in new[] { First, First, Second, Second })
+            await outbox.PostAsync(message, CancellationToken.None);
+        await outbox.StopAsync(CancellationToken.None);
+
+        await _transport.Received(alerts).SendAsync(Arg.Is<EmailMessage>(m => m.To == "operator@example.com"), Arg.Any<CancellationToken>());
+        await _transport.Received(2).SendAsync(Second, Arg.Any<CancellationToken>());
+    }
+
+    [TestMethod]
+    public async Task Emails_go_out_when_they_can_not_be_counted()
+    {
+        using var outbox = Outbox();
+        _database.Dispose();
+
+        await outbox.PostAsync(First, CancellationToken.None);
+        await outbox.StopAsync(CancellationToken.None);
+
+        await _transport.Received(1).SendAsync(First, Arg.Any<CancellationToken>());
     }
 
     [TestMethod]

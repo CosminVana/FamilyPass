@@ -99,6 +99,7 @@ const MEMBER_RESULT: Record<MemberActionResult, string> = {
   forbidden: 'vaultActionForbidden',
   conflict: 'vaultActionConflict',
   invalid: 'vaultActionFailed',
+  tooMany: 'vaultActionTooMany',
   failed: 'vaultActionFailed',
 };
 

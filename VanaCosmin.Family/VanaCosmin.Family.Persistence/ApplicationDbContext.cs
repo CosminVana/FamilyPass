@@ -17,6 +17,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
 
         ConfigureIdentity(builder);
         ConfigureAuditLog(builder);
+        ConfigureEmailCounter(builder);
         ConfigureRefreshToken(builder);
         ConfigureUserKeys(builder);
         ConfigureUserPreferences(builder);
@@ -32,6 +33,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     }
 
     public DbSet<AuditLog> AuditLogs { get; set; }
+    public DbSet<EmailCounter> EmailCounters { get; set; }
     public DbSet<RefreshToken> RefreshTokens { get; set; }
     public DbSet<UserKeys> UserKeys { get; set; }
     public DbSet<UserPreferences> UserPreferences { get; set; }
@@ -237,6 +239,13 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             .WithMany()
             .HasForeignKey(e => e.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+    });
+
+    private static void ConfigureEmailCounter(ModelBuilder builder) => builder.Entity<EmailCounter>(entity =>
+    {
+        entity.HasKey(e => new { e.Name, e.UserId });
+        entity.Property(e => e.Name).HasMaxLength(100);
+        entity.HasIndex(e => e.EndsAt);
     });
 
     private static void ConfigureAuditLog(ModelBuilder builder) => builder.Entity<AuditLog>(entity =>

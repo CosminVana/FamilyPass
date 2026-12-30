@@ -5,4 +5,5 @@ namespace VanaCosmin.Family.Application.Account.Commands.DeleteAccount;
 
 [AuthKeyExempt]
 [RequiresStepUp]
+[SendsEmail(EmailKind.Notification)]
 public class DeleteAccountCommand : BaseCommand<CommandResponse<AccountDeletionBlockersDto>?>;

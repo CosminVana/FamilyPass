@@ -1,6 +1,7 @@
 using Cortex.Mediator.Commands;
 using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
+using VanaCosmin.Family.Application.Authentication.Services;
 using VanaCosmin.Family.Application.Families.Services;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Audit;
@@ -15,6 +16,7 @@ public class CreateVaultCommandHandler(
     IApplicationDbContext applicationDbContext,
     IFamilyAccessService familyAccess,
     IAuditService auditService,
+    RegistrationIdReservations idReservations,
     TimeProvider timeProvider)
     : ICommandHandler<CreateVaultCommand, CommandResponse<VaultDto>?>
 {
@@ -26,7 +28,7 @@ public class CreateVaultCommandHandler(
         if (isFamily && await familyAccess.RequireAdminAsync(dto.FamilyId!.Value, userId, cancellationToken) is null)
             return null;
 
-        if (await applicationDbContext.Vaults.AnyAsync(v => v.Id == dto.Id, cancellationToken))
+        if (idReservations.IsReserved(dto.Id) || await applicationDbContext.Vaults.AnyAsync(v => v.Id == dto.Id, cancellationToken))
             return IdTaken();
 
         var now = timeProvider.GetUtcNow().UtcDateTime;

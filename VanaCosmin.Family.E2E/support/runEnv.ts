@@ -49,6 +49,7 @@ export function apiEnvironment(): Record<string, string> {
     RateLimitConfig__LookupPerUserPerMinute: '1000',
     RateLimitConfig__DefaultPerUserPerMinute: '100000',
     RateLimitConfig__ConfirmationResendSeconds: '1',
+    EmailLimitsConfig__DailyLimit: '100000',
     LoggingConfig__WriteToDatabase: 'true',
     DatabaseConfig__EnableSensitiveDataLogging: 'false',
   };

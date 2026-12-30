@@ -151,4 +151,16 @@ public class ConfigValidationTests
         Assert.AreEqual(60, new RateLimitConfig().ConfirmationResendSeconds);
         Assert.ThrowsExactly<InvalidOperationException>(new RateLimitConfig { ConfirmationResendSeconds = 0 }.Validate);
     }
+
+    [TestMethod]
+    public void Email_limits_and_the_hashing_queue_are_validated()
+    {
+        new EmailLimitsConfig().Validate();
+        new PasswordHashingConfig { QueueLimit = 0 }.Validate();
+        Assert.ThrowsExactly<InvalidOperationException>(new PasswordHashingConfig { QueueLimit = -1 }.Validate);
+        Assert.ThrowsExactly<InvalidOperationException>(new EmailLimitsConfig { DailyLimit = 0 }.Validate);
+        Assert.ThrowsExactly<InvalidOperationException>(new EmailLimitsConfig { InvitationsPerUserPerHour = 0 }.Validate);
+        Assert.ThrowsExactly<InvalidOperationException>(new EmailLimitsConfig { EmailChangesPerUserPerHour = 0 }.Validate);
+        Assert.ThrowsExactly<InvalidOperationException>(new EmailLimitsConfig { NotificationsPerUserPerHour = 0 }.Validate);
+    }
 }

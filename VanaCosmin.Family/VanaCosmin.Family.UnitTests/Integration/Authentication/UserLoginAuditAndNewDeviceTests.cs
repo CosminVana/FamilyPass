@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using VanaCosmin.Family.Application.Authentication.Commands.UserLogin;
 using VanaCosmin.Family.Application.Authentication.Dto;
@@ -57,8 +56,7 @@ public sealed class UserLoginAuditAndNewDeviceTests : IDisposable
         _requestInfo.UserAgent.Returns(userAgent);
         return new UserLoginCommandHandler(_userManager, new TokenService(TestConfigs.Jwt(), _time),
                 new RefreshTokenService(TestConfigs.Jwt(), _requestInfo, _time), _context,
-                new AuditService(_context, _requestInfo, Substitute.For<ICurrentUserService>(), _time), _email, _requestInfo, _time,
-                new UnknownAccountLockout(new MemoryCache(new MemoryCacheOptions()), _time))
+                new AuditService(_context, _requestInfo, Substitute.For<ICurrentUserService>(), _time), _email, _requestInfo, _time)
             .Handle(new UserLoginCommand { Email = Email, Password = password, DeviceName = deviceName }, CancellationToken.None);
     }
 

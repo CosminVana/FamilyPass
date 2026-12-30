@@ -5,6 +5,7 @@ using VanaCosmin.Family.Application.Vaults.Services;
 
 namespace VanaCosmin.Family.Application.Vaults.Commands.RemoveVaultMember;
 
+[SendsEmail(EmailKind.Notification)]
 public class RemoveVaultMemberCommand : BaseCommand<CommandResponse?>
 {
     public Guid VaultId { get; set; }

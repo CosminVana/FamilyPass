@@ -3,6 +3,7 @@ using VanaCosmin.Family.Application.Mediator.CQRS;
 
 namespace VanaCosmin.Family.Application.Vaults.Commands.LeaveVault;
 
+[SendsEmail(EmailKind.Notification)]
 public class LeaveVaultCommand : BaseCommand<CommandResponse?>
 {
     public Guid VaultId { get; set; }

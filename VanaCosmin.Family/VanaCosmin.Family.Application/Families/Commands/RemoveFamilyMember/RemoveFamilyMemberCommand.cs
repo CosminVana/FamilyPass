@@ -4,6 +4,7 @@ using VanaCosmin.Family.Application.Mediator.CQRS;
 
 namespace VanaCosmin.Family.Application.Families.Commands.RemoveFamilyMember;
 
+[SendsEmail(EmailKind.Notification)]
 public class RemoveFamilyMemberCommand : BaseCommand<CommandResponse<FamilyMemberRemovalDto>?>
 {
     public Guid FamilyId { get; set; }

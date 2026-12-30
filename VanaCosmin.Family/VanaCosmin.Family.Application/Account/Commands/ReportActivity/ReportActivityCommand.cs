@@ -4,6 +4,7 @@ using VanaCosmin.Family.Domain.Entities;
 
 namespace VanaCosmin.Family.Application.Account.Commands.ReportActivity;
 
+[SendsEmail(EmailKind.Notification)]
 public class ReportActivityCommand : BaseCommand<CommandResponse>
 {
     public const string FingerprintMismatch = "fingerprintMismatch";

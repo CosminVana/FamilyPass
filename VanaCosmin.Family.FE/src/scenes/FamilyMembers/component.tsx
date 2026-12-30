@@ -50,6 +50,7 @@ import { useVaultSummaries } from '~/hooks/useVaultSummaries';
 import {
   type FamilyInvitationResponse,
   type FamilyMemberResponse,
+  isTooManyRequests,
   useAppDispatch,
   useCreateFamilyInvitationMutation,
   useFamilyInvitationsQuery,
@@ -226,7 +227,11 @@ export const FamilyMembers = () => {
               )
               .then(
                 () => setNotice({ key: 'familyInviteSent', severity: 'success' }),
-                () => setNotice({ key: 'familyActionFailed', severity: 'warning' }),
+                (error: unknown) =>
+                  setNotice({
+                    key: isTooManyRequests(error) ? 'inviteTooMany' : 'familyActionFailed',
+                    severity: 'warning',
+                  }),
               )
           }
         >

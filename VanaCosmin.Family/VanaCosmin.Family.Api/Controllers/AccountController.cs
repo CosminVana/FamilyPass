@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Net;
 using VanaCosmin.Family.Api.Controllers.Base;
+using VanaCosmin.Family.Api.Filters;
 using VanaCosmin.Family.Application.Account;
 using VanaCosmin.Family.Application.Account.Commands.ChangeMasterPassword;
 using VanaCosmin.Family.Application.Account.Commands.ConfirmEmailChange;
@@ -113,6 +114,7 @@ public class AccountController(JwtConfig jwtConfig) : BaseController
     }
 
     [HttpPut("password")]
+    [HashesPassword]
     [ProducesResponseType((int)HttpStatusCode.NoContent)]
     [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.BadRequest)]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordCommand command)

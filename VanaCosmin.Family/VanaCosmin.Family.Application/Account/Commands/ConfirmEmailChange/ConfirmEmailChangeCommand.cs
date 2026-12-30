@@ -4,6 +4,7 @@ using VanaCosmin.Family.Application.Mediator.CQRS;
 
 namespace VanaCosmin.Family.Application.Account.Commands.ConfirmEmailChange;
 
+[SendsEmail(EmailKind.Notification)]
 public class ConfirmEmailChangeCommand : BaseCommand<CommandResponse<AccountDto>?>
 {
     public ConfirmEmailChangeDto Confirmation { get; set; } = new();

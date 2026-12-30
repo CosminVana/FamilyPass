@@ -8,6 +8,7 @@ using VanaCosmin.Family.Common.Crypto;
 namespace VanaCosmin.Family.Application.Account.Commands.RotateAccountKeys;
 
 [RequiresStepUp]
+[SendsEmail(EmailKind.Notification)]
 public class RotateAccountKeysCommand : BaseCommand<CommandResponse<AccountKeyVersionDto>?>
 {
     public AccountKeyRotationDto Rotation { get; set; } = new();

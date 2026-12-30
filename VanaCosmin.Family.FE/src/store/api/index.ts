@@ -118,6 +118,9 @@ export const isApiError = <TExpectedResponse>(
 export const isBadRequest = (errData: unknown): errData is BadRequestErrorResponse =>
   !!errData && typeof errData === 'object' && 'errors' in errData;
 
+export const isTooManyRequests = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'status' in error && error.status === 429;
+
 export function commandErrors(error: unknown): Record<string, string[]> | undefined {
   if (!error || typeof error !== 'object' || !('status' in error) || error.status !== 400) return;
   const data = 'data' in error ? error.data : undefined;

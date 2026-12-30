@@ -33,6 +33,7 @@ import { useVaultSummaries } from '~/hooks/useVaultSummaries';
 import {
   commandErrors,
   type CreateFamilyInvitationInput,
+  isTooManyRequests,
   useAppDispatch,
   useCreateFamilyInvitationMutation,
   type VaultPermissionName,
@@ -92,7 +93,9 @@ export const FamilyInvite = () => {
           ? 'familyInviteAlreadyMember'
           : errors?.PlannedVaults
             ? 'familyInviteVaultsChanged'
-            : 'familyInviteFailed',
+            : isTooManyRequests(failure)
+              ? 'inviteTooMany'
+              : 'familyInviteFailed',
       );
     }
   };

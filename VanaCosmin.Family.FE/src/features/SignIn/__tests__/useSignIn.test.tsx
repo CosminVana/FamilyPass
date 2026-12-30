@@ -46,19 +46,7 @@ describe('useSignIn', () => {
   });
 
   it.each([
-    [
-      'wrong credentials',
-      { isValid: false, errors: { '': ['Invalid username or password'] } },
-      400,
-      'invalidCredentials',
-    ],
-    ['a lockout', { isValid: false, errors: { LockedOut: ['Locked'] } }, 400, 'lockedOut'],
-    [
-      'an unconfirmed email',
-      { isValid: false, errors: { EmailNotConfirmed: ['x'] } },
-      400,
-      'emailNotConfirmed',
-    ],
+    ['a refusal', { isValid: false, errors: { '': ['Wrong email or password'] } }, 400, 'refused'],
     ['rate limiting', {}, 429, 'tooManyRequests'],
     ['a server error', {}, 500, 'failed'],
   ])('maps %s to %s and starts no session', async (_, body, status, expected) => {

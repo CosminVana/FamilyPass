@@ -11,7 +11,7 @@ import { AppTextField } from '~/components/AppTextField';
 import { PasswordField } from '~/components/PasswordField';
 import { AuthLayout } from '~/features/AuthLayout';
 import { ResendConfirmation } from '~/features/EmailConfirmation';
-import { type SignInResult, useSignIn } from '~/features/SignIn';
+import { type SignInProblem, useSignIn } from '~/features/SignIn';
 
 const signInSchema = z.object({
   email: z.email('emailInvalid'),
@@ -20,12 +20,8 @@ const signInSchema = z.object({
 
 type SignInFormData = z.infer<typeof signInSchema>;
 
-type Problem = Exclude<SignInResult['status'], 'signedIn'>;
-
-const PROBLEM_TEXT: Record<Problem, string> = {
-  invalidCredentials: 'signInInvalidCredentials',
-  lockedOut: 'signInLockedOut',
-  emailNotConfirmed: 'signInEmailNotConfirmed',
+const PROBLEM_TEXT: Record<SignInProblem, string> = {
+  refused: 'signInRefused',
   tooManyRequests: 'signInTooManyRequests',
   failed: 'loginError',
 };
@@ -39,8 +35,8 @@ export const Login = () => {
   } | null;
   const passwordReset = state?.passwordReset;
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem>();
-  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string>();
+  const [problem, setProblem] = useState<SignInProblem>();
+  const [refusedEmail, setRefusedEmail] = useState<string>();
 
   const { control, handleSubmit, resetField } = useForm<SignInFormData>({
     mode: 'onTouched',
@@ -51,13 +47,13 @@ export const Login = () => {
   const onSubmit = async ({ email, password }: SignInFormData) => {
     setBusy(true);
     setProblem(undefined);
-    setUnconfirmedEmail(undefined);
+    setRefusedEmail(undefined);
     const result = await signIn({ email: email.trim(), password });
     if (result.status === 'signedIn') return;
 
     resetField('password');
     setProblem(result.status);
-    if (result.status === 'emailNotConfirmed') setUnconfirmedEmail(email.trim());
+    if (result.status === 'refused') setRefusedEmail(email.trim());
     setBusy(false);
   };
 
@@ -76,7 +72,12 @@ export const Login = () => {
         {passwordReset && <Alert severity="success">{t('passwordResetSignIn')}</Alert>}
         {state?.accountDeleted && <Alert severity="success">{t('accountDeletedSignIn')}</Alert>}
         {problem && <Alert severity="error">{t(PROBLEM_TEXT[problem])}</Alert>}
-        {unconfirmedEmail && <ResendConfirmation email={unconfirmedEmail} />}
+        {refusedEmail && (
+          <>
+            <Typography variant="body2">{t('signInNewAccount')}</Typography>
+            <ResendConfirmation key={refusedEmail} email={refusedEmail} />
+          </>
+        )}
 
         <Controller
           name="email"

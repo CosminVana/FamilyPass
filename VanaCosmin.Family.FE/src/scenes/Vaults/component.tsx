@@ -42,6 +42,7 @@ const ANSWER_RESULT: Record<MemberActionResult, string | undefined> = {
   forbidden: 'invitationGone',
   conflict: 'invitationGone',
   invalid: 'invitationGone',
+  tooMany: 'vaultActionTooMany',
   failed: 'vaultActionFailed',
 };
 

@@ -32,10 +32,8 @@ describe('checks', () => {
     expect(emailChangeProblem('ana.new@example.com', 'ana@example.com')).toBeUndefined();
   });
 
-  it('tells a taken address from other refusals', () => {
-    expect(emailChangeFailure(badRequest(['Another account uses this email address.']))).toBe(
-      'taken',
-    );
+  it('tells the refusals of an email change apart', () => {
+    expect(emailChangeFailure({ status: 429 })).toBe('tooMany');
     expect(emailChangeFailure(badRequest(['This is already your email address.']))).toBe('same');
     expect(emailChangeFailure(badRequest(['Enter a valid email address.']))).toBe('invalid');
     expect(emailChangeFailure({ status: 500 })).toBe('failed');

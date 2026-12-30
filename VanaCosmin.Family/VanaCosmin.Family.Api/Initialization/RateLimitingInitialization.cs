@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using VanaCosmin.Family.Api.Middleware;
+using VanaCosmin.Family.Api.Services;
+using VanaCosmin.Family.Application.Mediator;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Common.Configuration;
 
@@ -31,7 +33,7 @@ public static class RateLimitingInitialization
                 }
 
                 await context.HttpContext.Response.WriteAsJsonAsync(
-                    CommandResponse.Failed("Too many requests. Try again later."), cancellationToken);
+                    CommandResponse.Failed(TooManyRequestsException.DefaultMessage), cancellationToken);
             };
 
             options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
@@ -39,11 +41,11 @@ public static class RateLimitingInitialization
                     ? PerMinute($"{AuthPolicy}:ip:{ClientIp(context)}", config.AuthPerIpPerMinute)
                     : RateLimitPartition.GetNoLimiter(string.Empty)),
                 PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                    IsAuth(context) && context.Items[AuthEmailExtractionMiddleware.ItemKey] is string email
+                    IsAuth(context) && context.Items[AuthRequestBodyMiddleware.EmailItemKey] is string email
                         ? PerMinute($"{AuthPolicy}:email:{email}", config.AuthPerEmailPerMinute)
                         : RateLimitPartition.GetNoLimiter(string.Empty)),
                 PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                    IsResendConfirmation(context) && context.Items[AuthEmailExtractionMiddleware.ItemKey] is string email
+                    IsResendConfirmation(context) && context.Items[AuthRequestBodyMiddleware.EmailItemKey] is string email
                         ? RateLimitPartition.GetFixedWindowLimiter($"{AuthPolicy}:resend-confirmation:{email}", _ => new FixedWindowRateLimiterOptions
                         {
                             PermitLimit = 1,
@@ -59,7 +61,7 @@ public static class RateLimitingInitialization
         });
     }
 
-    private static bool IsAuth(HttpContext context) =>
+    internal static bool IsAuth(HttpContext context) =>
         context.Request.Path.StartsWithSegments("/auth")
         && !context.Request.Path.StartsWithSegments("/auth/refresh")
         && !context.Request.Path.StartsWithSegments("/auth/logout");
@@ -67,7 +69,7 @@ public static class RateLimitingInitialization
     private static bool IsResendConfirmation(HttpContext context) =>
         HttpMethods.IsPost(context.Request.Method) && context.Request.Path.StartsWithSegments("/auth/confirm-email/resend");
 
-    private static string ClientIp(HttpContext context) => context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    private static string ClientIp(HttpContext context) => ClientNetwork.Of(context.Connection.RemoteIpAddress);
 
     private static string UserOrIp(HttpContext context) =>
         context.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } userId ? $"user:{userId}" : $"ip:{ClientIp(context)}";

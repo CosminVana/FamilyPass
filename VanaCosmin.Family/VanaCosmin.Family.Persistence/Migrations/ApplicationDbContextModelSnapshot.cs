@@ -238,6 +238,28 @@ namespace VanaCosmin.Family.Persistence.Migrations
                     b.ToTable("AuditLogs");
                 });
 
+            modelBuilder.Entity("VanaCosmin.Family.Domain.Entities.EmailCounter", b =>
+                {
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("EndsAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Name", "UserId");
+
+                    b.HasIndex("EndsAt");
+
+                    b.ToTable("EmailCounters");
+                });
+
             modelBuilder.Entity("VanaCosmin.Family.Domain.Entities.Family", b =>
                 {
                     b.Property<Guid>("Id")
