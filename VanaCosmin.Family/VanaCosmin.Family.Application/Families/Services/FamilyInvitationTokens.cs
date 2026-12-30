@@ -6,7 +6,7 @@ namespace VanaCosmin.Family.Application.Families.Services;
 public static class FamilyInvitationTokens
 {
     public const int TokenBytes = 32;
-    public const string LinkPath = "/families/invitations/";
+    public const string LinkPath = "/families/invitations";
 
     public static (string Token, byte[] Hash) Create()
     {

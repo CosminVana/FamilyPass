@@ -51,14 +51,16 @@ public sealed class UserLoginAuditAndNewDeviceTests : IDisposable
     }
 
     private Task<CommandResponse<AuthenticationResultDto>> LoginAsync(
-        string? deviceName = "Laptop", string password = Password, string userAgent = Firefox)
+        string? deviceName = "Laptop", string password = Password, string userAgent = Firefox, string? deviceToken = null)
     {
         _requestInfo.UserAgent.Returns(userAgent);
         return new UserLoginCommandHandler(_userManager, new TokenService(TestConfigs.Jwt(), _time),
                 new RefreshTokenService(TestConfigs.Jwt(), _requestInfo, _time), _context,
                 new AuditService(_context, _requestInfo, Substitute.For<ICurrentUserService>(), _time), _email, _requestInfo, _time)
-            .Handle(new UserLoginCommand { Email = Email, Password = password, DeviceName = deviceName }, CancellationToken.None);
+            .Handle(new UserLoginCommand { Email = Email, Password = password, DeviceName = deviceName, DeviceToken = deviceToken }, CancellationToken.None);
     }
+
+    private static string DeviceToken(CommandResponse<AuthenticationResultDto> login) => login.Result!.DeviceToken!.Value;
 
     private Task<List<AuditLog>> AuditAsync() => _context.AuditLogs.AsNoTracking().OrderBy(a => a.Timestamp).ToListAsync();
 
@@ -132,10 +134,11 @@ public sealed class UserLoginAuditAndNewDeviceTests : IDisposable
     public async Task Signing_in_again_from_the_same_device_sends_no_email()
     {
         await CreateUserAsync();
-        await LoginAsync();
+        var first = await LoginAsync();
 
-        await LoginAsync();
+        var second = await LoginAsync(deviceToken: DeviceToken(first));
 
+        Assert.AreEqual(DeviceToken(first), DeviceToken(second));
         _email.DidNotReceive().Enqueue(Arg.Any<EmailMessage>());
     }
 
@@ -143,21 +146,21 @@ public sealed class UserLoginAuditAndNewDeviceTests : IDisposable
     public async Task A_browser_update_on_the_same_device_is_not_a_new_device()
     {
         await CreateUserAsync();
-        await LoginAsync();
+        var first = await LoginAsync();
 
-        await LoginAsync(userAgent: Firefox.Replace("128.0", "129.0"));
+        await LoginAsync(userAgent: Firefox.Replace("128.0", "129.0"), deviceToken: DeviceToken(first));
 
         _email.DidNotReceive().Enqueue(Arg.Any<EmailMessage>());
     }
 
     [TestMethod]
-    public async Task A_new_device_name_sends_one_email_and_one_audit_entry_and_only_once()
+    public async Task An_unknown_browser_sends_one_email_and_one_audit_entry_and_only_once()
     {
         await CreateUserAsync();
         await LoginAsync("Laptop");
 
-        await LoginAsync("Phone");
-        await LoginAsync("Phone");
+        var phone = await LoginAsync("Phone");
+        await LoginAsync("Phone", deviceToken: DeviceToken(phone));
 
         var expected = EmailTemplates.NewDeviceSignIn(Email, "Phone", "203.0.113.7", _time.GetUtcNow().UtcDateTime);
         _email.Received(1).Enqueue(Arg.Is<EmailMessage>(m => m.To == Email && m.Subject == expected.Subject && m.TextBody.Contains("Phone")));
@@ -165,14 +168,30 @@ public sealed class UserLoginAuditAndNewDeviceTests : IDisposable
     }
 
     [TestMethod]
-    public async Task A_different_browser_with_the_same_device_name_is_a_new_device()
+    [DataRow(null)]
+    [DataRow("not-a-code")]
+    [DataRow("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    public async Task The_same_name_and_browser_without_a_known_code_is_a_new_device(string? deviceToken)
     {
         await CreateUserAsync();
         await LoginAsync("Laptop");
 
-        await LoginAsync("Laptop", userAgent: Chrome);
+        await LoginAsync("Laptop", deviceToken: deviceToken);
 
         _email.Received(1).Enqueue(Arg.Any<EmailMessage>());
+    }
+
+    [TestMethod]
+    public async Task Only_a_hash_of_the_device_code_is_stored()
+    {
+        await CreateUserAsync();
+
+        var login = await LoginAsync();
+
+        var stored = (await _context.RefreshTokens.SingleAsync()).DeviceHash;
+        CollectionAssert.AreEqual(KnownDevices.Hash(DeviceToken(login), _user.Id), stored);
+        CollectionAssert.AreNotEqual(RefreshTokenService.Decode(DeviceToken(login)), stored);
+        Assert.AreEqual(_time.Now.UtcDateTime.AddDays(120), login.Result!.DeviceToken!.ExpiresAt);
     }
 
     [TestMethod]

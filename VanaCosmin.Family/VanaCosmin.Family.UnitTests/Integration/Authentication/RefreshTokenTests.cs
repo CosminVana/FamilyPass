@@ -66,10 +66,13 @@ public sealed class RefreshTokenTests : IDisposable
         return response.Result!;
     }
 
-    private Task<CommandResponse<AuthenticationResultDto>> RefreshAsync(string token) =>
-        new RefreshSessionCommandHandler(_context, _userManager, Tokens(), RefreshTokens(),
+    private Task<CommandResponse<AuthenticationResultDto>> RefreshAsync(string token, ApplicationDbContext? context = null)
+    {
+        _context.ChangeTracker.Clear();
+        return new RefreshSessionCommandHandler(context ?? _context, _userManager, Tokens(), RefreshTokens(),
                 new AuditService(_context, _requestInfo, Substitute.For<ICurrentUserService>(), _time), _email, Sessions(), TestConfigs.Jwt(), _time)
             .Handle(new RefreshSessionCommand { RefreshToken = token }, CancellationToken.None);
+    }
 
     private Task<CommandResponse> LogoutAsync(string? token) =>
         new UserLogoutCommandHandler(_context, new AuditService(_context, _requestInfo, Substitute.For<ICurrentUserService>(), _time), Sessions(), _time)
@@ -123,6 +126,9 @@ public sealed class RefreshTokenTests : IDisposable
         Assert.AreEqual(old.SessionId, current.SessionId);
         Assert.IsNull(current.RevokedAt);
         Assert.AreEqual(_time.Now.UtcDateTime.AddDays(14), current.ExpiresAt, "Sliding lifetime");
+        Assert.AreEqual(old.CreatedAt, current.SessionStartedAt);
+        Assert.IsNotNull(current.DeviceHash);
+        CollectionAssert.AreEqual(old.DeviceHash, current.DeviceHash);
     }
 
     [TestMethod]
@@ -136,6 +142,7 @@ public sealed class RefreshTokenTests : IDisposable
 
         AssertInvalid(reuse);
         Assert.IsTrue((await TokensInDbAsync()).All(t => t.RevokedAt == _time.Now.UtcDateTime));
+        Assert.IsTrue((await TokensInDbAsync()).All(t => t.DeviceHash is null), "the device is announced again at its next sign-in");
         var audit = await _context.AuditLogs.SingleAsync(a => a.Action != AuditAction.SignedIn);
         Assert.AreEqual(AuditAction.RefreshTokenReuseDetected, audit.Action);
         Assert.AreEqual(AuditTargetType.Session, audit.TargetType);
@@ -166,6 +173,23 @@ public sealed class RefreshTokenTests : IDisposable
         _time.Advance(TimeSpan.FromDays(14));
 
         AssertInvalid(await RefreshAsync(first.RefreshToken.Value));
+    }
+
+    [TestMethod]
+    public async Task A_session_in_constant_use_ends_after_the_maximum_age()
+    {
+        var token = (await SignInAsync()).RefreshToken;
+        for (var day = 10; day < 90; day += 10)
+        {
+            _time.Advance(TimeSpan.FromDays(10));
+            var refreshed = await RefreshAsync(token.Value);
+            Assert.IsTrue(refreshed.IsValid, $"day {day}");
+            token = refreshed.Result!.RefreshToken;
+        }
+        Assert.AreEqual(_time.Now.UtcDateTime.AddDays(10), token.ExpiresAt, "the last token ends with the session");
+        _time.Advance(TimeSpan.FromDays(10));
+
+        AssertInvalid(await RefreshAsync(token.Value));
     }
 
     [TestMethod]
@@ -202,6 +226,30 @@ public sealed class RefreshTokenTests : IDisposable
         Assert.IsTrue((await LogoutAsync(first.RefreshToken.Value)).IsValid, "Logout is idempotent");
         Assert.IsTrue((await LogoutAsync(null)).IsValid);
         Assert.AreEqual(1, await _context.AuditLogs.CountAsync(a => a.Action == AuditAction.SignedOut));
+    }
+
+    [TestMethod]
+    public async Task Signing_out_during_a_refresh_leaves_no_active_token()
+    {
+        var first = await SignInAsync();
+        await using var racing = new RacingContext(_factory.Options, () => LogoutAsync(first.RefreshToken.Value).GetAwaiter().GetResult());
+
+        var refresh = await RefreshAsync(first.RefreshToken.Value, racing);
+
+        Assert.IsFalse(refresh.IsValid);
+        Assert.AreEqual(RefreshSessionCommandHandler.ConcurrentRefresh, refresh.Errors[""].Single());
+        Assert.IsTrue((await TokensInDbAsync()).All(t => t.RevokedAt is not null));
+        AssertInvalid(await RefreshAsync(first.RefreshToken.Value));
+    }
+
+    [TestMethod]
+    public async Task Signing_out_keeps_the_device_known()
+    {
+        var first = await SignInAsync();
+
+        await LogoutAsync(first.RefreshToken.Value);
+
+        Assert.IsNotNull((await TokensInDbAsync()).Single().DeviceHash);
     }
 
     [TestMethod]

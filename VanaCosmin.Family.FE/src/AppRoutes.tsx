@@ -243,7 +243,7 @@ const UNLOCKED_SCREENS: Screen[] = [
 
 const OPEN_SCREENS: Screen[] = [
   {
-    path: '/families/invitations/:token',
+    path: '/families/invitations',
     screen: 'F9',
     title: 'screenFamilyInvitation',
     element: <FamilyInvitation />,

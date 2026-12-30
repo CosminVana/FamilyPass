@@ -15,6 +15,7 @@ public class ChangePasswordCommandHandler(
     IApplicationDbContext applicationDbContext,
     IAuditService auditService,
     IEmailService emailService,
+    SessionValidator sessionValidator,
     TimeProvider timeProvider)
     : ICommandHandler<ChangePasswordCommand, CommandResponse>
 {
@@ -49,11 +50,14 @@ public class ChangePasswordCommandHandler(
         await userManager.ResetAccessFailedCountAsync(user);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var revoked = await SessionRevocation.RevokeAsync(applicationDbContext, user.Id,
-            TokenService.GetSessionId(request.User!.Principal), user.SecurityStamp ?? string.Empty, now, cancellationToken);
+        var currentSessionId = TokenService.GetSessionId(request.User!.Principal);
+        var ended = await SessionRevocation.EndOthersAsync(
+            applicationDbContext, user.Id, currentSessionId, user.SecurityStamp ?? string.Empty, now, cancellationToken);
+        sessionValidator.Forget(ended);
+        await KnownDevices.ForgetOthersAsync(applicationDbContext, user.Id, currentSessionId, cancellationToken);
 
         await auditService.LogAsync(AuditAction.LoginPasswordChanged, AuditTargetType.User, user.Id,
-            new SessionsRevokedAuditDetails(revoked), user.Id, cancellationToken);
+            new SessionsRevokedAuditDetails(ended.Count), user.Id, cancellationToken);
         await applicationDbContext.SaveChangesAsync(cancellationToken);
 
         if (user.Email is not null)

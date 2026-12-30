@@ -4,6 +4,7 @@ import '~/localization';
 import { cleanup, configure } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, vi } from 'vitest';
 
+import { forgetLink } from '~/security/linkValues';
 import { wipeSessionSecrets } from '~/security/sessionSecrets';
 
 import { MOCK_BASE_URL } from './__mocks__/constants';
@@ -33,6 +34,7 @@ afterEach(() => {
   resetMockVaults();
   resetMockFamilies();
   wipeSessionSecrets();
+  forgetLink();
   localStorage.clear();
   cleanup();
 });

@@ -215,7 +215,7 @@ public sealed class RegistrationAndLoginTests : IDisposable
         Assert.IsTrue(response.IsValid);
         _email.Received(1).Enqueue(Arg.Any<EmailMessage>());
         Assert.AreEqual(Email, sent!.To);
-        StringAssert.Contains(sent.TextBody, "https://app.test/confirm-email?userId=");
+        StringAssert.Contains(sent.TextBody, "https://app.test/confirm-email#userId=");
         StringAssert.Contains(sent.TextBody, "&token=");
         await using var fresh = _factory.CreateContext();
         Assert.IsFalse((await fresh.Users.SingleAsync()).EmailConfirmed);

@@ -7,7 +7,7 @@ namespace VanaCosmin.Family.UnitTests.Shared.Email;
 public class EmailTemplatesTests
 {
     private const string Hostile = "<b>Ana & \"co\"</b>";
-    private static readonly Uri OneTimeLink = new("https://app.test/confirm-email?token=ONE-TIME-LINK-TOKEN");
+    private static readonly Uri OneTimeLink = new("https://app.test/confirm-email#token=ONE-TIME-LINK-TOKEN");
     private static readonly DateTime When = new(2026, 3, 9, 14, 5, 0, DateTimeKind.Utc);
 
     private static readonly string[] ForbiddenParameterWords = ["token", "secret", "password", "key", "hash", "code"];

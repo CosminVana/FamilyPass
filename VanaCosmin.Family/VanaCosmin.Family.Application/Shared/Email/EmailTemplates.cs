@@ -24,7 +24,7 @@ public static class EmailTemplates
 
     public static EmailMessage ResetLoginPassword(string to, Uri link) => Build(to,
         "Reset your login password",
-        "Someone asked to reset the login password of your account. Your vaults are not affected: they still need your master password.",
+        "Someone asked to reset the login password of your account. The link works for 1 hour. Your vaults are not affected: they still need your master password.",
         link: link, linkText: "Choose a new login password",
         footer: "If you didn't ask for this, ignore this email. Your password stays the same.");
 

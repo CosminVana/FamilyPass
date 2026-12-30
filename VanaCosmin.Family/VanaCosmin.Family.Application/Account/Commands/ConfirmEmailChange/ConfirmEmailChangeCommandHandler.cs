@@ -3,6 +3,7 @@ using FluentValidation.Results;
 using Microsoft.AspNetCore.Identity;
 using VanaCosmin.Family.Application.Account.Dto;
 using VanaCosmin.Family.Application.Account.Queries.GetAccount;
+using VanaCosmin.Family.Application.Authentication.Services;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Email;
 using VanaCosmin.Family.Application.Shared.Services;
@@ -15,7 +16,9 @@ public class ConfirmEmailChangeCommandHandler(
     UserManager<ApplicationUser> userManager,
     IApplicationDbContext applicationDbContext,
     IAuditService auditService,
-    IEmailService emailService)
+    IEmailService emailService,
+    SessionValidator sessionValidator,
+    TimeProvider timeProvider)
     : ICommandHandler<ConfirmEmailChangeCommand, CommandResponse<AccountDto>?>
 {
     public async Task<CommandResponse<AccountDto>?> Handle(ConfirmEmailChangeCommand request, CancellationToken cancellationToken)
@@ -49,7 +52,10 @@ public class ConfirmEmailChangeCommandHandler(
         await auditService.LogAsync(AuditAction.EmailChanged, AuditTargetType.User, userId, actorUserId: userId, cancellationToken: cancellationToken);
         await userManager.UpdateAsync(user);
         await applicationDbContext.SaveChangesAsync(cancellationToken);
+        var ended = await SessionRevocation.EndOthersAsync(applicationDbContext, userId, TokenService.GetSessionId(request.User!.Principal),
+            user.SecurityStamp ?? string.Empty, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        sessionValidator.Forget(ended);
 
         emailService.Enqueue(EmailTemplates.AccountEmailChanged(oldEmail, user.Email!));
         emailService.Enqueue(EmailTemplates.AccountEmailChanged(user.Email!, user.Email!));

@@ -82,7 +82,9 @@ erDiagram
         nvarchar DeviceName
         nvarchar UserAgent
         nvarchar IpAddress
+        binary DeviceHash
         nvarchar SecurityStamp
+        datetime2 SessionStartedAt
         datetime2 CreatedAt
         datetime2 LastUsedAt
         datetime2 ExpiresAt
@@ -374,11 +376,13 @@ Opaque refresh tokens (SECURITY-GUIDE.md 6.2). Only the hash is stored; rotated 
 | DeviceName | `nvarchar(100)` | Yes | |
 | UserAgent | `nvarchar(512)` | Yes | Personal data |
 | IpAddress | `nvarchar(45)` | Yes | Personal data |
+| DeviceHash | `binary(32)` | Yes | SHA-256 of the device cookie and the user ID. A sign-in with a known one isn't announced. Null once the device is forgotten |
 | SecurityStamp | `nvarchar(256)` | No | User's security stamp at issue; a change ends the session |
+| SessionStartedAt | `datetime2` | No | When the session signed in; the same for its whole chain |
 | CreatedAt | `datetime2` | No | |
 | LastUsedAt | `datetime2` | No | |
-| ExpiresAt | `datetime2` | No | Sliding, default 14 days. Index `(UserId, ExpiresAt)` |
-| RevokedAt | `datetime2` | Yes | Logout, reuse detection, stamp change |
+| ExpiresAt | `datetime2` | No | Sliding, default 14 days, but at most 90 days after `SessionStartedAt`. Index `(UserId, ExpiresAt)` |
+| RevokedAt | `datetime2` | Yes | Logout, reuse detection, password or email change, signed out by the user; concurrency token |
 | ReplacedByTokenHash | `binary(32)` | Yes | Set on rotation; concurrency token |
 
 ### ReservedRegistrationIds

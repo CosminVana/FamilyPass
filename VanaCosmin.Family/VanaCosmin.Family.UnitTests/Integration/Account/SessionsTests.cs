@@ -55,6 +55,7 @@ public sealed class SessionsTests : IDisposable
         DeviceName = deviceName,
         UserAgent = Firefox,
         SecurityStamp = "stamp",
+        SessionStartedAt = createdAt,
         CreatedAt = createdAt,
         LastUsedAt = createdAt,
         ExpiresAt = createdAt.AddDays(30),
@@ -67,6 +68,7 @@ public sealed class SessionsTests : IDisposable
         for (var i = 1; i <= refreshes; i++)
         {
             var next = Token(sessionId, signedInAt.AddHours(i), deviceName);
+            next.SessionStartedAt = signedInAt;
             previous.ReplacedByTokenHash = next.TokenHash;
             _context.RefreshTokens.Add(next);
             previous = next;
@@ -181,6 +183,17 @@ public sealed class SessionsTests : IDisposable
         Assert.AreEqual(2, summary.Total);
         Assert.AreEqual(1, summary.Others);
         Assert.IsFalse(summary.HasNewDevice);
+    }
+
+    [TestMethod]
+    public async Task The_sign_in_time_survives_the_clean_up_of_older_tokens()
+    {
+        var token = Token(_current, Now.AddDays(-1));
+        token.SessionStartedAt = Now.AddDays(-60);
+        _context.RefreshTokens.Add(token);
+        await _context.SaveChangesAsync();
+
+        Assert.AreEqual(Now.AddDays(-60), (await ListAsync()).Single().CreatedAt);
     }
 
     [TestMethod]

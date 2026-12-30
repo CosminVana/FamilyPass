@@ -48,18 +48,18 @@ public class RefreshSessionCommandHandler(
             return Invalid();
         }
 
-        if (token.ExpiresAt <= now)
+        if (token.ExpiresAt <= now || refreshTokenService.HasReachedMaximumAge(token))
             return Invalid();
 
         var user = await userManager.FindByIdAsync(token.UserId.ToString());
         if (user is null || user.SecurityStamp != token.SecurityStamp)
         {
-            token.RevokedAt = now;
-            await applicationDbContext.SaveChangesAsync(cancellationToken);
+            await SessionRevocation.EndAsync(applicationDbContext, token.SessionId, now, cancellationToken);
+            sessionValidator.Forget(token.SessionId);
             return Invalid();
         }
 
-        var (issued, replacement) = refreshTokenService.Issue(user, token.SessionId, token.DeviceName);
+        var (issued, replacement) = refreshTokenService.Continue(user, token);
         token.ReplacedByTokenHash = replacement.TokenHash;
         token.LastUsedAt = now;
         await applicationDbContext.RefreshTokens.AddAsync(replacement, cancellationToken);
@@ -81,17 +81,16 @@ public class RefreshSessionCommandHandler(
 
     private async Task RevokeSessionAfterReuseAsync(RefreshToken token, DateTime now, CancellationToken cancellationToken)
     {
-        var session = await applicationDbContext.RefreshTokens
-            .Where(t => t.SessionId == token.SessionId && t.RevokedAt == null)
-            .ToListAsync(cancellationToken);
-        foreach (var sessionToken in session)
-            sessionToken.RevokedAt = now;
+        if (!await SessionRevocation.EndAsync(applicationDbContext, token.SessionId, now, cancellationToken))
+            return;
+
+        sessionValidator.Forget(token.SessionId);
+        await KnownDevices.ForgetAsync(applicationDbContext, token.UserId, token.SessionId, currentSessionId: null, cancellationToken);
 
         await auditService.LogAsync(AuditAction.RefreshTokenReuseDetected, AuditTargetType.Session, token.SessionId,
             new SessionAuditDetails(token.SessionId, token.DeviceName), actorUserId: token.UserId, cancellationToken);
 
         await applicationDbContext.SaveChangesAsync(cancellationToken);
-        sessionValidator.Forget(token.SessionId);
 
         var user = await userManager.FindByIdAsync(token.UserId.ToString());
         if (user?.Email is not null)

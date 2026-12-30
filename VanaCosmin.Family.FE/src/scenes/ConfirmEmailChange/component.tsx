@@ -1,21 +1,21 @@
 import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router';
+import { Link } from 'react-router';
 
 import { AppButton } from '~/components/AppButton';
 import { AppPage } from '~/features/AppShell';
+import { useLinkValues } from '~/hooks/useLinkValues';
 import { useConfirmEmailChangeMutation } from '~/store';
 
-type State = 'ready' | 'busy' | 'done' | 'invalid' | 'failed';
+type State = 'missing' | 'ready' | 'busy' | 'done' | 'invalid' | 'failed';
 
-export const ConfirmEmailChange = () => {
+type EmailChangeConfirmationProps = { email: string; token: string };
+
+const EmailChangeConfirmation = ({ email, token }: EmailChangeConfirmationProps) => {
   const { t } = useTranslation();
-  const [searchParams] = useSearchParams();
-  const email = searchParams.get('email') ?? '';
-  const token = searchParams.get('token') ?? '';
   const [confirm] = useConfirmEmailChangeMutation();
-  const [state, setState] = useState<State>(email && token ? 'ready' : 'invalid');
+  const [state, setState] = useState<State>(email && token ? 'ready' : 'missing');
 
   const submit = async () => {
     setState('busy');
@@ -36,6 +36,8 @@ export const ConfirmEmailChange = () => {
           <Stack spacing={2}>
             {state === 'done' ? (
               <Alert severity="success">{t('confirmEmailChangeDone', { email })}</Alert>
+            ) : state === 'missing' ? (
+              <Alert severity="warning">{t('linkMissingText')}</Alert>
             ) : state === 'invalid' ? (
               <Alert severity="error">{t('confirmEmailChangeInvalid')}</Alert>
             ) : (
@@ -61,4 +63,10 @@ export const ConfirmEmailChange = () => {
       </Box>
     </AppPage>
   );
+};
+
+export const ConfirmEmailChange = () => {
+  const { email = '', token = '' } = useLinkValues('/settings/account/confirm-email');
+
+  return <EmailChangeConfirmation key={token} email={email} token={token} />;
 };

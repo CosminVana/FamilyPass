@@ -444,7 +444,7 @@ Item type is deliberately **inside** the payload. Add a plaintext column only if
 
 **AuditLogs**: `Id, ActorUserId, Action, TargetType, TargetId, Timestamp, IpAddress, UserAgent, Details (json)`. **Never** log request bodies of crypto endpoints, ciphertext, keys, auth keys, passwords or tokens. IP address and user agent are personal data: keep audit logs for a fixed period (e.g. 12 months).
 
-**RefreshTokens**: stores a **hash** of the token, the device name, `CreatedAt`, `ExpiresAt`, `RevokedAt` and `ReplacedByTokenHash` (rotation and reuse detection). This table backs the devices and sessions screen.
+**RefreshTokens**: stores a **hash** of the token, the device name, `SessionStartedAt`, `CreatedAt`, `ExpiresAt`, `RevokedAt` and `ReplacedByTokenHash` (rotation and reuse detection), and `DeviceHash`, by which a browser is recognized at its next sign-in (8.1). This table backs the devices and sessions screen.
 
 **EmailCounters**: `Name, UserId, EndsAt, Count`. How many emails a user's actions sent in the current hour, and how many the server sent today (8.1). Ended rows are deleted daily.
 
@@ -666,9 +666,9 @@ Consequences:
 Pure Identity, **no vault crypto involved**:
 
 - Hashing: an **Argon2id `IPasswordHasher<ApplicationUser>`** replaces Identity's default PBKDF2 hasher, ideally at the client's default cost (64 MiB, 3 iterations), and never below the OWASP minimum (19 MiB, 2 iterations). Reason: users will sometimes reuse their master password as their login password despite the checks. A PBKDF2 hash would then be a far cheaper offline target than `EncryptedAccountKey`. Logins are rate-limited and the user base is small, so the server can afford it. At most `PasswordHashingConfig:MaxConcurrentHashes` (default 4) hashes run at once and `QueueLimit` (default 20) requests wait (8.1), so memory stays bounded under load; startup refuses a configuration whose peak (memory × concurrency) exceeds half of the available memory.
-- Change: `UserManager.ChangePasswordAsync` → `UpdateSecurityStampAsync` → revoke all refresh tokens except the current one → audit log + email notification.
-- Forgot login password: standard Identity email reset token (`GeneratePasswordResetTokenAsync`), then revoke all refresh tokens. `POST /auth/forgot-password` always answers `202`, and the email leaves through the background outbox (8.1), so neither the answer nor its timing shows whether the account exists. This is safe because a reset only gives access to ciphertext: the vault still needs the master password, and nothing can be changed without the auth key (7.16).
-- Change of account email: needs the auth key (7.16) and confirmation from the new address, plus a notification to the old one. An address that already has an account gets the same `202`; its owner receives a notice instead of a link. The confirmation checks the link before it says anything about the address. The email is the reset channel for the login password, so someone holding only the login password must not be able to change it.
+- Change: `UserManager.ChangePasswordAsync` → `UpdateSecurityStampAsync` → revoke all refresh tokens except the current one, at once also for their access tokens, and forget the other devices (8.1) → audit log + email notification.
+- Forgot login password: standard Identity email reset token (`GeneratePasswordResetTokenAsync`), valid for **1 hour**, then revoke all refresh tokens and forget all devices. `POST /auth/forgot-password` always answers `202`, and the email leaves through the background outbox (8.1), so neither the answer nor its timing shows whether the account exists. This is safe because a reset only gives access to ciphertext: the vault still needs the master password, and nothing can be changed without the auth key (7.16).
+- Change of account email: needs the auth key (7.16) and confirmation from the new address, plus a notification to the old one. An address that already has an account gets the same `202`; its owner receives a notice instead of a link. The confirmation checks the link before it says anything about the address, and ends every other session. The email is the reset channel for the login password, so someone holding only the login password must not be able to change it.
 - Reuse check: login password ≠ master password is checked by the client at the first unlock after every login (7.2), so it also covers passwords set through the reset flow.
 
 ### 7.12 Full account key rotation (suspected compromise)
@@ -752,6 +752,9 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 - Use **optimistic concurrency** (`rowversion`) for items, vaults and user keys.
 - Require **step-up authentication** (login password re-entered, e.g. ≤ 5 minutes ago, as a claim in the token) for: master password change, key rotation, account email change, account deletion, family ownership transfer.
 - There is **no MFA** (deliberate). Compensate on the login: minimum length 12 and a breached-password check, Identity lockout, rate limiting, confirmed email, and a notification on every new-device login.
+- **Recognize a device by a secret, not by its description:** a successful sign-in leaves a random code in an `HttpOnly; Secure; SameSite=Strict` cookie, and the server stores only its hash together with the user ID. A sign-in without a known code is announced. The browser's name and the device name come from the client and are only shown. A device whose session is ended from elsewhere is forgotten, so it is announced again.
+- **End sessions completely:** signing out ends the whole session, also with a token that was already replaced or during a refresh. Whatever ends a session clears its entry in the `SessionValidator` cache, so access tokens stop working at once. A session ends at most 90 days after its sign-in, however much it is used.
+- **Put the values of emailed links after `#`**, so browsers don't send them to any server. The page keeps them in memory only and removes them from the address.
 - Hash login passwords with **Argon2id** (7.11).
 - **Rate-limit** `/auth/*` and user lookup by email (ASP.NET `RateLimiter`), and enable Identity **lockout**. IPv6 clients count per /64 network. `/auth` accepts only `application/json` of a limited size with exactly one printable ASCII `email`, so the limit per email can't be avoided.
 - Let requests that hash a password **wait in a short queue without holding a thread** (`[HashesPassword]`, `PasswordHashingQueueMiddleware`), and answer `429` when it is full. The body is received first, so a slow sender can't keep a place.
@@ -787,7 +790,8 @@ Logging in proves only the login password. There is no MFA, and the login passwo
 | Secrets | User-secrets locally, environment variables or a key vault when deployed. Never in `appsettings.json`. New ones for every environment |
 | CORS | Exact front-end origins, `https` outside Development |
 | Access token | 10 minutes (5 to 15 allowed), in memory only |
-| Refresh token | Random and opaque, stored hashed, replaced on every use with reuse detection, in an `HttpOnly; Secure; SameSite=Strict` cookie |
+| Refresh token | Random and opaque, stored hashed, replaced on every use with reuse detection, in an `HttpOnly; Secure; SameSite=Strict` cookie. Its session ends after at most 90 days |
+| Device code | 32 random bytes in an `HttpOnly; Secure; SameSite=Strict` cookie, stored as SHA-256 with the user ID. It only decides whether a sign-in is announced; it never replaces the password |
 | Error answers | A generic message with a correlation ID. Details only in Development |
 | Headers | HSTS, CSP (8.2), `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` |
 

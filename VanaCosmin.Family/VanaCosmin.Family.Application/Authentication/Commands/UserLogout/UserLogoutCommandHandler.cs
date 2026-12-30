@@ -21,15 +21,15 @@ public class UserLogoutCommandHandler(
         if (hash is null)
             return CommandResponse.Ok();
 
-        var token = await applicationDbContext.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, cancellationToken);
-        if (token is null || token.RevokedAt is not null)
+        var token = await applicationDbContext.RefreshTokens.AsNoTracking().FirstOrDefaultAsync(t => t.TokenHash == hash, cancellationToken);
+        if (token is null
+            || !await SessionRevocation.EndAsync(applicationDbContext, token.SessionId, timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
             return CommandResponse.Ok();
 
-        token.RevokedAt = timeProvider.GetUtcNow().UtcDateTime;
+        sessionValidator.Forget(token.SessionId);
         await auditService.LogAsync(AuditAction.SignedOut, AuditTargetType.Session, token.SessionId,
             new SessionAuditDetails(token.SessionId, token.DeviceName), actorUserId: token.UserId, cancellationToken);
         await applicationDbContext.SaveChangesAsync(cancellationToken);
-        sessionValidator.Forget(token.SessionId);
 
         return CommandResponse.Ok();
     }

@@ -121,8 +121,8 @@ public class RotateAccountKeysCommandHandler(
             return Conflict(VaultErrors.Conflict);
         }
 
-        foreach (var sessionId in endedSessions)
-            sessionValidator.Forget(sessionId);
+        sessionValidator.Forget(endedSessions);
+        await KnownDevices.ForgetOthersAsync(applicationDbContext, userId, currentSessionId, cancellationToken);
         if (keys.User.Email is { } email)
             emailService.Enqueue(EmailTemplates.AccountKeysRotated(email, now));
         return CommandResponse<AccountKeyVersionDto>.Ok(new AccountKeyVersionDto { AccountKeyVersion = newVersion });

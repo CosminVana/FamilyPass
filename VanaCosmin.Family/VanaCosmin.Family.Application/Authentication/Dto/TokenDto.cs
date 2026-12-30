@@ -10,4 +10,6 @@ public record TokenDto
 
 public sealed record IssuedRefreshToken(string Value, DateTime ExpiresAt);
 
-public sealed record AuthenticationResultDto(TokenDto Token, IssuedRefreshToken RefreshToken);
+public sealed record IssuedDeviceToken(string Value, DateTime ExpiresAt);
+
+public sealed record AuthenticationResultDto(TokenDto Token, IssuedRefreshToken RefreshToken, IssuedDeviceToken? DeviceToken = null);

@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using System.Security.Claims;
 using VanaCosmin.Family.Application.Authentication.Commands.ChangePassword;
@@ -30,6 +31,7 @@ public sealed class LoginPasswordChangeAndResetTests : IDisposable
     private readonly TestTimeProvider _time = new();
     private readonly IEmailService _email = Substitute.For<IEmailService>();
     private readonly IRequestInfoService _requestInfo = Substitute.For<IRequestInfoService>();
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private readonly FrontendConfig _frontend = new() { BaseUrl = "https://app.example.test" };
     private ApplicationUser _user = null!;
 
@@ -41,6 +43,7 @@ public sealed class LoginPasswordChangeAndResetTests : IDisposable
 
     public void Dispose()
     {
+        _cache.Dispose();
         _context.Dispose();
         _factory.Dispose();
     }
@@ -52,14 +55,15 @@ public sealed class LoginPasswordChangeAndResetTests : IDisposable
         Assert.IsTrue(result.Succeeded);
     }
 
-    private async Task<Guid> AddSessionAsync()
+    private async Task<Guid> AddSessionAsync(byte[]? deviceHash = null)
     {
-        var sessionId = Guid.NewGuid();
-        var (_, token) = new RefreshTokenService(TestConfigs.Jwt(), _requestInfo, _time).Issue(_user, sessionId, "Laptop");
+        var (_, token) = new RefreshTokenService(TestConfigs.Jwt(), _requestInfo, _time).Start(_user, "Laptop", deviceHash);
         _context.RefreshTokens.Add(token);
         await _context.SaveChangesAsync();
-        return sessionId;
+        return token.SessionId;
     }
+
+    private SessionValidator Sessions() => new(_context, _cache, _time);
 
     private AuditService Audit() => new(_context, _requestInfo, Substitute.For<ICurrentUserService>(), _time);
 
@@ -68,7 +72,7 @@ public sealed class LoginPasswordChangeAndResetTests : IDisposable
         Claim[] claims = sessionId is null ? [] : [new Claim(TokenService.SessionIdClaimType, sessionId.Value.ToString())];
         var command = new ChangePasswordCommand { CurrentPassword = current, NewPassword = next };
         command.SetExecutingUser(TestCurrentUser.Create(_user.Id, Email, claims));
-        return new ChangePasswordCommandHandler(_userManager, _context, Audit(), _email, _time).Handle(command, CancellationToken.None);
+        return new ChangePasswordCommandHandler(_userManager, _context, Audit(), _email, Sessions(), _time).Handle(command, CancellationToken.None);
     }
 
     private Task<CommandResponse> ForgotAsync(string email) =>
@@ -76,7 +80,7 @@ public sealed class LoginPasswordChangeAndResetTests : IDisposable
             .Handle(new ForgotPasswordCommand { Email = email }, CancellationToken.None);
 
     private Task<CommandResponse> ResetAsync(string token, string password = NewPassword, Guid? userId = null) =>
-        new ResetPasswordCommandHandler(_userManager, _context, Audit(), _email, _time)
+        new ResetPasswordCommandHandler(_userManager, _context, Audit(), _email, Sessions(), _time)
             .Handle(new ResetPasswordCommand { UserId = userId ?? _user.Id, Token = token, NewPassword = password }, CancellationToken.None);
 
     private async Task<string> ResetTokenAsync() => await _userManager.GeneratePasswordResetTokenAsync(_user);
@@ -196,7 +200,34 @@ public sealed class LoginPasswordChangeAndResetTests : IDisposable
 
         Assert.IsTrue(response.IsValid);
         _email.Received(1).Enqueue(Arg.Is<EmailMessage>(m =>
-            m.To == Email && m.TextBody.Contains("https://app.example.test/reset-password?userId=" + _user.Id + "&token=")));
+            m.To == Email && m.TextBody.Contains("https://app.example.test/reset-password#userId=" + _user.Id + "&token=")));
+    }
+
+    [TestMethod]
+    public async Task Change_forgets_the_other_devices_and_keeps_this_one()
+    {
+        await CreateUserAsync();
+        var current = await AddSessionAsync([1]);
+        await AddSessionAsync([1]);
+        await AddSessionAsync([2]);
+
+        await ChangeAsync(Password, NewPassword, current);
+
+        var tokens = await TokensAsync();
+        Assert.AreEqual(2, tokens.Count(t => t.DeviceHash is not null));
+        Assert.IsNotNull(tokens.Single(t => t.SessionId == current).DeviceHash);
+    }
+
+    [TestMethod]
+    public async Task Reset_forgets_every_device()
+    {
+        await CreateUserAsync();
+        await AddSessionAsync([1]);
+        await AddSessionAsync([2]);
+
+        await ResetAsync(await ResetTokenAsync());
+
+        Assert.IsTrue((await TokensAsync()).All(t => t.DeviceHash is null));
     }
 
     [TestMethod]
@@ -230,7 +261,7 @@ public sealed class LoginPasswordChangeAndResetTests : IDisposable
 
         await ForgotAsync(Email);
         var url = body[body.IndexOf("https://", StringComparison.Ordinal)..].Split(['\r', '\n'])[0];
-        var query = System.Web.HttpUtility.ParseQueryString(new Uri(url).Query);
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri(url).Fragment.TrimStart('#'));
         var response = await ResetAsync(query["token"]!, userId: Guid.Parse(query["userId"]!));
 
         Assert.IsTrue(response.IsValid);

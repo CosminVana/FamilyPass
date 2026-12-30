@@ -30,9 +30,11 @@ public class RefreshToken
     public string? DeviceName { get; set; }
     public string? UserAgent { get; set; }
     public string? IpAddress { get; set; }
+    public byte[]? DeviceHash { get; set; }
 
     public required string SecurityStamp { get; set; }
 
+    public DateTime SessionStartedAt { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime LastUsedAt { get; set; }
     public DateTime ExpiresAt { get; set; }

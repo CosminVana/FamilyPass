@@ -26,6 +26,8 @@ public class JwtConfig
 
     public int RefreshTokenLifetimeDays { get; set; } = 14;
 
+    public int MaximumSessionDays { get; set; } = 90;
+
     public string RefreshCookiePath { get; set; } = "/auth";
 
     public int ConcurrentRefreshGraceSeconds { get; set; } = 10;
@@ -51,6 +53,10 @@ public class JwtConfig
 
         if (RefreshTokenLifetimeDays < 1)
             throw new InvalidOperationException($"{SectionName}:RefreshTokenLifetimeDays must be at least 1.");
+
+        if (MaximumSessionDays < RefreshTokenLifetimeDays)
+            throw new InvalidOperationException(
+                $"{SectionName}:{nameof(MaximumSessionDays)} must be at least {nameof(RefreshTokenLifetimeDays)}.");
 
         if (StepUpMinutes is < 1 or > MaximumAccessTokenMinutes)
             throw new InvalidOperationException($"{SectionName}:{nameof(StepUpMinutes)} must be between 1 and {MaximumAccessTokenMinutes} minutes.");

@@ -31,9 +31,11 @@ public static class UserManagerFactory
         configure?.Invoke(options);
 
         options.Tokens.ProviderMap[TokenOptions.DefaultProvider] = new TokenProviderDescriptor(typeof(DataProtectorTokenProvider<ApplicationUser>));
+        options.Tokens.ProviderMap[PasswordResetTokenProvider.ProviderName] = new TokenProviderDescriptor(typeof(PasswordResetTokenProvider));
         var services = new ServiceCollection();
         services.AddLogging().AddDataProtection();
         services.AddTransient<DataProtectorTokenProvider<ApplicationUser>>();
+        services.AddTransient<PasswordResetTokenProvider>();
 
         var store = new UserStore<ApplicationUser, Role, ApplicationDbContext, Guid, IdentityUserClaim<Guid>, UserRole,
             IdentityUserLogin<Guid>, IdentityUserToken<Guid>, IdentityRoleClaim<Guid>>(context);

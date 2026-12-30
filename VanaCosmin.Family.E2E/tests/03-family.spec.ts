@@ -24,7 +24,7 @@ test('a family invites a new person, shares its vault, then removes them', async
   await expect(a.page.getByText('Invitation sent')).toBeVisible();
 
   const invitation = await waitForEmail(EMAIL_DIR, b.account.email, 'invited you to the family');
-  const invitationLink = findLink(invitation.text, '/families/invitations/');
+  const invitationLink = findLink(invitation.text, '/families/invitations');
   expect(invitationLink, 'invitation link in the email').toBeTruthy();
 
   await register(b.page, b.account);

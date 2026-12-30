@@ -33,14 +33,24 @@ public sealed class SessionEndpointsTests : IDisposable
     private async Task<HttpClient> SignInAsync(string deviceName, string userAgent, string email = Email)
     {
         var client = _factory.CreateHttpsClient();
+        await SignInWithAsync(client, deviceName, userAgent, email);
+        return client;
+    }
+
+    private static async Task<HttpResponseMessage> SignInWithAsync(HttpClient client, string deviceName, string userAgent, string email = Email)
+    {
+        client.DefaultRequestHeaders.Clear();
         client.DefaultRequestHeaders.Add("X-Requested-With", "XMLHttpRequest");
         client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
         var login = await client.PostAsJsonAsync("/auth/login", new { email, password = TestRegistration.LoginPassword, deviceName });
         Assert.AreEqual(HttpStatusCode.OK, login.StatusCode, await login.Content.ReadAsStringAsync());
         var token = (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return client;
+        return login;
     }
+
+    private static string SetCookie(HttpResponseMessage response, string name) =>
+        response.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(name + "=", StringComparison.Ordinal));
 
     private static async Task<List<JsonElement>> SessionsAsync(HttpClient client)
     {
@@ -246,5 +256,131 @@ public sealed class SessionEndpointsTests : IDisposable
         Assert.AreEqual(HttpStatusCode.NoContent, (await laptop.PostAsync("/auth/logout", null)).StatusCode);
 
         Assert.AreEqual(HttpStatusCode.Unauthorized, (await laptop.GetAsync("/account/keys")).StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Signing_out_with_an_already_replaced_token_ends_the_session()
+    {
+        await RegisterAsync();
+        var laptop = _factory.CreateHttpsClient();
+        var login = await SignInWithAsync(laptop, "Laptop", WindowsFirefox);
+        var replaced = SetCookie(login, "fv_refresh").Split(';')[0];
+        Assert.AreEqual(HttpStatusCode.OK, (await laptop.PostAsync("/auth/refresh", null)).StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, (await laptop.GetAsync("/account/keys")).StatusCode);
+        var signOut = new HttpRequestMessage(HttpMethod.Post, "/auth/logout");
+        signOut.Headers.Add("X-Requested-With", "XMLHttpRequest");
+        signOut.Headers.Add("Cookie", replaced);
+
+        var response = await _factory.CreateHttpsClient().SendAsync(signOut);
+
+        Assert.AreEqual(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.AreEqual(HttpStatusCode.Unauthorized, (await laptop.GetAsync("/account/keys")).StatusCode);
+        Assert.AreEqual(HttpStatusCode.Unauthorized, (await laptop.PostAsync("/auth/refresh", null)).StatusCode);
+        Assert.HasCount(1, await AuditAsync(AuditAction.SignedOut));
+    }
+
+    [TestMethod]
+    public async Task Another_browser_of_the_same_kind_is_a_new_device()
+    {
+        await RegisterAsync();
+        await SignInAsync("Firefox on Windows", WindowsFirefox);
+
+        await SignInAsync("Firefox on Windows", WindowsFirefox);
+
+        Assert.HasCount(1, await AuditAsync(AuditAction.NewDeviceLogin));
+        Assert.AreEqual(1, _factory.SentEmailCount);
+    }
+
+    [TestMethod]
+    public async Task The_same_browser_stays_known_whatever_it_calls_itself()
+    {
+        await RegisterAsync();
+        var browser = _factory.CreateHttpsClient();
+        await SignInWithAsync(browser, "Firefox on Windows", WindowsFirefox);
+        Assert.AreEqual(HttpStatusCode.NoContent, (await browser.PostAsync("/auth/logout", null)).StatusCode);
+
+        await SignInWithAsync(browser, "Chrome on Android", AndroidChrome);
+
+        Assert.IsEmpty(await AuditAsync(AuditAction.NewDeviceLogin));
+        Assert.AreEqual(0, _factory.SentEmailCount);
+    }
+
+    [TestMethod]
+    public async Task People_sharing_a_browser_are_each_known_in_it()
+    {
+        await RegisterAsync();
+        await RegisterAsync("bob@example.com");
+        var shared = _factory.CreateHttpsClient();
+        await SignInWithAsync(shared, "Laptop", WindowsFirefox);
+        await SignInWithAsync(shared, "Laptop", WindowsFirefox, "bob@example.com");
+
+        await SignInWithAsync(shared, "Laptop", WindowsFirefox);
+        await SignInWithAsync(shared, "Laptop", WindowsFirefox, "bob@example.com");
+
+        Assert.IsEmpty(await AuditAsync(AuditAction.NewDeviceLogin));
+    }
+
+    [TestMethod]
+    public async Task A_device_that_was_signed_out_from_another_one_is_new_again()
+    {
+        var authKey = await RegisterAsync();
+        var laptop = await SignInAsync("Laptop", WindowsFirefox);
+        var phone = await SignInAsync("Phone", AndroidChrome);
+        Assert.HasCount(1, await AuditAsync(AuditAction.NewDeviceLogin));
+        var phoneId = (await SessionsAsync(laptop))[1].GetProperty("id").GetGuid();
+        Assert.AreEqual(HttpStatusCode.NoContent, (await DeleteAsync(laptop, $"/account/sessions/{phoneId}", authKey)).StatusCode);
+
+        await SignInWithAsync(phone, "Phone", AndroidChrome);
+
+        Assert.HasCount(2, await AuditAsync(AuditAction.NewDeviceLogin));
+    }
+
+    [TestMethod]
+    public async Task Signing_out_all_others_makes_them_new_again_but_not_this_device()
+    {
+        var authKey = await RegisterAsync();
+        var laptop = await SignInAsync("Laptop", WindowsFirefox);
+        var phone = await SignInAsync("Phone", AndroidChrome);
+        Assert.AreEqual(HttpStatusCode.NoContent, (await phone.PostAsync("/auth/logout", null)).StatusCode);
+        Assert.AreEqual(HttpStatusCode.NoContent, (await DeleteAsync(laptop, "/account/sessions?except=current", authKey)).StatusCode);
+
+        await SignInWithAsync(laptop, "Laptop", WindowsFirefox);
+        Assert.HasCount(1, await AuditAsync(AuditAction.NewDeviceLogin), "only the phone's first sign-in");
+        await SignInWithAsync(phone, "Phone", AndroidChrome);
+
+        Assert.HasCount(2, await AuditAsync(AuditAction.NewDeviceLogin));
+    }
+
+    [TestMethod]
+    public async Task The_device_cookie_is_only_set_by_a_successful_sign_in_and_only_readable_by_the_server()
+    {
+        await RegisterAsync();
+        var browser = _factory.CreateHttpsClient();
+        var failed = await browser.PostAsJsonAsync("/auth/login", new { email = Email, password = "not the password", deviceName = "Laptop" });
+
+        var login = await SignInWithAsync(browser, "Laptop", WindowsFirefox);
+
+        Assert.IsFalse(failed.Headers.Contains("Set-Cookie"));
+        var attributes = SetCookie(login, "fv_device").Split(';').Skip(1).Select(a => a.Trim().ToLowerInvariant()).ToArray();
+        CollectionAssert.Contains(attributes, "httponly");
+        CollectionAssert.Contains(attributes, "secure");
+        CollectionAssert.Contains(attributes, "samesite=strict");
+        CollectionAssert.Contains(attributes, "path=/auth");
+        Assert.IsTrue(attributes.Any(a => a.StartsWith("expires=", StringComparison.Ordinal)));
+        Assert.IsFalse((await login.Content.ReadAsStringAsync()).Contains("device", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
+    public async Task A_device_code_in_the_request_body_is_ignored()
+    {
+        await RegisterAsync();
+        var browser = _factory.CreateHttpsClient();
+        var code = SetCookie(await SignInWithAsync(browser, "Laptop", WindowsFirefox), "fv_device").Split(';')[0]["fv_device=".Length..];
+
+        var login = await _factory.CreateHttpsClient().PostAsJsonAsync("/auth/login",
+            new { email = Email, password = TestRegistration.LoginPassword, deviceName = "Laptop", deviceToken = code });
+
+        Assert.AreEqual(HttpStatusCode.OK, login.StatusCode);
+        Assert.HasCount(1, await AuditAsync(AuditAction.NewDeviceLogin));
     }
 }

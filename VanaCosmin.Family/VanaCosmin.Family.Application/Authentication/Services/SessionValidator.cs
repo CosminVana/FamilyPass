@@ -28,6 +28,12 @@ public class SessionValidator(IApplicationDbContext applicationDbContext, IMemor
 
     public void Forget(Guid sessionId) => cache.Remove(Key(sessionId));
 
+    public void Forget(IEnumerable<Guid> sessionIds)
+    {
+        foreach (var sessionId in sessionIds)
+            Forget(sessionId);
+    }
+
     private static string Key(Guid sessionId) => $"session-active:{sessionId}";
 }
 

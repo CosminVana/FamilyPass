@@ -42,6 +42,7 @@ public static class IdentityInitializer
         builder.Services.AddIdentity<ApplicationUser, Role>(IdentityPolicy.Configure)
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddDefaultTokenProviders()
+            .AddTokenProvider<PasswordResetTokenProvider>(PasswordResetTokenProvider.ProviderName)
             .AddPasswordValidator<PwnedPasswordValidator<ApplicationUser>>();
 
         builder.Services.AddAuthentication(opt =>

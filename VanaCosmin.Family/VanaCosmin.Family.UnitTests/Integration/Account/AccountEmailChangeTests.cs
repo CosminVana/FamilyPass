@@ -1,12 +1,16 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
+using System.Security.Claims;
+using System.Security.Cryptography;
 using VanaCosmin.Family.Application.Account;
 using VanaCosmin.Family.Application.Account.Commands.ConfirmEmailChange;
 using VanaCosmin.Family.Application.Account.Commands.RequestEmailChange;
 using VanaCosmin.Family.Application.Account.Commands.UpdateAccount;
 using VanaCosmin.Family.Application.Account.Dto;
 using VanaCosmin.Family.Application.Account.Queries.GetAccount;
+using VanaCosmin.Family.Application.Authentication.Services;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Email;
 using VanaCosmin.Family.Application.Shared.Services;
@@ -31,6 +35,8 @@ public sealed class AccountEmailChangeTests : IDisposable
     private readonly IEmailService _email = Substitute.For<IEmailService>();
     private readonly List<EmailMessage> _sent = [];
     private readonly AuditService _audit;
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions());
+    private readonly Guid _currentSession = Guid.NewGuid();
     private ApplicationUser _user = null!;
 
     public AccountEmailChangeTests()
@@ -43,6 +49,7 @@ public sealed class AccountEmailChangeTests : IDisposable
 
     public void Dispose()
     {
+        _cache.Dispose();
         _context.Dispose();
         _factory.Dispose();
     }
@@ -55,7 +62,8 @@ public sealed class AccountEmailChangeTests : IDisposable
 
     private T As<T>(T request) where T : class
     {
-        ((dynamic)request).SetExecutingUser(TestCurrentUser.Create(_user.Id));
+        ((dynamic)request).SetExecutingUser(TestCurrentUser.Create(_user.Id,
+            extraClaims: new Claim(TokenService.SessionIdClaimType, _currentSession.ToString())));
         return request;
     }
 
@@ -64,7 +72,7 @@ public sealed class AccountEmailChangeTests : IDisposable
             .Handle(As(new RequestEmailChangeCommand { Change = new() { NewEmail = newEmail } }), CancellationToken.None);
 
     private Task<CommandResponse<AccountDto>?> ConfirmAsync(string email, string token) =>
-        new ConfirmEmailChangeCommandHandler(_userManager, _context, _audit, _email)
+        new ConfirmEmailChangeCommandHandler(_userManager, _context, _audit, _email, new SessionValidator(_context, _cache, _time), _time)
             .Handle(As(new ConfirmEmailChangeCommand { Confirmation = new() { Email = email, Token = token } }), CancellationToken.None);
 
     [TestMethod]
@@ -162,6 +170,37 @@ public sealed class AccountEmailChangeTests : IDisposable
         CollectionAssert.AreEquivalent(new[] { OldEmail, NewEmail }, _sent.Select(m => m.To).ToArray());
         Assert.IsTrue(await _context.AuditLogs.AnyAsync(a => a.Action == AuditAction.EmailChanged));
     }
+
+    [TestMethod]
+    public async Task Confirming_the_link_ends_the_other_sessions_at_once_and_keeps_this_one()
+    {
+        await CreateUserAsync();
+        await RequestAsync(NewEmail);
+        var other = Guid.NewGuid();
+        _context.RefreshTokens.AddRange(Session(_currentSession), Session(other));
+        await _context.SaveChangesAsync();
+        var validator = new SessionValidator(_context, _cache, _time);
+        Assert.IsTrue(await validator.IsActiveAsync(_user.Id, other, CancellationToken.None));
+
+        var response = await ConfirmAsync(NewEmail, await _userManager.GenerateChangeEmailTokenAsync(_user, NewEmail));
+
+        Assert.IsTrue(response!.IsValid);
+        Assert.IsFalse(await validator.IsActiveAsync(_user.Id, other, CancellationToken.None));
+        Assert.IsTrue(await validator.IsActiveAsync(_user.Id, _currentSession, CancellationToken.None));
+        var user = await _context.Users.AsNoTracking().SingleAsync();
+        var current = await _context.RefreshTokens.AsNoTracking().SingleAsync(t => t.SessionId == _currentSession);
+        Assert.AreEqual(user.SecurityStamp, current.SecurityStamp, "the session must survive the next refresh");
+    }
+
+    private RefreshToken Session(Guid sessionId) => new()
+    {
+        Id = Guid.NewGuid(),
+        UserId = _user.Id,
+        TokenHash = RandomNumberGenerator.GetBytes(32),
+        SessionId = sessionId,
+        SecurityStamp = _user.SecurityStamp!,
+        ExpiresAt = _time.GetUtcNow().UtcDateTime.AddDays(14),
+    };
 
     [TestMethod]
     public async Task A_wrong_or_replaced_link_changes_nothing()

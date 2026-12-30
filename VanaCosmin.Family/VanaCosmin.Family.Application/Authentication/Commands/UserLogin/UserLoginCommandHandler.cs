@@ -54,10 +54,12 @@ public class UserLoginCommandHandler(
 
         await userManager.ResetAccessFailedCountAsync(applicationUser);
 
-        var newDevice = await IsNewDeviceAsync(applicationUser, deviceName, cancellationToken);
+        var deviceToken = refreshTokenService.IssueDeviceToken(request.DeviceToken);
+        var deviceHash = KnownDevices.Hash(deviceToken.Value, applicationUser.Id);
+        var newDevice = await IsNewDeviceAsync(applicationUser, deviceHash, cancellationToken);
 
-        var sessionId = Guid.NewGuid();
-        var (refreshToken, entity) = refreshTokenService.Issue(applicationUser, sessionId, deviceName);
+        var (refreshToken, entity) = refreshTokenService.Start(applicationUser, deviceName, deviceHash);
+        var sessionId = entity.SessionId;
         await applicationDbContext.RefreshTokens.AddAsync(entity, cancellationToken);
 
         await auditService.LogAsync(AuditAction.SignedIn, AuditTargetType.Session, sessionId,
@@ -77,18 +79,13 @@ public class UserLoginCommandHandler(
         var roles = await userManager.GetRolesAsync(applicationUser);
         var token = tokenService.GenerateTokenResponse(applicationUser, roles, sessionId);
 
-        return CommandResponse<AuthenticationResultDto>.Ok(new AuthenticationResultDto(token, refreshToken));
+        return CommandResponse<AuthenticationResultDto>.Ok(new AuthenticationResultDto(token, refreshToken, deviceToken));
     }
 
-    private async Task<bool> IsNewDeviceAsync(ApplicationUser user, string? deviceName, CancellationToken cancellationToken)
+    private async Task<bool> IsNewDeviceAsync(ApplicationUser user, byte[]? deviceHash, CancellationToken cancellationToken)
     {
-        var family = DeviceFingerprint.Family(requestInfoService.UserAgent);
-        var sameDeviceName = await applicationDbContext.RefreshTokens
-            .Where(t => t.UserId == user.Id && t.DeviceName == deviceName)
-            .Select(t => t.UserAgent)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        if (sameDeviceName.Any(userAgent => DeviceFingerprint.Family(userAgent) == family))
+        if (await applicationDbContext.RefreshTokens.AnyAsync(
+                t => t.UserId == user.Id && t.DeviceHash != null && t.DeviceHash == deviceHash, cancellationToken))
             return false;
 
         return await applicationDbContext.RefreshTokens.AnyAsync(t => t.UserId == user.Id, cancellationToken)

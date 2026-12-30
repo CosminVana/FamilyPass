@@ -23,5 +23,7 @@ public static class IdentityPolicy
 
         options.User.RequireUniqueEmail = true;
         options.SignIn.RequireConfirmedEmail = true;
+
+        options.Tokens.PasswordResetTokenProvider = PasswordResetTokenProvider.ProviderName;
     }
 }

@@ -33,7 +33,7 @@ public class ConfigValidationTests
         var config = new FrontendConfig { BaseUrl = "https://app.example.com" };
 
         config.Validate();
-        Assert.AreEqual("https://app.example.com/reset-password?userId=1&token=a%2Bb%3D",
+        Assert.AreEqual("https://app.example.com/reset-password#userId=1&token=a%2Bb%3D",
             config.Link("/reset-password", [new("userId", "1"), new("token", "a+b=")]).AbsoluteUri);
     }
 
@@ -61,6 +61,15 @@ public class ConfigValidationTests
         var exception = Assert.ThrowsExactly<InvalidOperationException>(config.Validate);
         StringAssert.Contains(exception.Message, "JwtConfig:Secret is missing");
         StringAssert.Contains(exception.Message, "user-secrets");
+    }
+
+    [TestMethod]
+    public void Jwt_maximum_session_age_cant_be_shorter_than_one_refresh_token()
+    {
+        var config = TestConfigs.Jwt();
+        config.MaximumSessionDays = config.RefreshTokenLifetimeDays - 1;
+
+        Assert.ThrowsExactly<InvalidOperationException>(config.Validate);
     }
 
     [TestMethod]

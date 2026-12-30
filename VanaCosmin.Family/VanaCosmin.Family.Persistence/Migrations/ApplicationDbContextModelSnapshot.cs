@@ -510,6 +510,11 @@ namespace VanaCosmin.Family.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<byte[]>("DeviceHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
                     b.Property<string>("DeviceName")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -531,6 +536,7 @@ namespace VanaCosmin.Family.Persistence.Migrations
                         .IsFixedLength();
 
                     b.Property<DateTime?>("RevokedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("datetime2");
 
                     b.Property<string>("SecurityStamp")
@@ -540,6 +546,9 @@ namespace VanaCosmin.Family.Persistence.Migrations
 
                     b.Property<Guid>("SessionId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("SessionStartedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<byte[]>("TokenHash")
                         .IsRequired()

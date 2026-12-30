@@ -3,13 +3,14 @@ import { Alert, Button, CircularProgress, Stack, Typography } from '@mui/materia
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { z } from 'zod';
 
 import { AppButton } from '~/components/AppButton';
 import { PasswordField } from '~/components/PasswordField';
 import { AuthLayout } from '~/features/AuthLayout';
 import { type ResetPasswordResult, useResetPassword } from '~/features/LoginPassword';
+import { useLinkValues } from '~/hooks/useLinkValues';
 import { LOGIN_PASSWORD_MIN_LENGTH } from '~/security/loginPasswordPolicy';
 
 const resetSchema = z
@@ -31,17 +32,17 @@ const PROBLEM_TEXT: Record<Problem, string> = {
   failed: 'resetPasswordFailed',
 };
 
-const NewLinkRequest = () => {
+const NewLinkRequest = ({ missing }: { missing: boolean }) => {
   const { t } = useTranslation();
 
   return (
     <Stack spacing={2.5}>
       <div>
         <Typography variant="h4" component="h1" sx={{ mt: 3, fontWeight: 700 }}>
-          {t('resetLinkInvalidTitle')}
+          {t(missing ? 'linkMissingTitle' : 'resetLinkInvalidTitle')}
         </Typography>
         <Typography color="text.secondary" sx={{ mt: 1 }}>
-          {t('resetLinkInvalidText')}
+          {t(missing ? 'linkMissingText' : 'resetLinkInvalidText')}
         </Typography>
       </div>
       <Button component={Link} to="/forgot-password" variant="contained" size="large" fullWidth>
@@ -51,12 +52,11 @@ const NewLinkRequest = () => {
   );
 };
 
-export const ResetPassword = () => {
+type ResetPasswordFormProps = { userId?: string; token?: string };
+
+const ResetPasswordForm = ({ userId, token }: ResetPasswordFormProps) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const userId = searchParams.get('userId');
-  const token = searchParams.get('token');
   const resetPassword = useResetPassword();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
@@ -98,7 +98,7 @@ export const ResetPassword = () => {
       backTo="/login"
     >
       {!userId || !token || linkInvalid ? (
-        <NewLinkRequest />
+        <NewLinkRequest missing={!linkInvalid} />
       ) : (
         <Stack component="form" noValidate onSubmit={handleSubmit(onSubmit)} spacing={2.5}>
           <div>
@@ -164,4 +164,10 @@ export const ResetPassword = () => {
       )}
     </AuthLayout>
   );
+};
+
+export const ResetPassword = () => {
+  const { userId, token } = useLinkValues('/reset-password');
+
+  return <ResetPasswordForm key={token} userId={userId} token={token} />;
 };

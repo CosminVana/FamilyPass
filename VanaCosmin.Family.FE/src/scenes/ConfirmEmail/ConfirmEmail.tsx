@@ -4,7 +4,7 @@ import { Alert, Button, CircularProgress, Link, Stack, Typography } from '@mui/m
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { Link as RouterLink, useSearchParams } from 'react-router';
+import { Link as RouterLink } from 'react-router';
 import { z } from 'zod';
 
 import { AppButton } from '~/components/AppButton';
@@ -15,6 +15,7 @@ import {
   ResendConfirmation,
   useConfirmEmail,
 } from '~/features/EmailConfirmation';
+import { useLinkValues } from '~/hooks/useLinkValues';
 import { useAppStateSelector } from '~/store';
 
 const confirmSchema = z.object({
@@ -63,7 +64,7 @@ const Confirmed = () => {
   );
 };
 
-const InvalidLink = () => {
+const InvalidLink = ({ missing }: { missing: boolean }) => {
   const { t } = useTranslation();
 
   return (
@@ -72,11 +73,11 @@ const InvalidLink = () => {
         <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mt: 3 }}>
           <ErrorOutlineRounded color="warning" aria-hidden="true" />
           <Typography variant="h4" component="h1" sx={{ fontWeight: 700 }}>
-            {t('confirmLinkInvalidTitle')}
+            {t(missing ? 'linkMissingTitle' : 'confirmLinkInvalidTitle')}
           </Typography>
         </Stack>
         <Typography color="text.secondary" sx={{ mt: 1 }}>
-          {t('confirmLinkInvalidText')}
+          {t(missing ? 'linkMissingText' : 'confirmLinkInvalidText')}
         </Typography>
       </div>
       <ResendConfirmation />
@@ -87,11 +88,10 @@ const InvalidLink = () => {
   );
 };
 
-export const ConfirmEmail = () => {
+type ConfirmEmailFormProps = { userId?: string; token?: string };
+
+const ConfirmEmailForm = ({ userId, token }: ConfirmEmailFormProps) => {
   const { t } = useTranslation();
-  const [searchParams] = useSearchParams();
-  const userId = searchParams.get('userId');
-  const token = searchParams.get('token');
   const confirmEmail = useConfirmEmail();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<ConfirmEmailResult['status']>();
@@ -113,7 +113,8 @@ export const ConfirmEmail = () => {
   };
 
   const content = () => {
-    if (!userId || !token || status === 'invalidLink') return <InvalidLink />;
+    if (!userId || !token) return <InvalidLink missing />;
+    if (status === 'invalidLink') return <InvalidLink missing={false} />;
     if (status === 'confirmed') return <Confirmed />;
 
     return (
@@ -170,4 +171,10 @@ export const ConfirmEmail = () => {
       {content()}
     </AuthLayout>
   );
+};
+
+export const ConfirmEmail = () => {
+  const { userId, token } = useLinkValues('/confirm-email');
+
+  return <ConfirmEmailForm key={token} userId={userId} token={token} />;
 };

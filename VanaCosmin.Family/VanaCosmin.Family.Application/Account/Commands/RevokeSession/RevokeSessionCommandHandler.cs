@@ -23,7 +23,8 @@ public class RevokeSessionCommandHandler(
         if (request.User is null || !Guid.TryParse(request.User.Id, out var userId))
             throw new UnauthorizedAccessException("Sign in to continue.");
 
-        if (request.SessionId == TokenService.GetSessionId(request.User.Principal))
+        var currentSessionId = TokenService.GetSessionId(request.User.Principal);
+        if (request.SessionId == currentSessionId)
             return CommandResponse.Failed([new ValidationFailure(nameof(RevokeSessionCommand.SessionId), CurrentSession)]);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -41,6 +42,7 @@ public class RevokeSessionCommandHandler(
             new SessionAuditDetails(request.SessionId, head.DeviceName), userId, cancellationToken);
         await applicationDbContext.SaveChangesAsync(cancellationToken);
         sessionValidator.Forget(request.SessionId);
+        await KnownDevices.ForgetAsync(applicationDbContext, userId, request.SessionId, currentSessionId, cancellationToken);
 
         return CommandResponse.Ok();
     }

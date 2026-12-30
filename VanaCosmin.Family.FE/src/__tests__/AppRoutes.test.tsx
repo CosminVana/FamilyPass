@@ -297,11 +297,11 @@ describe('AppRoutes', () => {
     ['/register', 'Create your account'],
     ['/register/master-password', 'Create your account'],
     ['/forgot-password', 'Reset your login password'],
-    ['/reset-password?userId=u&token=x', 'Choose a new login password'],
-    ['/reset-password', "This link doesn't work"],
+    ['/reset-password#userId=u&token=x', 'Choose a new login password'],
+    ['/reset-password', 'Open the link again'],
     ['/register/confirm-email', 'Check your inbox'],
     ['/forgot-master-password', "Your master password can't be recovered"],
-    ['/families/invitations/abc', 'Family invitation'],
+    ['/families/invitations#token=abc', 'Family invitation'],
   ])('signed out: %s shows "%s"', (route, title) => {
     renderWithProviders(<AppRoutes />, {
       route,
@@ -312,12 +312,12 @@ describe('AppRoutes', () => {
   });
 
   it.each([
-    ['/confirm-email?token=x', "This link doesn't work"],
+    ['/confirm-email#token=x', 'Open the link again'],
     ['/forgot-master-password', "Your master password can't be recovered"],
-    ['/families/invitations/abc', 'Family invitation'],
+    ['/families/invitations#token=abc', 'Family invitation'],
     ['/unlock/change-login-password', 'Unlock'],
     ['/forgot-password', 'Unlock'],
-    ['/reset-password?userId=u&token=x', 'Choose a new login password'],
+    ['/reset-password#userId=u&token=x', 'Choose a new login password'],
   ])('signed in (locked): %s shows "%s"', (route, title) => {
     renderWithProviders(<AppRoutes />, {
       route,

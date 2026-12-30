@@ -11,10 +11,11 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 
 import { answerProblem, type InvitationProblem, invitationProblem } from '~/hooks/useFamilies';
 import { useKeyRingUnlocked } from '~/hooks/useKeyRingUnlocked';
+import { useLinkValues } from '~/hooks/useLinkValues';
 import { returnToSearch } from '~/hooks/useReturnTo';
 import {
   commandErrors,
@@ -35,7 +36,7 @@ export const FamilyInvitation = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { token = '' } = useParams();
+  const { token = '' } = useLinkValues('/families/invitations');
   const signedIn = useAppStateSelector((state) => state.auth.status) === 'signedIn';
   const unlocked = useKeyRingUnlocked();
   const {
@@ -63,6 +64,7 @@ export const FamilyInvitation = () => {
   };
 
   const body = () => {
+    if (!token) return <Alert severity="warning">{t('linkMissingText')}</Alert>;
     if (!signedIn)
       return (
         <Stack spacing={2}>

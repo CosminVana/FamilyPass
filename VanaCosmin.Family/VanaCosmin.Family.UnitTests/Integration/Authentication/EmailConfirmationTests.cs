@@ -138,7 +138,7 @@ public sealed class EmailConfirmationTests : IDisposable
         Assert.IsTrue(response.IsValid);
         _email.Received(1).Enqueue(Arg.Any<EmailMessage>());
         Assert.AreEqual(Email, sent!.To);
-        var query = System.Web.HttpUtility.ParseQueryString(sent.Link().Query);
+        var query = System.Web.HttpUtility.ParseQueryString(sent.Link().Fragment.TrimStart('#'));
         Assert.AreEqual("/confirm-email", sent.Link().AbsolutePath);
         Assert.AreEqual(_user.Id.ToString(), query["userId"]);
         Assert.IsTrue((await ConfirmAsync(query["token"]!)).IsValid);

@@ -1,4 +1,5 @@
 using FluentValidation;
+using System.Text.Json.Serialization;
 using VanaCosmin.Family.Application.Authentication.Dto;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 
@@ -11,6 +12,9 @@ public class UserLoginCommand : BaseCommand<CommandResponse<AuthenticationResult
     public string Password { get; set; } = string.Empty;
 
     public string? DeviceName { get; set; }
+
+    [JsonIgnore]
+    public string? DeviceToken { get; set; }
 }
 
 public class UserLoginCommandValidator : AbstractValidator<UserLoginCommand>

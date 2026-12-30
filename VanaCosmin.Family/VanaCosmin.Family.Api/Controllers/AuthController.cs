@@ -60,11 +60,14 @@ public class AuthController(JwtConfig jwtConfig) : BaseController
     [ProducesResponseType(typeof(CommandResponse), (int)HttpStatusCode.BadRequest)]
     public async Task<IActionResult> Login([FromBody] UserLoginCommand userLoginCommand)
     {
+        userLoginCommand.DeviceToken = Request.Cookies[DeviceCookie.Name];
         var commandResponse = await Mediator.SendAsync(userLoginCommand);
         if (!commandResponse.IsValid)
             return BadRequest(CommandResponse.Failed(commandResponse.Errors));
 
         SetRefreshCookie(commandResponse.Result!.RefreshToken);
+        if (commandResponse.Result.DeviceToken is { } deviceToken)
+            DeviceCookie.Set(Response, jwtConfig, deviceToken);
         return Ok(commandResponse.Result.Token);
     }
 

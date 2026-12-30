@@ -104,7 +104,8 @@ public sealed class FamilyInvitationHandlersTests : IDisposable
     private string LastToken()
     {
         var body = _sent.Last(m => m.Subject.Contains("invited you", StringComparison.Ordinal)).TextBody;
-        var start = body.IndexOf(BaseUrl + FamilyInvitationTokens.LinkPath, StringComparison.Ordinal) + (BaseUrl + FamilyInvitationTokens.LinkPath).Length;
+        var beforeToken = BaseUrl + FamilyInvitationTokens.LinkPath + "#token=";
+        var start = body.IndexOf(beforeToken, StringComparison.Ordinal) + beforeToken.Length;
         var end = start;
         while (end < body.Length && (char.IsLetterOrDigit(body[end]) || body[end] is '-' or '_'))
             end++;

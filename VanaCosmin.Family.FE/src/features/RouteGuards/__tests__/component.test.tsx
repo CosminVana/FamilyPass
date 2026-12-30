@@ -59,8 +59,8 @@ describe('route guards', () => {
     });
 
     it('shows public routes', () => {
-      renderGuards('/confirm-email?token=t', 'signedOut');
-      expect(heading()).toBe('confirm /confirm-email?token=t');
+      renderGuards('/confirm-email?lang=en', 'signedOut');
+      expect(heading()).toBe('confirm /confirm-email?lang=en');
     });
   });
 

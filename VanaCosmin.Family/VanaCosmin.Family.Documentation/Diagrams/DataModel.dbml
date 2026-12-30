@@ -153,11 +153,13 @@ Table RefreshTokens {
   DeviceName           nvarchar(100)     [null]
   UserAgent            nvarchar(512)     [null]
   IpAddress            nvarchar(45)      [null]
+  DeviceHash           binary(32)        [null, note: 'SHA-256 of the device cookie and the user ID; null = forgotten']
   SecurityStamp        nvarchar(256)     [not null, note: 'User security stamp at issue time']
+  SessionStartedAt     datetime2         [not null, note: 'Sign-in time of the session; limits its age']
   CreatedAt            datetime2         [not null]
   LastUsedAt           datetime2         [not null]
   ExpiresAt            datetime2         [not null]
-  RevokedAt            datetime2         [null]
+  RevokedAt            datetime2         [null, note: 'Concurrency token']
   ReplacedByTokenHash  binary(32)        [null, note: 'Concurrency token']
 
   indexes {

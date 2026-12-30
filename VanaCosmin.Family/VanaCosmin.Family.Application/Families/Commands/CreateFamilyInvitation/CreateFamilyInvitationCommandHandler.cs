@@ -88,7 +88,7 @@ public class CreateFamilyInvitationCommandHandler(
         await applicationDbContext.SaveChangesAsync(cancellationToken);
 
         emailService.Enqueue(EmailTemplates.FamilyInvitation(email, familyName, inviter?.Name ?? "A family member",
-            frontendConfig.Link(FamilyInvitationTokens.LinkPath + token, [])));
+            frontendConfig.Link(FamilyInvitationTokens.LinkPath, [new("token", token)])));
 
         return CommandResponse<FamilyInvitationDto>.Ok(new FamilyInvitationDto
         {

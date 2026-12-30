@@ -26,10 +26,10 @@ public class FrontendConfig
             throw new InvalidOperationException($"{SectionName}:BaseUrl must be an origin like https://app.example.com.");
     }
 
-    public Uri Link(string path, IEnumerable<KeyValuePair<string, string?>> query)
+    public Uri Link(string path, IEnumerable<KeyValuePair<string, string?>> values)
     {
         var builder = new UriBuilder(new Uri(BaseUrl)) { Path = path };
-        builder.Query = string.Join('&', query.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value ?? string.Empty)}"));
+        builder.Fragment = string.Join('&', values.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value ?? string.Empty)}"));
         return builder.Uri;
     }
 }

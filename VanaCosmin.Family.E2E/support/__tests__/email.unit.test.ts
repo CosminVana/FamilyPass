@@ -36,7 +36,7 @@ const eml = (to: string, subject: string, text: string) =>
 
 describe('parseEml', () => {
   it('reads the plain-text part, the recipient and the subject', () => {
-    const text = 'Confirm your address: http://localhost:5174/confirm-email?userId=1&token=a%2Bb\r\n\r\n— Family Vault';
+    const text = 'Confirm your address: http://localhost:5174/confirm-email#userId=1&token=a%2Bb\r\n\r\n— Family Vault';
     const email = parseEml(eml('ana@e2e.test', 'Family Vault: Confirm your email', text));
 
     assert.equal(email.to, 'ana@e2e.test');
@@ -59,10 +59,10 @@ describe('parseEml', () => {
 });
 
 describe('findLink', () => {
-  it('finds the link with the given path, keeping its query', () => {
-    const text = 'See https://example.com/help or open http://localhost:5174/families/invitations/abc123?x=1.';
+  it('finds the link with the given path, keeping its values', () => {
+    const text = 'See https://example.com/help or open http://localhost:5174/families/invitations#token=abc123.';
 
-    assert.equal(findLink(text, '/families/invitations/'), 'http://localhost:5174/families/invitations/abc123?x=1.');
+    assert.equal(findLink(text, '/families/invitations'), 'http://localhost:5174/families/invitations#token=abc123.');
     assert.equal(findLink(text, '/confirm-email'), undefined);
   });
 });

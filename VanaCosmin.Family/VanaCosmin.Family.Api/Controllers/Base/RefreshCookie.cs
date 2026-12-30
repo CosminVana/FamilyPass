@@ -8,18 +8,8 @@ public static class RefreshCookie
     public const string Name = "fv_refresh";
 
     public static void Set(HttpResponse response, JwtConfig jwtConfig, IssuedRefreshToken refreshToken) =>
-        response.Cookies.Append(Name, refreshToken.Value,
-            Options(jwtConfig, new DateTimeOffset(DateTime.SpecifyKind(refreshToken.ExpiresAt, DateTimeKind.Utc))));
+        response.Cookies.Append(Name, refreshToken.Value, AuthCookieOptions.Create(jwtConfig, refreshToken.ExpiresAt));
 
-    public static void Delete(HttpResponse response, JwtConfig jwtConfig) => response.Cookies.Delete(Name, Options(jwtConfig));
-
-    private static CookieOptions Options(JwtConfig jwtConfig, DateTimeOffset? expires = null) => new()
-    {
-        HttpOnly = true,
-        Secure = true,
-        SameSite = SameSiteMode.Strict,
-        Path = jwtConfig.RefreshCookiePath,
-        Expires = expires,
-        IsEssential = true,
-    };
+    public static void Delete(HttpResponse response, JwtConfig jwtConfig) =>
+        response.Cookies.Delete(Name, AuthCookieOptions.Create(jwtConfig));
 }

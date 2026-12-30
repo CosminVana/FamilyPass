@@ -15,6 +15,7 @@ public class ResetPasswordCommandHandler(
     IApplicationDbContext applicationDbContext,
     IAuditService auditService,
     IEmailService emailService,
+    SessionValidator sessionValidator,
     TimeProvider timeProvider)
     : ICommandHandler<ResetPasswordCommand, CommandResponse>
 {
@@ -41,10 +42,13 @@ public class ResetPasswordCommandHandler(
         await userManager.ResetAccessFailedCountAsync(user);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var revoked = await SessionRevocation.RevokeAsync(applicationDbContext, user.Id, null, user.SecurityStamp ?? string.Empty, now, cancellationToken);
+        var ended = await SessionRevocation.EndOthersAsync(
+            applicationDbContext, user.Id, keepSessionId: null, user.SecurityStamp ?? string.Empty, now, cancellationToken);
+        sessionValidator.Forget(ended);
+        await KnownDevices.ForgetOthersAsync(applicationDbContext, user.Id, currentSessionId: null, cancellationToken);
 
         await auditService.LogAsync(AuditAction.LoginPasswordReset, AuditTargetType.User, user.Id,
-            new SessionsRevokedAuditDetails(revoked), user.Id, cancellationToken);
+            new SessionsRevokedAuditDetails(ended.Count), user.Id, cancellationToken);
         await applicationDbContext.SaveChangesAsync(cancellationToken);
 
         if (user.Email is not null)

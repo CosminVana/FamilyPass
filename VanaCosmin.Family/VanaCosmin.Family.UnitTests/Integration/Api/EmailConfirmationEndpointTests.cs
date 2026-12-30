@@ -37,8 +37,9 @@ public sealed class EmailConfirmationEndpointTests : IDisposable
 
     private static (Guid UserId, string Token) LinkValues(Uri link)
     {
-        var query = HttpUtility.ParseQueryString(link.Query);
-        return (Guid.Parse(query["userId"]!), query["token"]!);
+        Assert.AreEqual(string.Empty, link.Query);
+        var values = HttpUtility.ParseQueryString(link.Fragment.TrimStart('#'));
+        return (Guid.Parse(values["userId"]!), values["token"]!);
     }
 
     private async Task<bool> IsConfirmedAsync()

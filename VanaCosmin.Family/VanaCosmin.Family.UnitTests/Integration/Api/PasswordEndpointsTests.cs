@@ -1,9 +1,12 @@
 ﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using VanaCosmin.Family.Application.Authentication.Services;
 using VanaCosmin.Family.Domain.Entities;
 using VanaCosmin.Family.UnitTests.TestHelpers;
 
@@ -62,10 +65,12 @@ public sealed class PasswordEndpointsTests : IDisposable
         await RegisterAsync();
         var thisDevice = await SignInAsync();
         var otherDevice = await SignInAsync();
+        Assert.AreEqual(HttpStatusCode.OK, (await otherDevice.GetAsync("/account/keys")).StatusCode);
 
         var change = await ChangeAsync(thisDevice, TestRegistration.LoginPassword, NewPassword);
 
         Assert.AreEqual(HttpStatusCode.NoContent, change.StatusCode, await change.Content.ReadAsStringAsync());
+        Assert.AreEqual(HttpStatusCode.Unauthorized, (await otherDevice.GetAsync("/account/keys")).StatusCode, "the access token is refused at once");
         Assert.AreEqual(HttpStatusCode.OK, (await thisDevice.PostAsync("/auth/refresh", null)).StatusCode, "the current session survives");
         Assert.AreEqual(HttpStatusCode.Unauthorized, (await otherDevice.PostAsync("/auth/refresh", null)).StatusCode, "other sessions end");
         Assert.AreEqual(HttpStatusCode.OK, (await _factory.CreateHttpsClient().PostAsJsonAsync("/auth/login", new { email = Email, password = NewPassword })).StatusCode);
@@ -116,6 +121,7 @@ public sealed class PasswordEndpointsTests : IDisposable
     {
         await RegisterAsync();
         var session = await SignInAsync();
+        Assert.AreEqual(HttpStatusCode.OK, (await session.GetAsync("/account/keys")).StatusCode);
         var anonymous = _factory.CreateHttpsClient();
 
         var forgot = await anonymous.PostAsJsonAsync("/auth/forgot-password", new { email = Email });
@@ -125,11 +131,34 @@ public sealed class PasswordEndpointsTests : IDisposable
         var reset = await anonymous.PostAsJsonAsync("/auth/reset-password", new { userId, token, newPassword = NewPassword });
 
         Assert.AreEqual(HttpStatusCode.NoContent, reset.StatusCode, await reset.Content.ReadAsStringAsync());
+        Assert.AreEqual(HttpStatusCode.Unauthorized, (await session.GetAsync("/account/keys")).StatusCode, "the access token is refused at once");
         Assert.AreEqual(HttpStatusCode.Unauthorized, (await session.PostAsync("/auth/refresh", null)).StatusCode);
         Assert.AreEqual(HttpStatusCode.BadRequest,
             (await anonymous.PostAsJsonAsync("/auth/login", new { email = Email, password = TestRegistration.LoginPassword })).StatusCode);
         Assert.AreEqual(HttpStatusCode.OK,
             (await anonymous.PostAsJsonAsync("/auth/login", new { email = Email, password = NewPassword })).StatusCode);
+    }
+
+    [TestMethod]
+    [DataRow(59, HttpStatusCode.NoContent)]
+    [DataRow(61, HttpStatusCode.BadRequest)]
+    public async Task A_reset_link_works_for_one_hour(int ageInMinutes, HttpStatusCode expected)
+    {
+        await RegisterAsync();
+        var (userId, token) = await ResetTokenAsync();
+
+        var response = await _factory.CreateHttpsClient().PostAsJsonAsync("/auth/reset-password",
+            new { userId, token = CreatedMinutesAgo(token, ageInMinutes), newPassword = NewPassword });
+
+        Assert.AreEqual(expected, response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private string CreatedMinutesAgo(string token, int minutes)
+    {
+        var protector = _factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector(PasswordResetTokenProvider.ProviderName);
+        var content = protector.Unprotect(Convert.FromBase64String(token));
+        BinaryPrimitives.WriteInt64LittleEndian(content, DateTimeOffset.UtcNow.AddMinutes(-minutes).UtcTicks);
+        return Convert.ToBase64String(protector.Protect(content));
     }
 
     [TestMethod]

@@ -101,6 +101,7 @@ public sealed class AccountKeyRotationTests : IDisposable
         UserId = _ana,
         TokenHash = RandomNumberGenerator.GetBytes(32),
         SessionId = sessionId,
+        DeviceHash = sessionId.ToByteArray(),
         SecurityStamp = "stamp",
         CreatedAt = _time.GetUtcNow().UtcDateTime,
         LastUsedAt = _time.GetUtcNow().UtcDateTime,
@@ -266,6 +267,8 @@ public sealed class AccountKeyRotationTests : IDisposable
         var tokens = await ReadAsync(c => c.RefreshTokens.AsNoTracking().ToListAsync());
         Assert.IsNotNull(tokens.Single(t => t.SessionId == _otherSession).RevokedAt);
         Assert.IsNull(tokens.Single(t => t.SessionId == _currentSession).RevokedAt);
+        Assert.IsNull(tokens.Single(t => t.SessionId == _otherSession).DeviceHash);
+        Assert.IsNotNull(tokens.Single(t => t.SessionId == _currentSession).DeviceHash);
         var actions = await ReadAsync(c => c.AuditLogs.Select(a => a.Action).ToListAsync());
         CollectionAssert.AreEquivalent(new[] { AuditAction.VaultKeyRotated, AuditAction.AccountKeysRotated }, actions);
         Assert.HasCount(1, _sent);

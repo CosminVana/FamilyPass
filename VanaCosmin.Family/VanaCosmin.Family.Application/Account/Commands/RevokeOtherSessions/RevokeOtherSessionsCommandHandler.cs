@@ -36,8 +36,8 @@ public class RevokeOtherSessionsCommandHandler(
 
         await applicationDbContext.SaveChangesAsync(cancellationToken);
 
-        foreach (var sessionId in tokens.Select(t => t.SessionId).Distinct())
-            sessionValidator.Forget(sessionId);
+        sessionValidator.Forget(tokens.Select(t => t.SessionId).Distinct());
+        await KnownDevices.ForgetOthersAsync(applicationDbContext, userId, currentSessionId, cancellationToken);
 
         return CommandResponse.Ok();
     }

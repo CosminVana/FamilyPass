@@ -231,6 +231,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         entity.Property(e => e.TokenHash).HasMaxLength(32).IsFixedLength();
         entity.HasIndex(e => e.TokenHash).IsUnique();
         entity.Property(e => e.ReplacedByTokenHash).HasMaxLength(32).IsFixedLength().IsConcurrencyToken();
+        entity.Property(e => e.RevokedAt).IsConcurrencyToken();
+        entity.Property(e => e.DeviceHash).HasMaxLength(32).IsFixedLength();
         entity.Property(e => e.DeviceName).HasMaxLength(100);
         entity.Property(e => e.UserAgent).HasMaxLength(512);
         entity.Property(e => e.IpAddress).HasMaxLength(45);

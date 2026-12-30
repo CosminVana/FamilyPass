@@ -17,7 +17,7 @@ const Where = () => {
   return <p>{`at ${location.pathname} ${JSON.stringify(location.state)}`}</p>;
 };
 
-const setup = (route = '/reset-password?userId=user-1&token=the-token') =>
+const setup = (route = '/reset-password#userId=user-1&token=the-token') =>
   renderWithProviders(<ResetPassword />, {
     route,
     routes: [{ path: '/login', element: <Where /> }],
@@ -46,13 +46,13 @@ describe('ResetPassword', () => {
 
   it.each([
     ['/reset-password'],
-    ['/reset-password?token=the-token'],
-    ['/reset-password?userId=user-1'],
+    ['/reset-password#token=the-token'],
+    ['/reset-password#userId=user-1'],
   ])('offers a new link when %s is missing its values', (route) => {
     setup(route);
 
     expect(
-      screen.getByRole('heading', { level: 1, name: "This link doesn't work" }),
+      screen.getByRole('heading', { level: 1, name: 'Open the link again' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Request a new link' })).toHaveAttribute(
       'href',

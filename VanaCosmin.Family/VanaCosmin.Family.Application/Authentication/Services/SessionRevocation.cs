@@ -5,7 +5,16 @@ namespace VanaCosmin.Family.Application.Authentication.Services;
 
 public static class SessionRevocation
 {
-    public static async Task<int> RevokeAsync(
+    public static async Task<bool> EndAsync(
+        IApplicationDbContext applicationDbContext,
+        Guid sessionId,
+        DateTime now,
+        CancellationToken cancellationToken) =>
+        await applicationDbContext.RefreshTokens
+            .Where(t => t.SessionId == sessionId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken) > 0;
+
+    public static async Task<IReadOnlyCollection<Guid>> EndOthersAsync(
         IApplicationDbContext applicationDbContext,
         Guid userId,
         Guid? keepSessionId,
@@ -13,18 +22,15 @@ public static class SessionRevocation
         DateTime now,
         CancellationToken cancellationToken)
     {
-        var tokens = await applicationDbContext.RefreshTokens
-            .Where(t => t.UserId == userId && t.RevokedAt == null)
-            .ToListAsync(cancellationToken);
+        var active = applicationDbContext.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null);
+        var others = active.Where(t => t.SessionId != keepSessionId);
 
-        foreach (var token in tokens)
-        {
-            if (token.SessionId == keepSessionId)
-                token.SecurityStamp = newSecurityStamp;
-            else
-                token.RevokedAt = now;
-        }
+        var ended = await others.Select(t => t.SessionId).Distinct().ToListAsync(cancellationToken);
+        await others.ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+        await active
+            .Where(t => t.SessionId == keepSessionId)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.SecurityStamp, newSecurityStamp), cancellationToken);
 
-        return tokens.Where(t => t.SessionId != keepSessionId).Select(t => t.SessionId).Distinct().Count();
+        return ended;
     }
 }

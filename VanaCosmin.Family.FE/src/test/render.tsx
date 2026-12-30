@@ -6,9 +6,10 @@ import { render, type RenderOptions } from '@testing-library/react';
 import { type PropsWithChildren, type ReactElement, type ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { Provider } from 'react-redux';
-import { createMemoryRouter, Route, RouterProvider, Routes } from 'react-router';
+import { createMemoryRouter, parsePath, Route, RouterProvider, Routes } from 'react-router';
 
 import { i18next } from '~/localization';
+import { openLink } from '~/security/linkValues';
 import { type AppStore, type RootState, setupStore } from '~/store';
 import { appTheme } from '~/theme';
 
@@ -23,6 +24,11 @@ export interface ExtendedRenderOptions extends Omit<RenderOptions, 'queries' | '
   preloadedState?: Partial<RootState>;
   store?: AppStore;
 }
+
+const withoutLinkValues = (route: string): string => {
+  const { pathname = '/', search = '', hash = '' } = parsePath(route);
+  return openLink({ pathname, hash }) ? `${pathname}${search}` : route;
+};
 
 export const renderWithProviders = (
   ui: ReactElement,
@@ -53,7 +59,7 @@ export const renderWithProviders = (
             ),
           },
         ],
-        { initialEntries: [route] },
+        { initialEntries: [withoutLinkValues(route)] },
       )}
     />
   ) : (

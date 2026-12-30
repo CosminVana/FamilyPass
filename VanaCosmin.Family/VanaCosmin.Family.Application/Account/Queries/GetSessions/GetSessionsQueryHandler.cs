@@ -44,19 +44,12 @@ public class GetSessionsQueryHandler(IApplicationDbContext applicationDbContext,
             .AsNoTracking()
             .Where(t => t.UserId == userId)
             .ActiveHeads(now)
-            .Select(t => new { t.SessionId, t.DeviceName, t.UserAgent, t.LastUsedAt })
+            .Select(t => new { t.SessionId, t.SessionStartedAt, t.DeviceName, t.UserAgent, t.LastUsedAt })
             .ToListAsync(cancellationToken);
         if (heads.Count == 0)
             return [];
 
         var sessionIds = heads.Select(h => h.SessionId).Distinct().ToList();
-
-        var startedAt = await applicationDbContext.RefreshTokens
-            .AsNoTracking()
-            .Where(t => t.UserId == userId && sessionIds.Contains(t.SessionId))
-            .GroupBy(t => t.SessionId)
-            .Select(g => new { SessionId = g.Key, CreatedAt = g.Min(t => t.CreatedAt) })
-            .ToDictionaryAsync(s => s.SessionId, s => s.CreatedAt, cancellationToken);
 
         var newDeviceSince = now.AddDays(-NewDeviceDays);
         var auditTargets = sessionIds.Select(id => (Guid?)id).ToList();
@@ -82,7 +75,7 @@ public class GetSessionsQueryHandler(IApplicationDbContext applicationDbContext,
                     DeviceName = h.DeviceName,
                     Browser = DeviceFingerprint.BrowserOf(h.UserAgent),
                     OperatingSystem = DeviceFingerprint.OperatingSystemOf(h.UserAgent),
-                    CreatedAt = startedAt.GetValueOrDefault(h.SessionId, h.LastUsedAt),
+                    CreatedAt = h.SessionStartedAt,
                     LastUsedAt = h.LastUsedAt,
                     IsCurrent = h.SessionId == currentSessionId,
                     IsNewDevice = newDeviceSessions.Contains(h.SessionId),

@@ -226,7 +226,7 @@ Nothing to do as a user. This is the plumbing. Later features use it to email yo
 Nothing to do as a user. What you notice:
 1. Your session renews silently in the background. The access token lasts 10 minutes.
 2. Reloading the page keeps you signed in, but locked: you enter your master password again.
-3. You stay signed in for up to 14 days of inactivity on a device. Each use extends this.
+3. You stay signed in for up to 14 days of inactivity on a device. Each use extends this, but you sign in again after at most 90 days, even while you're using the app.
 4. If someone replays a stolen, already-used session token, that whole session is signed out and you get an email.
 
 #### How it works behind
@@ -236,16 +236,16 @@ Nothing to do as a user. What you notice:
   - The client keeps it in a module variable (`tokenStore.ts`), never in Redux or browser storage.
 - **Refresh token:**
   - 32 random bytes, sent as base64url in the `fv_refresh` cookie: `HttpOnly; Secure; SameSite=Strict; Path=/auth`.
-  - Only SHA-256 of the token is stored, in `RefreshTokens.TokenHash` (`binary(32)`, unique index). The table also holds `UserId`, `SessionId`, `DeviceName`, `UserAgent`, `IpAddress`, `SecurityStamp`, `CreatedAt`, `LastUsedAt`, `ExpiresAt`, `RevokedAt` and `ReplacedByTokenHash`.
+  - Only SHA-256 of the token is stored, in `RefreshTokens.TokenHash` (`binary(32)`, unique index). The table also holds `UserId`, `SessionId`, `DeviceName`, `UserAgent`, `IpAddress`, `DeviceHash`, `SecurityStamp`, `SessionStartedAt`, `CreatedAt`, `LastUsedAt`, `ExpiresAt`, `RevokedAt` and `ReplacedByTokenHash`.
 - **`POST /auth/refresh`:**
-  - Rotates on every use: a new token is issued for 14 days and the old one gets `ReplacedByTokenHash`.
-  - It refuses tokens that are revoked, expired, or whose stored security stamp no longer matches the user's. A stamp mismatch also revokes the token. This is how a password change or reset ends other sessions.
-  - `ReplacedByTokenHash` is a concurrency token, so two parallel refreshes can't fork the chain. The loser gets 409.
+  - Rotates on every use: a new token is issued for 14 days and the old one gets `ReplacedByTokenHash`. No token outlives `SessionStartedAt` + `JwtConfig:MaximumSessionDays` (90), so the session ends then.
+  - It refuses tokens that are revoked, expired, or whose stored security stamp no longer matches the user's. A stamp mismatch also ends the session.
+  - `ReplacedByTokenHash` and `RevokedAt` are concurrency tokens, so two parallel refreshes can't fork the chain, and a refresh that runs during a sign-out can't keep the session alive. The loser gets 409.
 - **Reuse detection:**
-  - A replaced token presented again more than 10 s after its rotation (`ConcurrentRefreshGraceSeconds`) revokes every token of that session.
+  - A replaced token presented again more than 10 s after its rotation (`ConcurrentRefreshGraceSeconds`) revokes every token of that session and forgets its device, so the next sign-in there is announced.
   - That writes the audit entry `RefreshTokenReuseDetected` and emails the user.
   - Within the 10 s grace window the answer is 409 and nothing is revoked. This is deliberate: it handles two tabs or a reload refreshing at the same time.
-- **`POST /auth/logout`:** revokes the current token, clears the cookie, audits `SignedOut` and always answers 204.
+- **`POST /auth/logout`:** ends the whole session, also when the cookie holds a token that was already replaced. It clears the cookie, audits `SignedOut` and always answers 204.
 - **CSRF defence:** refresh and logout are the only cookie-authenticated endpoints. They require `X-Requested-With: XMLHttpRequest` (400 without it), in addition to `SameSite=Strict`.
 - **Client:**
   - On a 401, the client refreshes once and retries. Concurrent 401s share a single refresh. After a 409 it retries the refresh once.
@@ -429,7 +429,8 @@ Nothing to do as a user. This is the encryption library that every later feature
   - Rate limit: 1 request per email per 60 s (`RateLimitConfig:ConfirmationResendSeconds`), plus the `auth` limits per IP and per email. Faster calls get 429.
 - **Clean-up:** `UnconfirmedAccountCleanupJob`, a daily `IMaintenanceJob`, deletes accounts that are still unconfirmed after 3 days, with their keys, personal vault and memberships. It uses `UnconfirmedAccountRemover`, like a registration that replaces an unconfirmed one. The removal only succeeds while the account is unconfirmed, and it removes IP address, browser, device name and email from the audit entries.
 - **Auth key:** both endpoints are on the auth-key allow-list (`[AuthKeyExempt]`), pinned by `AuthKeyCoverageTests`.
-- **The link:** built from `FrontendConfig` as `/confirm-email?userId=…&token=…`. The email contains only this one-time link.
+- **The link:** built from `FrontendConfig` as `/confirm-email#userId=…&token=…`. The email contains only this one-time link.
+- **Values after `#`:** the browser never sends that part to a server, so they don't appear in server logs or referrers. The page reads them, keeps them in memory (`security/linkValues.ts`) and removes them from the address. After a refresh they are gone and the page asks to open the link again. All emailed links work this way: email confirmation, password reset, email change and family invitation.
 - **Sign-in:** an unconfirmed account is refused with the general sign-in message, also after the correct password. Naming the reason would show anyone who registers somebody's address whether it was free.
 - **Development:** `AutoConfirmEmail` is off by default and allowed only in Development or Testing. Development writes emails to a pickup folder instead of sending them.
 
@@ -450,7 +451,7 @@ Nothing to do as a user. This is the encryption library that every later feature
 5. From the unlock screen:
    - **Sign out** ends the session.
    - **Forgot master password?** opens A8. It explains that the master password can't be recovered and what you can still do: sign in, let a manager remove you from shared vaults, or start over with a new account under a different email.
-6. A sign-in from a device the server hasn't seen before sends you an email.
+6. A sign-in from a browser the server doesn't know sends you an email. Another browser on the same computer, a private window, or a browser whose cookies were cleared counts as unknown. So does a device you signed out from another one, and every other device after you changed or reset your login password.
 
 #### How it works behind
 - **`POST /auth/login { email, password, deviceName }`** (auth-key exempt, `auth` rate limit):
@@ -459,10 +460,12 @@ Nothing to do as a user. This is the encryption library that every later feature
   - On success: a new session ID, a refresh cookie, a 10-minute access token and the audit entry `SignedIn`.
   - Unknown emails write no audit row. An unknown email, a locked account, a wrong password and an unconfirmed email get the same answer, after the same Argon2id work (a dummy check for the first two), so neither the message nor the response time shows whether an account exists.
 - **New device:**
-  - A device is new when none of your refresh tokens has the same device name **and** browser/OS family. Versions are ignored, so a browser update doesn't count.
+  - A successful sign-in leaves 32 random bytes in the `fv_device` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/auth`, 120 days, renewed at every sign-in). `RefreshTokens.DeviceHash` stores SHA-256 over those bytes and the user ID, so rows of people who share a browser can't be linked.
+  - A device is known when one of your refresh tokens has its hash. The browser's name and version don't matter, and neither does what the client claims. The rows are deleted 30 days after the session ended, so a device that wasn't used for longer is new again.
+  - Signing out keeps the device known. Ending the session from elsewhere forgets it (`KnownDevices`): **Sign out** of one device forgets that device. **Sign out all others**, a login password change and an account key rotation forget all others. A password reset forgets all.
   - A new device triggers `NewDeviceLogin` and a "new sign-in" email.
   - The very first sign-in after registration sends no email.
-  - The client sends a label like "Firefox on Windows" as the device name.
+  - The client sends a label like "Firefox on Windows" as the device name. It is only shown, never used to recognize a device.
 - **The client keeps the login password in memory** (a module variable, not Redux) until the first unlock, only for the reuse check.
 - **Unlock (client only):**
   - Calls `GET /account/keys` (salt, KDF parameters, wrapped AK and private keys, public keys, self-signature) and `GET /vaults` (your memberships, with expired ones excluded by the server).
@@ -529,17 +532,17 @@ Nothing to do as a user. Every change you make (items, folders, vaults, settings
 **Forgot login password (A7)**
 1. On the sign-in screen click **Forgot login password?**.
 2. Enter your email and click **Send reset link**. You always see "Check your inbox", whether or not the account exists.
-3. Open the emailed link (valid for 24 hours). On **Choose a new login password**, type and confirm the new password and click **Set new login password**.
+3. Open the emailed link (valid for 1 hour). On **Choose a new login password**, type and confirm the new password and click **Set new login password**.
 4. Every device is signed out. Sign in with the new password. Your vaults are not affected: you still unlock with your master password.
 
 #### How it works behind
 - **Reuse check (client only):** the login password is kept in memory from sign-in until the first unlock, then compared with the MP and wiped. It counts as reuse when equal, or equal after Unicode NFKC, lower-casing and removing trailing non-letters (e.g. MP `Correct-Horse-1!` vs login `correct-horse`). The server never sees the MP, so this check can only be done on the client. During A6 the decrypted account is held as a *pending unlock* and loaded into the key ring only after the change succeeds.
 - **Change:** `PUT /account/password { currentPassword, newPassword }`, auth-key exempt. A wrong current password counts toward Identity lockout (5 failures → 15 minutes). The new password must differ from the current one, be at least 12 characters and pass the Have I Been Pwned k-anonymity check (only the first 5 hex characters of the SHA-1 are sent; fails open if HIBP is unreachable). Identity replaces the security stamp. The current session's refresh tokens are re-bound to the new stamp; all other sessions are revoked.
-- **Forgot:** `POST /auth/forgot-password { email }` always answers 202. Only a confirmed account gets an email with `{FrontendConfig:BaseUrl}/reset-password?userId=…&token=…` (Identity reset token, default lifetime 1 day). Rate limit `auth`: 10/min per IP and 5/min per email. The email is sent by the background outbox, so the response time is the same for existing and unknown accounts.
+- **Forgot:** `POST /auth/forgot-password { email }` always answers 202. Only a confirmed account gets an email with `{FrontendConfig:BaseUrl}/reset-password#userId=…&token=…` (Identity reset token from its own `PasswordResetTokenProvider`, lifetime 1 hour). Rate limit `auth`: 10/min per IP and 5/min per email. The email is sent by the background outbox, so the response time is the same for existing and unknown accounts.
 - **Reset:** `POST /auth/reset-password { userId, token, newPassword }` → 204. Unknown user, unconfirmed account and bad/used/expired token all give the same "invalid link" error. A reset clears a lockout and revokes **all** sessions.
 - **Why exempt from the auth key:** a reset only gives access to ciphertext. The vault still needs the MP, and no data can be changed without AuthK.
 - **Audit and email:** `LoginPasswordChanged` or `LoginPasswordReset` (with the number of sessions revoked). Both send the "login password changed" email.
-- **Sessions:** revoked sessions stop working within ≤ 1 minute (the session validator cache, see *Devices and sessions*).
+- **Sessions:** revoked sessions stop working at once (see *Devices and sessions*), and the other devices are announced again at their next sign-in.
 
 ### Step-up authentication
 *Screens: P4 · SECURITY-GUIDE.md: 7.10, 7.12, 7.15, 8.1*
@@ -573,10 +576,10 @@ Nothing to do as a user. Every change you make (items, folders, vaults, settings
 6. With no other sessions you see "No other devices are signed in."
 
 #### How it works behind
-- **Session = refresh-token chain.** `RefreshTokens` stores a **hash** of each refresh token, `SessionId`, device name, user agent, IP, security stamp, created/last used/expires/revoked times and `ReplacedByTokenHash` (rotation and reuse detection). A session is signed in while its chain has an active head (not revoked, not replaced, not expired). Refresh tokens live 14 days; access tokens 10 minutes.
+- **Session = refresh-token chain.** `RefreshTokens` stores a **hash** of each refresh token, `SessionId`, device name, user agent, IP, security stamp, created/last used/expires/revoked times and `ReplacedByTokenHash` (rotation and reuse detection). A session is signed in while its chain has an active head (not revoked, not replaced, not expired). Refresh tokens live 14 days, a session at most 90 days from its sign-in (`SessionStartedAt`); access tokens 10 minutes.
 - **API:** `GET /account/sessions` returns id, device name, browser, OS, createdAt, lastUsedAt, isCurrent, isNewDevice; the IP address is **not** returned and no location is shown. `GET /account/sessions?summary=true` returns `{ total, others, hasNewDevice }`. "New device" = a `NewDeviceLogin` audit for that session less than 7 days old.
 - **Revoke:** `DELETE /account/sessions/{id}` and `DELETE /account/sessions?except=current`. Both **need `X-Auth-Key`**. Someone with only the login password can still sign out every other device by changing the login password. The current session can't be revoked by ID (400; use sign out). An unknown, ended or someone else's session ID → 404. Any `except` value other than `current` → 400.
-- **Immediate effect:** every access token carries `sid`. The JWT `OnTokenValidated` hook asks `SessionValidator` whether the session is still signed in (memory cache, 1 minute) and fails with 401 otherwise. Revoke, logout and refresh-token reuse detection clear the cache entry, so the effect is immediate on that server instance. A login password change or reset relies on the cache expiring (≤ 1 minute). Tokens without `sid` are refused.
+- **Immediate effect:** every access token carries `sid`. The JWT `OnTokenValidated` hook asks `SessionValidator` whether the session is still signed in (memory cache, 1 minute) and fails with 401 otherwise. Everything that ends sessions clears their cache entries, so the effect is immediate on that server instance: revoke, logout, refresh-token reuse detection, login password change or reset, account email change and account key rotation. Tokens without `sid` are refused.
 - **Audit:** `SessionRevoked`, one row per session ended.
 
 ### Items API
@@ -975,7 +978,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Audit:** `FamilyCreated`.
 
 ### Family invitations
-*Screens: F5 (`/families/:familyId/invite`), F9 (`/families/invitations/:token`), F1, A4 · SECURITY-GUIDE.md: 6.2 (FamilyInvitations), 7.6, 8.1*
+*Screens: F5 (`/families/:familyId/invite`), F9 (`/families/invitations`), F1, A4 · SECURITY-GUIDE.md: 6.2 (FamilyInvitations), 7.6, 8.1*
 
 #### How to use
 1. **Owner/Admin:** on F3 tap **Invite people** (F5, "Invite to family").
@@ -993,7 +996,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 
 #### How it works behind
 - **Token:** 32 random bytes, base64url, sent **only in the email link**. The table `FamilyInvitations` stores just `TokenHash` = SHA-256 of the bytes. A database copy cannot open invitations.
-- **Tokens stay out of API paths.** Request logs record paths, never query strings. So the preview is `GET /families/invitations/preview?token=` (any signed-in user holding the token). The front-end route keeps the token in the path, but that route is never sent to the API.
+- **Tokens stay out of API paths.** Request logs record paths, never query strings. So the preview is `GET /families/invitations/preview?token=` (any signed-in user holding the token). The emailed link is `/families/invitations#token=…`; the page removes the token from the address, so it must be opened from the email again after a refresh.
 - **API:**
   - `POST /families/{id}/invitations { email, role: Admin|Member, plannedVaults }` needs Owner/Admin and the auth key. It uses the `lookup` rate limit (per user). It expires in 7 days. A new invitation to the same address revokes the open one. Planned vaults must be this family's vaults that the inviter actively manages (at most 20).
   - `GET /families/{id}/invitations` and `DELETE /families/{id}/invitations/{invitationId}` (revoke) need Owner/Admin.
@@ -1145,13 +1148,14 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - Needs `[RequiresStepUp]` (5 minutes) **and** `X-Auth-Key`. The reason: the email is the reset channel for the login password, so someone holding only the login password must not be able to move it.
   - The new address must differ from the current one. If it already has an account, the answer is the same, but its owner gets a notice (`EmailTemplates.EmailChangeToExistingAccount`) instead of a link.
   - The server stores `AspNetUsers.PendingEmail` and `PendingEmailRequestedAt` and audits `EmailChangeRequested`.
-  - It emails a link to the new address (`/settings/account/confirm-email?email=…&token=…`) and a notice to the old address.
+  - It emails a link to the new address (`/settings/account/confirm-email#email=…&token=…`) and a notice to the old address.
   - It answers 202.
 - **The token:** ASP.NET Identity's change-email token. It is bound to the user, the new address and the security stamp. Its lifetime is Identity's default; the code does not configure it.
 - **Email change, step 2:** `POST /account/email-change/confirm { email, token }`. This is a normal command, so it needs the user signed in, unlocked, and sending the auth key.
   - The address must equal the current `PendingEmail`, so only the latest request counts. The token is checked before the address, so a guess doesn't show whether the address has an account.
   - `ChangeEmailAsync` checks the token, sets the email as confirmed and replaces the security stamp. The user name (which is the email) is updated in the same transaction.
   - `PendingEmail` is cleared and `EmailChanged` is audited. The `AccountEmailChanged` email goes to both addresses.
+  - Every other session ends at once. The current one is re-bound to the new security stamp and stays signed in.
 - **Resemblance check (client):** the login password form cannot compare against the master password, because the app doesn't keep it after unlocking. It runs Argon2id over a few likely spellings of the new login password (as typed, lower case, without trailing digits or symbols) with the stored parameters. It rejects the new password if one of them decrypts `EncryptedAccountKey`. Other spellings are still caught by the reuse check at the next unlock (7.2).
 - **Audit:** 50 `EmailChangeRequested`, 51 `EmailChanged`, 52 `AccountUpdated`.
 

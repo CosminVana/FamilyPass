@@ -13,6 +13,7 @@ public static class TestConfigs
         Secret = "test-secret-test-secret-test-secret-0123456789",
         ExpiresIn = 10,
         RefreshTokenLifetimeDays = 14,
+        MaximumSessionDays = 90,
         RefreshCookiePath = "/auth",
         ConcurrentRefreshGraceSeconds = 10,
         StepUpMinutes = 5,

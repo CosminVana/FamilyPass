@@ -72,7 +72,7 @@ describe('ConfirmEmail (the emailed link)', () => {
       }),
     );
 
-    const { user } = setup('/confirm-email?userId=user-1&token=a%2Bb%2Fc%3D');
+    const { user } = setup('/confirm-email#userId=user-1&token=a%2Bb%2Fc%3D');
     await submit(user);
 
     expect(
@@ -87,7 +87,7 @@ describe('ConfirmEmail (the emailed link)', () => {
   });
 
   it('continues to the app when this browser has a session', async () => {
-    const { user } = setup('/confirm-email?userId=user-1&token=t', 'signedIn');
+    const { user } = setup('/confirm-email#userId=user-1&token=t', 'signedIn');
     await submit(user);
 
     expect(await screen.findByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/items');
@@ -102,7 +102,7 @@ describe('ConfirmEmail (the emailed link)', () => {
       }),
     );
 
-    const { user } = setup('/confirm-email?userId=user-1&token=t');
+    const { user } = setup('/confirm-email#userId=user-1&token=t');
     expect(calls).toBe(0);
     await submit(user);
     await screen.findByText('Email confirmed');
@@ -120,7 +120,7 @@ describe('ConfirmEmail (the emailed link)', () => {
       ),
     );
 
-    const { user } = setup('/confirm-email?userId=user-1&token=old');
+    const { user } = setup('/confirm-email#userId=user-1&token=old');
     await submit(user);
 
     expect(
@@ -139,17 +139,17 @@ describe('ConfirmEmail (the emailed link)', () => {
       }),
     );
 
-    setup('/confirm-email?token=only-a-token');
+    setup('/confirm-email#token=only-a-token');
 
     expect(
-      screen.getByRole('heading', { level: 1, name: "This link doesn't work" }),
+      screen.getByRole('heading', { level: 1, name: 'Open the link again' }),
     ).toBeInTheDocument();
     expect(called).toBe(false);
   });
 
   it('lets the user retry after a failure', async () => {
     server.use(http.post(CONFIRM_URL, () => HttpResponse.error()));
-    const { user } = setup('/confirm-email?userId=user-1&token=t');
+    const { user } = setup('/confirm-email#userId=user-1&token=t');
     await submit(user);
 
     expect(await screen.findByRole('alert')).toHaveTextContent("We couldn't confirm your email");
