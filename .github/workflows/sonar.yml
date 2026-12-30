@@ -1,8 +1,6 @@
 name: Sonar
 
-on:
-  push:
-    branches: [main]
+on: workflow_dispatch
 
 permissions:
   contents: read
@@ -14,6 +12,7 @@ concurrency:
 jobs:
   analyse:
     name: Analyse
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

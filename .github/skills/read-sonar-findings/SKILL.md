@@ -1,6 +1,6 @@
 ---
 name: read-sonar-findings
-description: Reads the open Sonar (SonarQube Cloud) findings and the quality gate of this repo with `scripts/sonar-findings.ps1`. Use when asked about Sonar, code analysis findings or the quality gate, or to fix or check them after a push.
+description: Reads the open Sonar (SonarQube Cloud) findings and the quality gate of this repo with `scripts/sonar-findings.ps1`. Use only when the user asks about Sonar, code analysis findings or the quality gate, or asks to fix or check them.
 ---
 
 # Read the Sonar findings
@@ -15,7 +15,7 @@ It uses the Sonar token that the user saved with `-SaveToken`. If the token is m
 
 ## Before using the result
 
-- Compare the analysed commit with the pushed one. The "Sonar" workflow needs a few minutes after a push, and local changes are never included.
+- Compare the analysed commit with the pushed one. The "Sonar" workflow runs only on demand and analyses the pushed `main`. If the analysis is older, say so. Start a new one (`gh workflow run sonar.yml`) only if the user asks for it; it takes a few minutes. Local changes are never included.
 - `cs` and `ts` must both be in the lines per language. If one is missing, that half wasn't analysed, so no findings there means nothing.
 
 ## Handling a finding

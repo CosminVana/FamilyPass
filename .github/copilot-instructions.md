@@ -16,6 +16,8 @@ All AI instructions live in the root `.github/` folder and apply to the whole re
 
 **Front-end tests:** write focused unit tests (`*.unit.test.ts`, plain Node) for front-end logic. The browser tests (`*.test.tsx`, Vitest browser mode) are kept and maintained but are **not run, and no new ones are written, unless the user asks** (`verify.ps1 -FeBrowser`). See "Testing" in `VanaCosmin.Family.FE/README.md`.
 
+**Sonar runs only when the user asks for it at that point.** Don't start the workflow, wait for it or read its findings on your own, also not after a push (skill: `.github/skills/read-sonar-findings`).
+
 **Never run `scripts/finalize.ps1` (skill: `.github/skills/finalize-work`) or any other formatting command (`dotnet format`, `prettier --write`, `eslint --fix`) unless the user explicitly asks for it at that point**, just like the browser tests. It is slow and adds no functional value; the user asks for it before committing. Don't run it on your own before a commit or at the end of a task: say that it wasn't run. Write code in the existing style, and add new clean-up steps to that script, not to ad-hoc commands.
 
 ## Definition of Done

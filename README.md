@@ -43,7 +43,7 @@ Prerequisites (a fresh machine):
 | Production CSP in a real browser | `npm run verify:csp` | Builds and loads the app under the production headers |
 | End-to-end | `npm run e2e` in `VanaCosmin.Family.E2E/` | See below |
 
-All these checks run locally. The browser and E2E suites run before a release. Sonar analyses the code on GitHub, see below.
+All these checks run locally. The browser and E2E suites run before a release. Sonar analyses the code on GitHub when someone starts it, see below.
 
 ### End-to-end tests
 
@@ -55,7 +55,7 @@ API log. Details: [VanaCosmin.Family.E2E/README.md](VanaCosmin.Family.E2E/README
 
 ## Code analysis (Sonar)
 
-[SonarQube Cloud](https://sonarcloud.io/project/overview?id=CosminVana_FamilyPass) analyses the back end, the front end, the end-to-end tests and the scripts on every push to `main` (`.github/workflows/sonar.yml`).
+[SonarQube Cloud](https://sonarcloud.io/project/overview?id=CosminVana_FamilyPass) analyses the back end, the front end, the end-to-end tests and the scripts of `main` on GitHub (`.github/workflows/sonar.yml`). It runs **only on demand**, never on a push: `gh workflow run sonar.yml`, or **Run workflow** on the Actions page.
 
 - **The findings are private:** the Sonar project is private, but everything on this repository's GitHub pages is public. So the workflow must not print findings: it hides the build warnings, writes no summary, and doesn't run on pull requests, where Sonar would comment. Sonar's Free plan covers 50,000 private lines; tests and EF migrations don't count.
 - **Reading them:** the Sonar project page, or `.\scripts\sonar-findings.ps1`. The script needs a personal Sonar token (My account, Access Tokens): run it once with `-SaveToken`. It stores the token encrypted for your Windows account, outside the repository.
