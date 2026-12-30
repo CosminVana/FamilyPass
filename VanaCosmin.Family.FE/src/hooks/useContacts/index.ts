@@ -18,6 +18,7 @@ export {
   type InvitationPlans,
   type KnownVaults,
   openContacts,
+  type SeenItems,
 } from './contactsDocument';
 export { ContactsError, type ContactsProblem, contactsProblemOf } from './contactsError';
 export { type ContactsSnapshot, type ContactsStatus, contactsStore } from './contactsStore';

@@ -61,6 +61,11 @@ export interface KnownVault {
   rosterHash: string;
 }
 
+export interface SeenItem {
+  revision: number;
+  accepted?: number;
+}
+
 export interface InvitationPlan {
   email: string;
   vaults: Record<string, 'View' | 'Edit' | 'Manage'>;
@@ -71,6 +76,7 @@ export interface ContactsDocument {
   version?: number;
   contacts: Record<string, PinnedContact>;
   vaults?: Record<string, KnownVault>;
+  items?: Record<string, SeenItem>;
   forgotten?: Record<string, string>;
   plans?: Record<string, InvitationPlan>;
 }

@@ -52,13 +52,13 @@ export const contactsStore = {
   },
 
   setData(
-    { contacts, vaults, forgotten, plans, version }: ContactsData,
+    { contacts, vaults, items, forgotten, plans, version }: ContactsData,
     currentRowVersion: string,
     needsSaving = false,
   ) {
     rowVersion = currentRowVersion;
     unsaved = needsSaving;
-    snapshot = { status: 'ready', contacts, vaults, forgotten, plans, version };
+    snapshot = { status: 'ready', contacts, vaults, items, forgotten, plans, version };
     emit();
   },
 

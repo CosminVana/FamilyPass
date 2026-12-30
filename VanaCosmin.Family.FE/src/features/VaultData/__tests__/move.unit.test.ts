@@ -14,7 +14,7 @@ beforeEach(() => unlockTestKeyRing());
 afterEach(() => keyRing.lock());
 
 describe('encryptItemMove', () => {
-  it('re-keys the item for the target vault at revision 1', () => {
+  it('re-keys the item for the target vault at its next revision', () => {
     const { vault: source, vaultKey: sourceKey } = makeTestVault({ type: 'Personal' });
     const { vault: target, vaultKey: targetKey } = makeTestVault({ id: TARGET_ID, keyVersion: 3 });
     const created = encryptNewItem(source, payload);
@@ -44,11 +44,11 @@ describe('encryptItemMove', () => {
     expect(() =>
       decrypt(sourceKey, fromBase64(move.encryptedItemKey), aadItemKey(TEST_VAULT_ID, item.id, 1)),
     ).toThrow();
-    expect(decryptJson(newItemKey, fromBase64(move.encryptedPayload), aadItem(item.id, 1))).toEqual(
+    expect(decryptJson(newItemKey, fromBase64(move.encryptedPayload), aadItem(item.id, 5))).toEqual(
       payload,
     );
     expect(() =>
-      decrypt(oldItemKey, fromBase64(move.encryptedPayload), aadItem(item.id, 1)),
+      decrypt(oldItemKey, fromBase64(move.encryptedPayload), aadItem(item.id, 5)),
     ).toThrow();
   });
 

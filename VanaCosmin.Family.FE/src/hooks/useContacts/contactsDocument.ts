@@ -9,6 +9,7 @@ import {
   keyRing,
   type KnownVault,
   type PinnedContact,
+  type SeenItem,
   toBase64,
 } from '~/crypto';
 
@@ -18,11 +19,14 @@ export type Contacts = ReadonlyMap<string, PinnedContact>;
 
 export type KnownVaults = ReadonlyMap<string, KnownVault>;
 
+export type SeenItems = ReadonlyMap<string, SeenItem>;
+
 export type InvitationPlans = ReadonlyMap<string, InvitationPlan>;
 
 export interface ContactsData {
   contacts: Contacts;
   vaults: KnownVaults;
+  items: SeenItems;
   forgotten: ReadonlyMap<string, string>;
   plans: InvitationPlans;
   version: number;
@@ -55,6 +59,11 @@ const knownVaultSchema = z.object({
   rosterHash: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
+const seenItemSchema = z.object({
+  revision: z.number().int().min(1),
+  accepted: z.number().int().min(1).optional(),
+});
+
 const invitationPlanSchema = z.object({
   email: z.string(),
   vaults: z.record(z.string().regex(GUID), z.enum(['View', 'Edit', 'Manage'])),
@@ -65,6 +74,7 @@ const contactsDocumentSchema = z.object({
   version: z.number().int().min(0).default(0),
   contacts: z.record(z.string().regex(GUID), pinnedContactSchema),
   vaults: z.record(z.string().regex(GUID), knownVaultSchema).optional(),
+  items: z.record(z.string().regex(GUID), seenItemSchema).optional(),
   forgotten: z.record(z.string().regex(GUID), z.string()).optional(),
   plans: z.record(z.string().regex(GUID), invitationPlanSchema).optional(),
 });
@@ -76,6 +86,7 @@ const FIRST_VERSION = 1;
 export const NO_CONTACTS: ContactsData = {
   contacts: new Map(),
   vaults: new Map(),
+  items: new Map(),
   forgotten: new Map(),
   plans: new Map(),
   version: 0,
@@ -85,11 +96,13 @@ export function decryptContactsData(blob: string | null): ContactsData {
   if (blob === null) throw new ContactsError('missing');
   try {
     const document = keyRing.decryptJsonWithAccountKey<unknown>(fromBase64(blob), contactsAad());
-    const { version, contacts, vaults, forgotten, plans } = contactsDocumentSchema.parse(document);
+    const { version, contacts, vaults, items, forgotten, plans } =
+      contactsDocumentSchema.parse(document);
     return {
       version,
       contacts: new Map(Object.entries(contacts)),
       vaults: new Map(Object.entries(vaults ?? {})),
+      items: new Map(Object.entries(items ?? {})),
       forgotten: new Map(Object.entries(forgotten ?? {})),
       plans: new Map(Object.entries(plans ?? {})),
     };
@@ -109,6 +122,7 @@ type ContactsContent = Pick<ContactsData, 'contacts' | 'vaults'> & Partial<Conta
 const toDocument = ({
   contacts,
   vaults,
+  items,
   forgotten,
   plans,
   version = FIRST_VERSION,
@@ -116,6 +130,7 @@ const toDocument = ({
   version,
   contacts: Object.fromEntries(contacts),
   ...(vaults.size > 0 ? { vaults: Object.fromEntries(vaults) } : {}),
+  ...(items?.size ? { items: Object.fromEntries(items) } : {}),
   ...(forgotten?.size ? { forgotten: Object.fromEntries(forgotten) } : {}),
   ...(plans?.size ? { plans: Object.fromEntries(plans) } : {}),
 });

@@ -169,6 +169,7 @@ export const ItemList = ({
         type={type}
         to={itemTo(item.id)}
         selected={item.id === selectedId}
+        warning={item.isOlder ? t('itemOlder') : undefined}
         label={
           vault && vault.type !== 'Personal' ? (
             <VaultLabel name={vaultName(vault)} hue={vault.hue} />

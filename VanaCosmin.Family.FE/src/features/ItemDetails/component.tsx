@@ -15,6 +15,7 @@ import { hueFor } from '~/theme';
 import { type DetailItem, formatDate, safeWebAddress } from './common';
 import { FieldRow } from './FieldRow';
 import { ItemMenu } from './ItemMenu';
+import { OlderVersionAlert } from './OlderVersionAlert';
 
 type Props = {
   item: DetailItem;
@@ -106,6 +107,8 @@ export const ItemDetails = ({
           />
         </Stack>
       )}
+
+      {item.isOlder && <OlderVersionAlert item={item} />}
 
       {username && (
         <FieldRow label={t('fieldUsername')} onCopy={() => copy(username)}>

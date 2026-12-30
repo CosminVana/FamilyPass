@@ -35,6 +35,7 @@ export interface VaultItem {
   updatedByUserId: string;
   deletedAt: string | null;
   isFavorite: boolean;
+  isOlder?: boolean;
   payload: ItemPayload;
   source: ItemResponse;
 }
@@ -241,6 +242,6 @@ export function encryptItemMove(
     revision: item.revision,
     encryptedItemKey: toBase64(keyRing.wrapItemKey(target.id, keyVersion, item.id)),
     itemKeyVaultKeyVersion: keyVersion,
-    encryptedPayload: encryptPayload(item.id, 1, payload),
+    encryptedPayload: encryptPayload(item.id, item.revision + 1, payload),
   };
 }

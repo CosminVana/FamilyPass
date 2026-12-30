@@ -40,7 +40,7 @@ What the goal doesn't cover:
 | Attacker | Outcome |
 |---|---|
 | Reads the database or a backup | Sees ciphertext, wrapped keys, salts, public keys, a hash of each auth key and metadata (6.1). **Can't test master password guesses**: that needs the server key, which isn't in the database (5.7). Login password hashes are Argon2id too (7.11) |
-| Changes database rows | Can't forge readable data: every ciphertext is authenticated and bound to its place (5.3). Can delete, withhold or roll back data. Clients remember the vault versions they have seen (7.6) |
+| Changes database rows | Can't forge readable data: every ciphertext is authenticated and bound to its place (5.3). Can delete, withhold or roll back data. Clients remember the versions they have seen: an older vault is refused (7.6) and an older item is marked (7.4) |
 | Reads the database **and** the server key, or controls the server | Can guess master passwords offline, one user at a time, at Argon2id cost (5.1) |
 | Steals a **login** password (there is no MFA) | Can sign in, download that user's ciphertext and see their metadata, and guess that user's master password offline. **Can't decrypt** without the master password, and **can't change or delete** vaults, keys or families: every such request needs the auth key (7.16). Can change the login password; the user takes the account back with an email reset |
 | Controls the user's **email** | Can reset the login password: same as above. Can't change the account email, which needs the auth key |
@@ -325,7 +325,7 @@ Both are JSON documents, padded and encrypted under the vault key:
 | Family name, family members and roles | Vault names, folder names, vault rosters |
 | Which users are members of which vault and with what permission | Everything inside an item (title, username, password, URL, notes, fields) |
 | Number of items per vault, padded sizes, timestamps, who modified what | Item revision contents |
-| Public keys, KDF salt and parameters, SHA-256 of each user's auth key | Pinned contacts and known vaults (7.6) |
+| Public keys, KDF salt and parameters, SHA-256 of each user's auth key | Pinned contacts, known vaults (7.6) and seen item versions (7.4) |
 
 If the family name should be private too, encrypt it under the default family vault's key. It's left plaintext here because invitations need to show it.
 
@@ -352,7 +352,7 @@ All IDs are `uniqueidentifier`. All crypto values are `varbinary` in the format 
 | PublicKeySignature | varbinary(64) | Ed25519 self-signature over the `keys` string (5.5) |
 | EncryptedPrivateEncryptionKey | varbinary(73) | Under AK |
 | EncryptedPrivateSigningKey | varbinary(73) | 32-byte Ed25519 seed under AK |
-| EncryptedContacts | varbinary(max) null | User's pinned fingerprints of other users and the known vaults, under AK (see 7.6). Created at registration; clients refuse a missing one |
+| EncryptedContacts | varbinary(max) null | User's pinned fingerprints of other users, the known vaults (7.6) and the seen item versions (7.4), under AK. Created at registration; clients refuse a missing one |
 | UpdatedAt, RowVersion | | |
 
 **Families**
@@ -431,7 +431,7 @@ Check constraint: exactly one of `OwnerUserId` / `OwnerFamilyId`. Filtered uniqu
 | EncryptedItemKey | varbinary(73) | IK under VK |
 | ItemKeyVaultKeyVersion | int | VK version that wraps the IK |
 | EncryptedPayload | varbinary(max) | Payload under IK |
-| Revision | int | Increments on every edit, part of the AAD |
+| Revision | int | Increments on every edit and every move, part of the AAD |
 | CreatedByUserId, UpdatedByUserId, CreatedAt, UpdatedAt | | |
 | DeletedAt | datetime2 null | Trash. Purge after 30 days |
 | RowVersion | rowversion | Optimistic concurrency between family members editing at once |
@@ -519,6 +519,7 @@ Wiping is **best effort** in a browser: key buffers (`Uint8Array`) can be zeroed
 3. API checks: caller has `Edit` or `Manage` on the vault, `itemKeyVaultKeyVersion == CurrentKeyVersion`, blob sizes within limits, the folder is in the same vault, the ID is new.
 4. Edit: 🔒 re-encrypt the payload with the **same IK** and `revision + 1`. `PUT` with `RowVersion`, and the API copies the old payload into `ItemRevisions`. On a concurrency conflict, the client reloads, shows the conflict and merges.
 5. **Only the vault's current key version counts.** A rotation replaces every item and folder in one transaction, so 🔒 the client opens, edits and re-encrypts only those at `CurrentKeyVersion`. Any other item is shown as damaged, with its history, and any other folder has no name. The API refuses to edit an item whose `ItemKeyVaultKeyVersion` isn't the current one. When the key changes while an item is being edited, the client fetches the item again before saving.
+6. 🔒 **Older versions are marked.** The revision is part of the AAD, so the server can't show old content under a new number. For each item that opens in the list, the client records the highest revision in the `EncryptedContacts` blob (7.6), so the record follows the user across devices. An item with a lower revision gets a red mark in the list and a warning above its content. It stays readable, because a restored backup looks the same. **Use this version** records the lower revision with a count of such decisions. When two devices' records are merged, the higher count wins, then the higher revision. An item at revision 1 needs no record. At 1,000 records, new ones replace those of items that are no longer listed.
 
 Changing a shared password (for example, the Wi-Fi password) is just an item edit. History lets family members see the previous value.
 
@@ -559,7 +560,7 @@ Two separate things are checked: that the public keys really belong to that pers
 - **Fingerprints:** computed as in 5.5, shown as 8 groups of 5 digits or a short word list. Family members compare them in person or on a call, once. After that, the client **pins** them in the user's `EncryptedContacts` blob, so pins follow the user across devices. The server cannot read or edit them.
 - **Comparison before adding:** nobody is added to a vault before the user compared fingerprints with them, whatever the permission. This holds for an invitation to a vault, the people picked for a new vault, adding a family member to vaults, and vaults planned in a family invitation. The app shows the fingerprint where the person is picked, and checks the pin again right before it builds the invitation. Adding someone doesn't need a comparison with the other members. Any manager's client can then deliver the key, because the roster records the compared fingerprint.
 - **Known email, other account:** pins are stored by user ID, but the client also compares the email. If a known email leads to another user ID, or to another person the user already knows, the person counts as **changed**: sharing is blocked, the old pin stays, and the user must compare. This also covers an account that was deleted and registered again, and a contact who changed their email. After a comparison the email belongs to the compared account.
-- **Contacts can't be taken away silently:** the contacts document contains a version that rises with every save. It is authenticated with the rest of the document, so the server can't change it. Each device remembers the highest version it has seen and refuses an older document. It also refuses a missing document (registration creates the first one) and one that doesn't open. While the document is refused, nobody is trusted and nothing is shared. The app says so after unlock, and only the user can start a new list or accept the older one. When a save conflicts with another device, both lists are **merged**: a pin, rejection or vault record in memory is never dropped because the other list lacks it, and a decision always wins over trust on first use. A removed pin is recorded as removed, so a merge doesn't bring it back. **A new device, or one whose browser data was cleared, has no remembered version, so it can't tell that a document is old.** It still refuses a missing one.
+- **Contacts can't be taken away silently:** the contacts document contains a version that rises with every save. It is authenticated with the rest of the document, so the server can't change it. Each device remembers the highest version it has seen and refuses an older document. It also refuses a missing document (registration creates the first one) and one that doesn't open. While the document is refused, nobody is trusted and nothing is shared. The app says so after unlock, and only the user can start a new list or accept the older one. When a save conflicts with another device, both lists are **merged**: a pin, rejection, vault record or item record in memory is never dropped because the other list lacks it, and a decision always wins over trust on first use. A removed pin is recorded as removed, so a merge doesn't bring it back. **A new device, or one whose browser data was cleared, has no remembered version, so it can't tell that a document is old.** It still refuses a missing one.
 - **Trust on first use:** a person whose fingerprint wasn't compared can be pinned, but **only if the user chose them**: someone they look up or pick to share with, whose vault key they accept, or whom they keep in a vault when its key changes (7.7). Such a pin isn't enough to add them to a vault. People the **server** names (vault members, granters, accepted family invitations) are looked up and compared, never pinned by that. Otherwise the server could get a stranger pinned and skip the approval below. A **changed** fingerprint for a known contact must show a prominent warning and block automatic confirmation.
 - **Roster:** the vault's encrypted member list (5.6) is the authority on who should hold the key.
   - It counts only with a valid signature (5.6). The client accepts a roster signed by someone who was a manager in the last roster it accepted, either directly or by following `steps`, each signed by a manager of the one before. It refuses a missing or bad signature, a signer who wasn't a manager, and another roster for a version already accepted. The vault then stays closed with its own message, and gets no invitations, keys or rotation from this client.
@@ -623,8 +624,8 @@ Expiry is enforced **on every request**: authorization treats a `VaultMember` ro
 Moving covers "share this entry" and "stop sharing". Moving an item **out** of a vault takes it away from every member of that vault, so:
 
 1. 🔒 Caller needs **`Manage` on the source vault** (every user has it on their personal vault) and `Edit` on the target.
-2. 🔒 **Always re-key:** generate a new IK, re-encrypt the payload with it, and wrap it under the target VK with the target's AAD (`fam/v1/ik/{targetVaultId}/…`). Revisions are dropped: members of the old vault knew the old IK, and history should not follow the item to a new audience.
-3. `POST /items/{id}/move` with `targetVaultId`, `encryptedItemKey`, `itemKeyVaultKeyVersion`, `encryptedPayload` and the target `folderId` (or null). The API checks permissions and key version, then updates `VaultId` and deletes the revisions atomically.
+2. 🔒 **Always re-key:** generate a new IK, re-encrypt the payload with it at `revision + 1`, and wrap it under the target VK with the target's AAD (`fam/v1/ik/{targetVaultId}/…`). Revisions are dropped: members of the old vault knew the old IK, and history should not follow the item to a new audience. The revision goes on counting, so an item that moves never looks older than it is (7.4).
+3. `POST /items/{id}/move` with `targetVaultId`, `encryptedItemKey`, `itemKeyVaultKeyVersion`, `encryptedPayload` and the target `folderId` (or null). The API checks permissions, revision and key version, then updates `VaultId`, increments `Revision` and deletes the revisions atomically.
 
 **Copying:** any member can copy an item into a vault where they have `Edit` ("Copy to…"). The copy is a new item with a new ID and a new IK; the original does not change. This is how `View` and `Edit` members keep their own copy. They can read the item anyway, so copying gives them nothing new.
 
@@ -674,7 +675,7 @@ Pure Identity, **no vault crypto involved**:
 
 1. 🔒 Decrypt everything needed with the current keys.
 2. 🔒 Generate new AK and new key pairs. Wrap AK under MK' (new master password, built-in KDF defaults). Derive the new AuthK'.
-3. 🔒 Re-wrap the user's own copy of every VK under the new AK. Re-encrypt `EncryptedContacts` under it too, keeping the pins and the known vaults (7.6), with the next document version and the new versions, key hashes and managers of the vaults rotated in step 4.
+3. 🔒 Re-wrap the user's own copy of every VK under the new AK. Re-encrypt `EncryptedContacts` under it too, keeping the pins, the known vaults (7.6) and the seen item versions (7.4), with the next document version and the new versions, key hashes and managers of the vaults rotated in step 4.
 4. 🔒 Compare every vault with what the client remembers, as in 7.7: an older state or another key stops everything. For every vault the user **manages**, perform a vault rotation (7.7), updating the user's own roster entry with the new fingerprint. The new roster is signed with the **old** signing key, which the other clients know, and the grants with the new one. The questions about people of 7.7 are asked here too. Vaults they don't manage are flagged `RotationPending` so their managers rotate them.
 5. `POST /account/keys/rotate` with the **current** auth key, the new AuthK' and `expectedAccountKeyVersion`. API checks the self-signature, swaps everything in one transaction and bumps `AccountKeyVersion`.
 6. Revoke all other sessions.

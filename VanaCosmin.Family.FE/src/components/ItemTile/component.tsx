@@ -1,4 +1,4 @@
-import { CreditCardRounded, StickyNote2Rounded } from '@mui/icons-material';
+import { CreditCardRounded, ErrorOutlineRounded, StickyNote2Rounded } from '@mui/icons-material';
 import {
   Box,
   ListItem,
@@ -23,6 +23,7 @@ type Props = {
   to: string;
   selected?: boolean;
   label?: ReactNode;
+  warning?: string;
   actions?: ReactNode;
   actionsWidth?: number | Partial<Record<'xs' | 'sm' | 'md' | 'lg' | 'xl', number>>;
 };
@@ -66,6 +67,7 @@ export const ItemTile = ({
   to,
   selected,
   label,
+  warning,
   actions,
   actionsWidth,
 }: Props) => {
@@ -88,6 +90,9 @@ export const ItemTile = ({
               <Typography variant="subtitle1" noWrap component="span">
                 {title}
               </Typography>
+              {warning && (
+                <ErrorOutlineRounded color="error" fontSize="small" titleAccess={warning} />
+              )}
               {label && (
                 <Box component="span" sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
                   {label}

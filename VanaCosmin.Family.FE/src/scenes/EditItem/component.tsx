@@ -6,6 +6,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 
 import { EmptyState } from '~/components/EmptyState';
 import { AppPage } from '~/features/AppShell';
+import { OlderVersionAlert } from '~/features/ItemDetails';
 import { emptyValues, ItemForm, valuesFromPayload } from '~/features/ItemForm';
 import { useAllDecryptedItems, type VaultItem } from '~/features/VaultData';
 import { useFolders } from '~/hooks/useFolders';
@@ -103,20 +104,27 @@ const ExistingItem = ({ itemId }: { itemId: string }) => {
         permission === 'View' ? (
           unavailable('itemCannotEditTitle', 'itemCannotEditText')
         ) : (
-          <ItemForm
-            key={opened.id}
-            mode="edit"
-            initialValues={valuesFromPayload(
-              opened.payload,
-              opened.vaultId,
-              opened.folderId,
-              opened.isFavorite,
+          <>
+            {found?.status === 'ok' && found.isOlder && (
+              <Box sx={{ maxWidth: 720, mx: 'auto' }}>
+                <OlderVersionAlert item={found} />
+              </Box>
             )}
-            vaults={data.vaults.filter((vault) => vault.id === opened.vaultId)}
-            folders={folders}
-            onSave={(values) => editItem(opened.source, values)}
-            cancelTo={back}
-          />
+            <ItemForm
+              key={opened.id}
+              mode="edit"
+              initialValues={valuesFromPayload(
+                opened.payload,
+                opened.vaultId,
+                opened.folderId,
+                opened.isFavorite,
+              )}
+              vaults={data.vaults.filter((vault) => vault.id === opened.vaultId)}
+              folders={folders}
+              onSave={(values) => editItem(opened.source, values)}
+              cancelTo={back}
+            />
+          </>
         )
       ) : data.isLoading ? (
         <Loading />

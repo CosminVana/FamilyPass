@@ -6,6 +6,7 @@ import { type ItemResponse, useAllItemsQuery, useVaultsQuery } from '~/store';
 
 import { type DecryptedItem, decryptItems } from './itemCrypto';
 import { isBehind, keyVersionsOf, rebindEntry } from './rebind';
+import { useSeenRevisions } from './useSeenRevisions';
 import { useVaultDataStore } from './useVaultDataStore';
 
 export interface AllDecryptedItems {
@@ -68,12 +69,17 @@ export function useAllDecryptedItems({ deleted = false } = {}): AllDecryptedItem
     };
   }, [unlocked, active, keyVersions, source, store, storeKey]);
 
+  const items = useSeenRevisions(current?.items, {
+    remember: !deleted,
+    refetch: itemsQuery.refetch,
+  });
+
   const isCatchingUp =
     !!source && (itemsQuery.isFetching || vaultsQuery.isFetching) && isBehind(source, keyVersions);
   const isFresh = !!current && !isCatchingUp;
 
   return {
-    items: hasVaults && current ? current.items : [],
+    items: hasVaults && items ? items : [],
     vaults: summaries,
     isLoading:
       vaultsQuery.isLoading || (hasVaults && (itemsQuery.isLoading || (!!source && !isFresh))),

@@ -50,7 +50,7 @@ public class MoveItemCommandHandler(
         item.EncryptedItemKey = dto.EncryptedItemKey;
         item.ItemKeyVaultKeyVersion = dto.ItemKeyVaultKeyVersion;
         item.EncryptedPayload = dto.EncryptedPayload;
-        item.Revision = 1;
+        item.Revision++;
         item.UpdatedByUserId = userId;
         item.UpdatedAt = now;
 

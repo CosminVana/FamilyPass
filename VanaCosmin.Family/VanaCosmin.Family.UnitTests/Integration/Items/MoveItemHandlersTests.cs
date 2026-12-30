@@ -94,7 +94,7 @@ public sealed class MoveItemHandlersTests : IDisposable
     }
 
     [TestMethod]
-    public async Task Sharing_moves_the_re_keyed_item_at_revision_1_without_its_history()
+    public async Task Sharing_moves_the_re_keyed_item_to_its_next_revision_without_its_history()
     {
         var folder = _context.AddFolder(_shared.Id);
         var dto = Move(_shared.Id, folder.Id);
@@ -105,7 +105,7 @@ public sealed class MoveItemHandlersTests : IDisposable
         Assert.AreEqual(_shared.Id, response.Result!.VaultId);
         Assert.IsTrue(response.Result.IsFavorite, "the mover keeps their favorite");
         var item = await ItemAsync();
-        Assert.AreEqual((_shared.Id, (Guid?)folder.Id, 1), (item.VaultId, item.FolderId, item.Revision));
+        Assert.AreEqual((_shared.Id, (Guid?)folder.Id, 4), (item.VaultId, item.FolderId, item.Revision));
         CollectionAssert.AreEqual(dto.EncryptedItemKey, item.EncryptedItemKey);
         CollectionAssert.AreEqual(dto.EncryptedPayload, item.EncryptedPayload);
         Assert.IsEmpty(item.Revisions);
@@ -121,7 +121,7 @@ public sealed class MoveItemHandlersTests : IDisposable
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
 
-        var back = await MoveAsync(_ana, Move(_personal.Id, revision: 1));
+        var back = await MoveAsync(_ana, Move(_personal.Id, revision: 4));
 
         Assert.IsTrue(back!.IsValid);
         await using var fresh = _factory.CreateContext();
@@ -134,9 +134,9 @@ public sealed class MoveItemHandlersTests : IDisposable
         await MoveAsync(_ana, Move(_shared.Id));
         _context.ChangeTracker.Clear();
 
-        await Assert.ThrowsExactlyAsync<ForbiddenException>(() => MoveAsync(_bob, Move(_other.Id, revision: 1)));
-        await Assert.ThrowsExactlyAsync<ForbiddenException>(() => MoveAsync(_ana, Move(_other.Id, revision: 1)));
-        Assert.IsNull(await MoveAsync(_carol, Move(_other.Id, revision: 1)));
+        await Assert.ThrowsExactlyAsync<ForbiddenException>(() => MoveAsync(_bob, Move(_other.Id, revision: 4)));
+        await Assert.ThrowsExactlyAsync<ForbiddenException>(() => MoveAsync(_ana, Move(_other.Id, revision: 4)));
+        Assert.IsNull(await MoveAsync(_carol, Move(_other.Id, revision: 4)));
         Assert.IsNull(await MoveAsync(_ana, Move(_shared.Id), Guid.NewGuid()));
         Assert.AreEqual(_shared.Id, (await ItemAsync()).VaultId);
     }

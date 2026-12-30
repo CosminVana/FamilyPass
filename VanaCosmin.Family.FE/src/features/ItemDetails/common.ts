@@ -6,6 +6,7 @@ export interface DetailItem {
   revision: number;
   updatedAt: string;
   updatedByUserId: string;
+  isOlder?: boolean;
   payload: {
     type: ItemType;
     title: string;

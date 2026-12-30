@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { keyRing, type PinnedContact, toBase64 } from '~/crypto';
+import { acceptRevision, rememberRevisions } from '~/hooks/useSeenItems';
 import { api } from '~/store';
 import { makeTestAccount, TEST_USER_ID, type TestAccount, unlockTestKeyRing } from '~/test/crypto';
 import { fingerprintOf, publicKeysOf } from '~/test/grants';
@@ -157,6 +158,24 @@ describe('a known email under another user ID', () => {
 
     person = { account: bob(), email: EMAIL };
     expect((await lookUp({ email: EMAIL })).state).toBe('verifiedMatch');
+  });
+});
+
+describe('seen items', () => {
+  it('saves the highest version, and a version the user accepted, next to the pins', async () => {
+    const id = '5a5a5a5a-0000-4000-8000-000000000001';
+
+    await dispatch(rememberRevisions([{ id, revision: 5 }]));
+    await dispatch(rememberRevisions([{ id, revision: 4 }]));
+    expect(decryptContactsData(blob).items).toEqual(new Map([[id, { revision: 5 }]]));
+
+    await relock();
+    await dispatch(acceptRevision({ id, revision: 3 }));
+    expect(decryptContactsData(blob)).toMatchObject({
+      contacts: new Map([[BOB_ID, pinOfBob()]]),
+      items: new Map([[id, { revision: 3, accepted: 1 }]]),
+      version: 7,
+    });
   });
 });
 

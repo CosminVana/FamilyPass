@@ -27,6 +27,7 @@ const vault = (keyVersion: number, rosterVersion: number): KnownVault => ({
 const data = (overrides: Partial<ContactsData> = {}): ContactsData => ({
   contacts: new Map(),
   vaults: new Map(),
+  items: new Map(),
   forgotten: new Map(),
   plans: new Map(),
   version: 1,
@@ -57,6 +58,30 @@ describe('mergeContacts', () => {
     expect(merged.data.plans.get('b')?.vaults).toEqual({ v: 'View' });
     expect(merged.addsToTheirs).toBe(true);
     expect(mergeContacts(theirs, mine).addsToTheirs).toBe(false);
+  });
+
+  it('keeps the highest item version seen, unless an older one was accepted since', () => {
+    const mine = data({
+      items: new Map([
+        ['seen', { revision: 6 }],
+        ['accepted', { revision: 3, accepted: 1 }],
+      ]),
+    });
+    const theirs = data({
+      items: new Map([
+        ['seen', { revision: 5 }],
+        ['accepted', { revision: 7 }],
+      ]),
+    });
+
+    const merged = mergeContacts(mine, theirs);
+
+    expect(merged.data.items).toEqual(mine.items);
+    expect(merged.addsToTheirs).toBe(true);
+    expect(mergeContacts(theirs, mine)).toMatchObject({
+      data: { items: mine.items },
+      addsToTheirs: false,
+    });
   });
 
   it('keeps the people only one side knows', () => {

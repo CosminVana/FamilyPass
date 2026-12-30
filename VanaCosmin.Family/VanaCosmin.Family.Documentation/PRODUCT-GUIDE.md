@@ -609,6 +609,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 6. The password and hidden custom fields are masked. Click the eye icon (**Show …**) to reveal, or the copy icon (**Copy …**). A message says "Copied. Clears in 30 s".
 7. Website addresses open in a new tab. The item also shows who can see it and "Edited … by you" or "by another member".
 8. The **More actions** menu holds Edit and History (Edit is hidden for View-only access).
+9. A red mark next to a title ("Older version") means the server sent an earlier version of the item than your devices have already seen. Open it to read the warning: "This is an older version than your devices have seen. Someone may have put it back on the server, so check the password before you use it." You can still read the item. If the version is right, for example after a restored backup, click **Use this version** and the mark goes away.
 
 #### How it works behind
 - **Client only:** no new API. The `allItems` query sends one `GET /vaults/{id}/items` per active vault. If some vaults fail, the others still show, with a warning and retry.
@@ -618,6 +619,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Reveal:** revealed secrets are masked again when the window loses focus.
 - **Links:** only `http(s)` addresses become links (`safeWebAddress`), with `target="_blank"` and `rel="noopener noreferrer"`. Anything else (e.g. `javascript:`) is shown as plain text.
 - **Vault names:** decrypted from vault metadata under VK; a vault whose metadata can't be opened is shown as "Unnamed vault".
+- **Older versions:** each edit and move raises the item's revision, which is part of the AAD, so it can't be faked. `useSeenRevisions` records the highest revision of every item that opens (`items` section of the encrypted contacts, `rememberRevisions`) and marks an item with a lower one (`isOlder`). When a mark appears, it loads the items once more, so the mark goes away by itself if only the list on this device was old. **Use this version** (`acceptRevision`) saves the lower revision for all your devices. The edit form shows the same warning.
 - **Deviation:** no "Created" date in the details (the API returns only `updatedAt` and `revision`).
 
 ### Create and edit items
@@ -766,7 +768,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **API:**
   - `GET /users/lookup?email=` matches the exact email, only for **confirmed** accounts. Without that, anyone could register someone else's address and be trusted on first use. Rate limit `lookup`: 10 per user per minute (appsettings). Found and not found run the same query and write the same `UserLookup` audit entry. The entry records only whether the person was found, never the email.
   - `GET /users/{userId}/keys` answers for yourself, for someone who shares a vault with you (your own row not expired), or for an accepted member of the same family. Anyone else gets 404.
-  - `PUT /account/contacts { encryptedContacts, expectedRowVersion }` needs the auth key. The blob is at most 256 KiB. It uses the `UserKeys` row version for concurrency: on 409 the server returns its blob and the client merges both (`mergeContacts`), without losing a pin, rejection or vault record it has in memory.
+  - `PUT /account/contacts { encryptedContacts, expectedRowVersion }` needs the auth key. The blob is at most 256 KiB. It uses the `UserKeys` row version for concurrency: on 409 the server returns its blob and the client merges both (`mergeContacts`), without losing a pin, rejection, vault record or item record it has in memory.
   - `POST /account/activity { action: "fingerprintMismatch", targetUserId }` needs the auth key. It accepts an allow-list of actions only and writes a `FingerprintMismatch` audit entry.
 - **Client:** `lookupPerson` checks the Ed25519 self-signature over `fam/v1/sig/keys/{userId}/{akVersion}/{hex(encPub)}/{hex(sigPub)}`, computes the fingerprint and compares it with the pins, by user ID and by email (`comparePerson`). The result is one of five states: `new`, `match`, `verifiedMatch`, `changed`, `rejected`. A bad signature, or keys for the wrong user, is treated as an attack: nothing is pinned. `canShareWith` allows only `new`, `match` and `verifiedMatch`, and decides about key delivery, rotations and accepting keys. Adding someone needs `isCompared`, which allows only `verifiedMatch`; `isStillCompared` checks it again right before the invitation is built. `lookupPerson` only reads. `resolvePerson` also pins a `new` person and is used only for people the user picked. People named by the server (vault members, granters, accepted invitations) are only looked up, or the server could get a stranger pinned.
 - **Stored:** pins live in `UserKeys.EncryptedContacts`: XChaCha20-Poly1305 under AK, AAD `fam/v1/contacts/{userId}/{akVersion}`, padded. The server cannot read or forge them. Decrypted pins stay in a module store that is cleared on lock and unlock, never in Redux. The document has a version that rises with every save, and each device keeps the highest one it has seen in `localStorage`. If the blob is missing, older than that or does not decrypt, the client **fails closed**: it trusts nobody and shares nothing until the user repairs it (`ContactsRepair`, `repairContacts`). A new device can't tell that a document is old.
@@ -931,13 +933,13 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 7. Items in the trash must be restored before moving.
 
 #### How it works behind
-- **Move (client):** always re-keys. It generates a new IK, re-encrypts the payload at **revision 1** (AAD `fam/v1/item/{itemId}/1`), and wraps the IK under the target VK with `fam/v1/ik/{targetVaultId}/{itemId}/{vkVersion}`. People in the old vault knew the old IK, so re-wrapping it would not take the item away from them.
+- **Move (client):** always re-keys. It generates a new IK, re-encrypts the payload at the **next revision** (AAD `fam/v1/item/{itemId}/{revision+1}`), and wraps the IK under the target VK with `fam/v1/ik/{targetVaultId}/{itemId}/{vkVersion}`. People in the old vault knew the old IK, so re-wrapping it would not take the item away from them.
 - **API:** `POST /items/{id}/move { targetVaultId, folderId?, encryptedItemKey, itemKeyVaultKeyVersion, encryptedPayload, revision }` (auth key).
 - **Order of checks:**
   - **Manage on the source** comes first. A View or Edit member gets 403 before anything about the target is looked at. A non-member gets 404.
   - **Edit on the target** comes next. A non-member of the target gets 404.
   - Then: same vault returns 400, trashed item 400, wrong target key version 400, a folder outside the target 400, and a stale `revision` 409, so an edit made meanwhile is not silently lost.
-- **Atomic update:** the server changes `VaultId`, `FolderId`, key, payload and `Revision = 1`, **deletes all revisions**, and deletes favorites of users who aren't members of the target. The mover keeps theirs if they are a member.
+- **Atomic update:** the server changes `VaultId`, `FolderId`, key, payload and `Revision + 1`, **deletes all revisions**, and deletes favorites of users who aren't members of the target. The mover keeps theirs if they are a member.
 - **Why history is dropped:** old versions should not follow the item to a new audience (7.9).
 - **Copy:** uses the normal create endpoint `POST /vaults/{targetVaultId}/items` (Edit on the target), with a new item ID and a new IK. Copying gives a member nothing they couldn't already read, which is why any member may do it.
 - **Target folder:** always the top level for now. The API supports `folderId`, but the picker offers no folder.

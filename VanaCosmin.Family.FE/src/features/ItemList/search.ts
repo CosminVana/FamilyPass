@@ -5,6 +5,7 @@ export interface ListedItem {
   vaultId: string;
   folderId: string | null;
   isFavorite: boolean;
+  isOlder?: boolean;
   payload: {
     type: ItemType;
     title: string;

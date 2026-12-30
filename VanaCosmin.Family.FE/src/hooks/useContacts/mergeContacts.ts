@@ -1,6 +1,12 @@
-import type { InvitationPlan, KnownVault, PinnedContact } from '~/crypto';
+import type { InvitationPlan, KnownVault, PinnedContact, SeenItem } from '~/crypto';
 
-import type { Contacts, ContactsData, InvitationPlans, KnownVaults } from './contactsDocument';
+import type {
+  Contacts,
+  ContactsData,
+  InvitationPlans,
+  KnownVaults,
+  SeenItems,
+} from './contactsDocument';
 
 export const MAX_FORGOTTEN = 200;
 export const MAX_INVITATION_PLANS = 100;
@@ -88,6 +94,18 @@ function mergeVaults(mine: KnownVaults, theirs: KnownVaults) {
   return merged;
 }
 
+const isLater = (mine: SeenItem, theirs: SeenItem) =>
+  ((mine.accepted ?? 0) - (theirs.accepted ?? 0) || mine.revision - theirs.revision) > 0;
+
+function mergeItems(mine: SeenItems, theirs: SeenItems) {
+  const merged = new Map(theirs);
+  for (const [id, item] of mine) {
+    const other = merged.get(id);
+    if (!other || isLater(item, other)) merged.set(id, item);
+  }
+  return merged;
+}
+
 const sorted = <T>(map: ReadonlyMap<string, T>) => [...map].sort(([a], [b]) => a.localeCompare(b));
 
 const content = (value: unknown): unknown =>
@@ -106,12 +124,15 @@ export function mergeContacts(mine: ContactsData, theirs: ContactsData) {
   const forgotten = latestForgotten(mine.forgotten, theirs.forgotten);
   const contacts: Contacts = mergePins(mine, theirs, forgotten);
   const vaults = mergeVaults(mine.vaults, theirs.vaults);
+  const items = mergeItems(mine.items, theirs.items);
   const plans = latestPlans(mine.plans, theirs.plans);
+  const version = Math.max(mine.version, theirs.version);
   return {
-    data: { contacts, vaults, forgotten, plans, version: Math.max(mine.version, theirs.version) },
+    data: { contacts, vaults, items, forgotten, plans, version },
     addsToTheirs:
       !sameEntries(contacts, theirs.contacts) ||
       !sameEntries(vaults, theirs.vaults) ||
+      !sameEntries(items, theirs.items) ||
       !sameEntries(plans, theirs.plans),
   };
 }
