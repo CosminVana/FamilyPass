@@ -14,12 +14,14 @@ public static class RateLimitingInitialization
     public const string AuthPolicy = "auth";
     public const string LookupPolicy = "lookup";
     public const string DefaultPolicy = "default";
+    public const string LargePolicy = "large";
 
     public static void ConfigureRateLimiting(this WebApplicationBuilder builder)
     {
         var config = new RateLimitConfig(builder.Configuration);
         config.Validate();
         builder.Services.AddSingleton(config);
+        var requestLimits = new RequestLimitsConfig(builder.Configuration);
 
         builder.Services.AddRateLimiter(options =>
         {
@@ -55,6 +57,12 @@ public static class RateLimitingInitialization
                         : RateLimitPartition.GetNoLimiter(string.Empty)),
                 PartitionedRateLimiter.Create<HttpContext, string>(context => !IsAuth(context)
                     ? PerMinute($"{DefaultPolicy}:{UserOrIp(context)}", config.DefaultPerUserPerMinute)
+                    : RateLimitPartition.GetNoLimiter(string.Empty)),
+                PartitionedRateLimiter.Create<HttpContext, string>(context => IsLargeChange(context, requestLimits)
+                    ? AtOnce($"{LargePolicy}:{UserOrIp(context)}", 1, 0)
+                    : RateLimitPartition.GetNoLimiter(string.Empty)),
+                PartitionedRateLimiter.Create<HttpContext, string>(context => IsLargeChange(context, requestLimits)
+                    ? AtOnce(LargePolicy, requestLimits.MaxConcurrentLargeRequests, requestLimits.LargeRequestQueueLimit)
                     : RateLimitPartition.GetNoLimiter(string.Empty)));
 
             options.AddPolicy(LookupPolicy, context => PerMinute($"{LookupPolicy}:{UserOrIp(context)}", config.LookupPerUserPerMinute));
@@ -68,6 +76,17 @@ public static class RateLimitingInitialization
 
     private static bool IsResendConfirmation(HttpContext context) =>
         HttpMethods.IsPost(context.Request.Method) && context.Request.Path.StartsWithSegments("/auth/confirm-email/resend");
+
+    private static bool IsLargeChange(HttpContext context, RequestLimitsConfig config) =>
+        context.User.Identity?.IsAuthenticated == true && RequestSizeLimitMiddleware.IsLarge(context, config);
+
+    private static RateLimitPartition<string> AtOnce(string key, int permits, int queueLimit) =>
+        RateLimitPartition.GetConcurrencyLimiter(key, _ => new ConcurrencyLimiterOptions
+        {
+            PermitLimit = permits,
+            QueueLimit = queueLimit,
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+        });
 
     private static string ClientIp(HttpContext context) => ClientNetwork.Of(context.Connection.RemoteIpAddress);
 

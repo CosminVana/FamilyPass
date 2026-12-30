@@ -293,7 +293,13 @@ Nothing to do as a user. What you notice:
   - EF's `EnableSensitiveDataLogging` is possible only in Development, and it is off by default.
 - **Correlation ID:** an incoming `X-Correlation-Id` matching `[A-Za-z0-9._-]{1,64}` is kept; otherwise one is generated. It is returned as a header, logged as `CorrelationId`, and quoted in generic 500 messages.
 - **Request size:** 256 KiB by default. An endpoint can raise it with `[RequestSizeLimit]`.
-- **Supply chain:** `.npmrc` has `min-release-age=6`, so npm won't install packages published less than 6 days ago.
+- **Large requests:** a request that may be larger than 1 MiB (`Content-Length`, or the endpoint's limit if there is none) is large. In practice these are the key rotations.
+  - The rate limiter lets one per user and 2 in total run at the same time. 10 more wait, the rest get 429.
+  - `LargeRequestMiddleware` sends `CheckAuthKeyCommand` through the command pipeline before the body is read. A missing or wrong key gets the usual 403, audit entry and email.
+  - After 5 minutes the connection is cut off. All four values are in `RequestLimitsConfig`.
+- **Supply chain:**
+  - `package.json` names exact versions (`save-exact`), and `.npmrc` has `min-release-age=6`, so npm won't install packages published less than 6 days ago.
+  - NuGet versions are in `Directory.Packages.props`, and each project has a `packages.lock.json` with the version and hash of every package, also the indirect ones. With `CI=true` a restore fails if a lock file doesn't match.
 
 ### Front-end crypto module
 *Screens: none · SECURITY-GUIDE.md: 4, 5, 7.3, 7.16, 8.2*
@@ -913,7 +919,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   5. The client stops if the server lists someone the roster lacks, someone who was removed or whose access end passed, or key holders other than the ones confirmed in **Finish removing** (`memberListStop`). It also stops if a key holder's fingerprint doesn't match the roster or your pins, when a personal vault lists anyone else, or when the roster's signature is refused. For a key holder without a pin, or with a changed one, the stop carries a question; `rotateWithQuestions` asks it, applies the answer and starts again.
   6. `findDamage` opens every blob before a new key exists. If one doesn't open (damaged, or not under the current key version), the rotation stops with the reason `damaged` and a `VaultDamage`: the affected items, folders and vault details. `DamagedVaultDialog` shows them, using `damageLines`. A payload that opens but has an unknown format is carried over as it is.
   7. Before building, `openRememberedState` stops on an older state or another key than the devices remember. **Rotate all keys** does the same for every vault. After the server's answer, `confirmRotation` reads the vault again (up to 3 times) and `saveKnownVaults` records the new versions and key hash.
-- **`POST /vaults/{id}/rotate`** (Manage). This endpoint alone accepts up to 20 MiB. In one transaction it checks that:
+- **`POST /vaults/{id}/rotate`** (Manage). It accepts up to 20 MiB, and a request that may be over 1 MiB is handled as a large request. In one transaction it checks that:
   - `expectedKeyVersion` is current and `newKeyVersion` is current + 1;
   - the roster version is exactly +1;
   - there is exactly one copy per `Active` member, with own = 73-byte AccountKey and others = 100-byte SealedBox with a grant signature that verifies;
@@ -1240,7 +1246,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - Fully rotates every vault the user **manages** with the vault key rotation engine: new VK and new IKs, and the own roster entry gets the new fingerprint.
 - **Client stops before sending (nothing sent)** if a vault key can't be opened on this device, if the server gives the user another access to a vault than its member list (`ownAccessDiffers`), if a member of a managed vault fails the 7.6 key checks, if anything in a managed vault doesn't open (the dialog lists what, as for a single vault), or if the contacts are missing, older than this device has seen or don't open.
 - **API:** `POST /account/keys/rotate`.
-  - Needs `[RequiresStepUp]`, the **current** AuthK in `X-Auth-Key`, and the new AuthK' in the body. Request limit 64 MiB.
+  - Needs `[RequiresStepUp]`, the **current** AuthK in `X-Auth-Key`, and the new AuthK' in the body. Request limit 64 MiB, handled as a large request. A 429 is shown as “The server is busy right now”, and nothing was changed.
   - **Shape checks:** 32-byte keys, 73-byte wraps, KDF range.
   - The new self-signature is verified with the new signing key at `accountKeyVersion + 1`.
   - The re-encrypted contacts must be included.
@@ -1397,8 +1403,8 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 - **Front end:**
   - the nginx CSP must equal `csp.ts` and SECURITY-GUIDE.md 8.2, which `hostingConfig.unit.test.ts` checks when the local `deploy/` folder is present;
   - `check-build.mjs` fails on any cross-origin script or stylesheet, inline scripts or `data:` assets;
-  - `.npmrc` sets `min-release-age=6`;
-  - `npm audit` reports 0 for the front end and the E2E package, and `dotnet list package --vulnerable` is clean.
+  - `.npmrc` sets `min-release-age=6` and `save-exact`;
+  - `npm audit`, build and test tools included, is checked for the front end and the E2E package, and `dotnet list package --vulnerable --include-transitive` for the back end.
 - **Backups and purge:**
   - deleted data leaves backups within 35 days;
   - audit rows are kept 12 months, their IP address, user agent and device name 90 days, technical logs and trashed items 30 days;

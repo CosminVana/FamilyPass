@@ -17,7 +17,7 @@ file order in one worker.
 
 ## Running
 
-Prerequisites: everything the app needs locally (see the root README: .NET 10 SDK, `dotnet-ef` 10.x, Node LTS, the
+Prerequisites: everything the app needs locally (see the root README: .NET 10 SDK, `dotnet-ef`, Node LTS, the
 ASP.NET Core HTTPS development certificate), a **SQL Server reachable with Windows authentication** and, once,
 Playwright's Chromium (`npx playwright install chromium`).
 

@@ -47,6 +47,17 @@ public class ConfigValidationTests
         Assert.ThrowsExactly<InvalidOperationException>(new FrontendConfig { BaseUrl = baseUrl }.Validate);
 
     [TestMethod]
+    public void Limits_for_large_requests_must_make_sense()
+    {
+        new RequestLimitsConfig().Validate();
+
+        Assert.ThrowsExactly<InvalidOperationException>(new RequestLimitsConfig { LargeRequestBytes = 1024 }.Validate);
+        Assert.ThrowsExactly<InvalidOperationException>(new RequestLimitsConfig { MaxConcurrentLargeRequests = 0 }.Validate);
+        Assert.ThrowsExactly<InvalidOperationException>(new RequestLimitsConfig { LargeRequestQueueLimit = -1 }.Validate);
+        Assert.ThrowsExactly<InvalidOperationException>(new RequestLimitsConfig { LargeRequestSeconds = 0 }.Validate);
+    }
+
+    [TestMethod]
     public void Retention_periods_must_be_at_least_one()
     {
         new AuditConfig().Validate();

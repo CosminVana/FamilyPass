@@ -16,9 +16,9 @@ Prerequisites (a fresh machine):
 | Tool | Version | Notes |
 |---|---|---|
 | .NET SDK | 10.0 | `dotnet --version` |
-| `dotnet-ef` | 10.x | `dotnet tool install --global dotnet-ef --version 10.*` |
+| `dotnet-ef` | 10.0.16 | `dotnet tool install --global dotnet-ef --version 10.0.16`. The same version as EF Core in `Directory.Packages.props` |
 | SQL Server | 2019+ (Developer, Express or LocalDB) | Windows authentication. The connection string is `ConnectionStrings:ApplicationDbContext` in `VanaCosmin.Family.Api/appsettings.json`. Point it at your server, or override it with user-secrets |
-| Node.js | LTS (24) with npm 11.10+ | npm 11.10+ applies `.npmrc`'s `min-release-age` supply-chain delay (`npm install --global npm@^11.10.0`) |
+| Node.js | LTS (24.15+) with npm 12.2.3 | `npm install --global npm@12.2.3`. Older versions than 11.10 ignore `.npmrc`'s `min-release-age` supply-chain delay |
 | PowerShell | 5.1+ | for `scripts/*.ps1` |
 
 1. Configure the secrets (once per machine, see below). Without email credentials, Development writes emails as
@@ -121,6 +121,7 @@ dotnet user-secrets set "ServerKeyConfig:Key" ([Convert]::ToBase64String([Securi
 | `RateLimitConfig` | Per-minute limits: `authPerIpPerMinute` (10) and `authPerEmailPerMinute` (5) for credential endpoints under `/auth`; `defaultPerUserPerMinute` (300); `lookupPerUserPerMinute` (10). 429 + `Retry-After` when exceeded. Behind a reverse proxy, configure forwarded headers so the client IP is the real one. |
 | `EmailLimitsConfig` | Emails per user and hour: `emailChangesPerUserPerHour` (5), `invitationsPerUserPerHour` (30), `notificationsPerUserPerHour` (60, for each other action). `dailyLimit` (200): after that many emails in a day, invitations and email changes are refused until midnight UTC; security emails still go out. Keep it below the mail provider's quota. `alertAddress`: who is emailed when the daily limit is reached (empty: only logged). The counters are in the database, so a restart doesn't reset them. |
 | `RequestLimitsConfig:MaxRequestBodyBytes` | Default request body limit (256 KiB, 413 above it). |
+| `RequestLimitsConfig` (large requests) | `largeRequestBytes` (1 MiB): a request that may be larger has its auth key checked before the body is read. `maxConcurrentLargeRequests` (2) run at the same time, one per user; `largeRequestQueueLimit` (10) more wait, then 429. `largeRequestSeconds` (300): longer ones are cut off. |
 | `LoggingConfig:WriteToDatabase` | Serilog `Logs` table sink (default `true`). Bodies, credentials and auth keys are never logged. |
 | `LoggingConfig:RetentionDays` | Rows of the `Logs` table are deleted after this period (default 30). |
 | `DatabaseConfig:EnableSensitiveDataLogging` | EF Core parameter logging; honoured **only** in Development and off by default. |

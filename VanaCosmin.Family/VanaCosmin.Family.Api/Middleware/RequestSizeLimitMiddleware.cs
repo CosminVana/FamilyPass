@@ -9,8 +9,7 @@ public class RequestSizeLimitMiddleware(RequestDelegate next, RequestLimitsConfi
 {
     public async Task InvokeAsync(HttpContext context)
     {
-        var limit = context.GetEndpoint()?.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize
-            ?? config.MaxRequestBodyBytes;
+        var limit = LimitOf(context, config);
 
         var feature = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (feature is { IsReadOnly: false })
@@ -25,4 +24,11 @@ public class RequestSizeLimitMiddleware(RequestDelegate next, RequestLimitsConfi
 
         await next(context);
     }
+
+    internal static bool IsLarge(HttpContext context, RequestLimitsConfig config) =>
+        (context.Request.ContentLength ?? LimitOf(context, config)) > config.LargeRequestBytes;
+
+    private static long LimitOf(HttpContext context, RequestLimitsConfig config) =>
+        context.GetEndpoint()?.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize
+            ?? config.MaxRequestBodyBytes;
 }

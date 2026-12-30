@@ -78,7 +78,7 @@ public enum ProductStatus
 
 After modifying entities or DbContext configuration, **add a migration yourself** — do not leave it to the user. Migrations live in `VanaCosmin.Family.Persistence/Migrations`.
 
-Run from the `VanaCosmin.Family/` solution folder (requires the `dotnet-ef` global tool, version 10.x to match EF Core 10):
+Run from the `VanaCosmin.Family/` solution folder (requires the `dotnet-ef` global tool in the same version as EF Core in `Directory.Packages.props`):
 
 ```powershell
 dotnet ef migrations add <DescriptiveName> -p VanaCosmin.Family.Persistence -s VanaCosmin.Family.Api

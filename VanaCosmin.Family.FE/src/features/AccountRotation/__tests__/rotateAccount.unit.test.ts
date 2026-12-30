@@ -15,6 +15,14 @@ import { makeTestVault } from '~/test/items';
 
 import { rotateAccount, rotateAccountWithQuestions } from '../rotateAccount';
 
+class InstantKeyDerivation {
+  onmessage?: (event: { data: { key: Uint8Array } }) => void;
+  terminate() {}
+  postMessage() {
+    this.onmessage?.({ data: { key: new Uint8Array(32).fill(7) } });
+  }
+}
+
 const VIEWED_VAULT_ID = '99887766-5544-4332-8110-ffeeddccbbaa';
 
 const dispatch = ((action: unknown) =>
@@ -48,6 +56,8 @@ const recordOf = (vaultId: string, overrides: Partial<KnownVault>): [string, Kno
 
 beforeEach(async () => {
   await unlockTestKeyRing();
+  vi.stubGlobal('self', { location: new URL('https://app.example') });
+  vi.stubGlobal('Worker', InstantKeyDerivation);
   sent = [];
   known = [];
   managed = makeTestVault().vault;
@@ -73,6 +83,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   keyRing.lock();
 });
 
@@ -104,6 +115,34 @@ describe('a vault for which the server states another access than the member lis
 
     expect(await dispatch(rotateAccount('correct horse battery staple'))).toEqual({
       result: 'accessDiffers',
+    });
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('an answer that the new keys were not saved', () => {
+  it.each([
+    [429, 1, { result: 'tooMany' }],
+    [409, 3, { result: 'conflict' }],
+    [500, 1, { result: 'failed' }],
+  ])('%i is tried %i time(s) and reported', async (status, tries, outcome) => {
+    stub(api.endpoints.rotateAccountKeys, (input) => {
+      sent.push(input);
+      return Promise.reject(Object.assign(new Error('refused'), { status }));
+    });
+
+    expect(await dispatch(rotateAccount('correct horse battery staple'))).toEqual(outcome);
+    expect(sent).toHaveLength(tries);
+    expect(keyRing.isUnlocked()).toBe(true);
+  });
+
+  it('is a wait when the server already refuses to be read from', async () => {
+    stub(api.endpoints.vaultRotation, () =>
+      Promise.reject(Object.assign(new Error('refused'), { status: 429 })),
+    );
+
+    expect(await dispatch(rotateAccount('correct horse battery staple'))).toEqual({
+      result: 'tooMany',
     });
     expect(sent).toEqual([]);
   });

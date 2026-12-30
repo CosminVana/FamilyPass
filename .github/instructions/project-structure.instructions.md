@@ -124,6 +124,12 @@ When adding a new feature (e.g., "Product"), create:
 4. **API** (`VanaCosmin.Family.Api`):
    - `Controllers/ProductsController.cs`
 
+## Packages
+
+- NuGet: exact versions in `Directory.Packages.props`. A build updates the `packages.lock.json` of each project; commit it with the change. With `CI=true` a restore fails instead of updating it.
+- npm: exact versions only (`save-exact` in `.npmrc`), and commit `package-lock.json`.
+- Remove a package when its last use goes away. After adding or updating one, run `npm audit` (without `--omit=dev`, so build tools are checked too) or `dotnet list package --vulnerable --include-transitive`.
+
 ## File Naming Conventions
 
 - Commands: `{Verb}{Entity}Command.cs` (e.g., `CreateProductCommand.cs`, `UpdateProductCommand.cs`)

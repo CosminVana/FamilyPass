@@ -76,6 +76,8 @@ const outcomeText = (outcome: Exclude<AccountRotationOutcome, { result: 'done' }
       return 'rotateKeysAccessDiffers';
     case 'conflict':
       return 'rotateKeysConflict';
+    case 'tooMany':
+      return 'rotateKeysTooMany';
     default:
       return 'rotateKeysFailed';
   }

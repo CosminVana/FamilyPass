@@ -21,6 +21,7 @@ public sealed partial class AuditCoverageTests
         ["DeleteAccountCommand"] = ["AccountDeleted", "FamilyLeft"],
         ["UpdateContactsCommand"] = [],
         ["UpdatePreferencesCommand"] = [],
+        ["CheckAuthKeyCommand"] = [],
         ["ChangePasswordCommand"] = ["LoginPasswordChanged"],
         ["ConfirmEmailCommand"] = ["AccountLockedOut", "EmailConfirmed", "SignInFailed"],
         ["ForgotPasswordCommand"] = [],

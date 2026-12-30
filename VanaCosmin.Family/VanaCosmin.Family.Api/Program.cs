@@ -9,7 +9,6 @@ using VanaCosmin.Family.Api.Services;
 using VanaCosmin.Family.Application.Bootstrap;
 using VanaCosmin.Family.Application.Mediator.CQRS;
 using VanaCosmin.Family.Application.Shared.Services.Interfaces;
-using VanaCosmin.Family.Common.Configuration;
 using VanaCosmin.Family.Infrastructure.Bootstrap;
 using VanaCosmin.Family.Persistence.Bootstrap;
 
@@ -23,14 +22,10 @@ builder.ConfigureSwagger();
 builder.ConfigureIdentity();
 builder.ConfigureServerKey();
 builder.ConfigureEmailAndAudit();
+builder.ConfigureRequestLimits();
 builder.ConfigureRateLimiting();
 builder.ConfigureItems();
 builder.ConfigureHealthChecks();
-
-var requestLimits = new RequestLimitsConfig(builder.Configuration);
-requestLimits.Validate();
-builder.Services.AddSingleton(requestLimits);
-builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = requestLimits.MaxRequestBodyBytes);
 
 builder.Services.AddHsts(options =>
 {
@@ -67,12 +62,7 @@ app.UseCors(CorsInitialization.CorsPolicyName);
 if (ProductionSettings.SwaggerEnabled(app.Environment))
 {
     app.UseSwagger();
-    app.UseSwaggerUI(c =>
-    {
-        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Main API v1");
-        c.OAuthClientId(builder.Configuration["AzureAd:ClientId"]);
-        c.OAuthUsePkce();
-    });
+    app.UseSwaggerUI(c => c.SwaggerEndpoint("/swagger/v1/swagger.json", "Main API v1"));
 }
 
 app.UseRouting();
@@ -81,6 +71,7 @@ app.UseAuthentication();
 app.UseMiddleware<AuthRequestBodyMiddleware>();
 app.UseRateLimiter();
 app.UseAuthorization();
+app.UseMiddleware<LargeRequestMiddleware>();
 app.UseMiddleware<PasswordHashingQueueMiddleware>();
 
 app.MapControllers();

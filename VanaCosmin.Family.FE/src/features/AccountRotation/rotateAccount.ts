@@ -18,7 +18,7 @@ import {
 } from '~/hooks/useContacts';
 import { summarizeVault } from '~/hooks/useVaultSummaries';
 import { lockAllTabs } from '~/security/otherTabs';
-import { api, type ThunkResult } from '~/store';
+import { api, isTooManyRequests, type ThunkResult } from '~/store';
 
 import {
   AccountRotationStop,
@@ -34,12 +34,17 @@ export type AccountRotationOutcome =
   | { result: 'vaultUnavailable' }
   | { result: 'accessDiffers' }
   | { result: 'conflict' }
+  | { result: 'tooMany' }
   | { result: 'failed' };
 
 export type AccountRotationStep = 'reading' | 'encrypting' | 'sending';
 
 const statusOf = (error: unknown) =>
   error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+
+const notSaved = (error: unknown): AccountRotationOutcome => ({
+  result: isTooManyRequests(error) ? 'tooMany' : 'failed',
+});
 
 const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -103,14 +108,14 @@ export const rotateAccount =
             ? { result: 'conflict' }
             : { result: 'vaultUnavailable' };
         if (error instanceof CryptoError) return { result: 'vaultUnavailable' };
-        return { result: 'failed' };
+        return notSaved(error);
       }
 
       try {
         onStep?.('sending');
         await dispatch(api.endpoints.rotateAccountKeys.initiate(built.request)).unwrap();
       } catch (error) {
-        return statusOf(error) === 409 ? RETRY : { result: 'failed' };
+        return statusOf(error) === 409 ? RETRY : notSaved(error);
       } finally {
         built.wipe();
       }

@@ -1221,6 +1221,7 @@
   "rotateKeysAccessDiffers": "The server gives you different access to one of your vaults than its member list, which a manager signed. This could mean the server was tampered with. Nothing was changed.",
   "rotateKeysVaultUnavailable": "One of your vaults couldn't be opened on this device, so it can't move to the new keys. Nothing was changed.",
   "rotateKeysConflict": "Your account or a vault changed on another device meanwhile. Nothing was changed; lock, unlock and try again.",
+  "rotateKeysTooMany": "The server is busy right now. Nothing was changed; try again in a few minutes.",
   "rotateKeysFailed": "The keys couldn't be rotated. Nothing was changed; check your connection and try again.",
   "rotateKeysDone": "All your keys were replaced. Other devices were signed out; people you share with will see that your fingerprint changed.",
   "encryptionKeysDetails": "Key details",
