@@ -134,7 +134,7 @@ flowchart TD
 | Take my data out, or leave | [export](#export), [delete account](#delete-account) |
 | Know what is stored about me, and what I agree to | [privacy policy and terms of use](#privacy-policy-and-terms-of-use) |
 | Delete someone's account as the administrator | [administration](#administration) |
-| Run it for real | [release hardening](#release-hardening-and-run-guide) (with `deploy/README.md`, kept locally), [end-to-end tests](#end-to-end-smoke-tests) |
+| Run it for real | [release hardening](#release-hardening-and-run-guide), [end-to-end tests](#end-to-end-smoke-tests) |
 
 ## Feature by feature
 
@@ -1363,7 +1363,7 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - the controller deletes the refresh cookie;
   - a confirmation email goes to the address the account had.
 - **Re-registration:** the same email can register again afterwards.
-- **Backups:** deleted data leaves backups within the 35-day retention (deploy/README.md section 4). Restoring a backup brings deleted accounts back, so the operator must delete them again.
+- **Backups:** deleted data leaves backups within the 35-day retention. Restoring a backup brings deleted accounts back, so the operator must delete them again.
 - **Edge case (inferred from the code, not tested):** if My vault was deleted but `DELETE /account` then fails and the app locks before a retry, the account can no longer be unlocked.
 
 ### Administration
@@ -1436,18 +1436,18 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
 *Screens: none · SECURITY-GUIDE.md: 2, 6.3, 8, 10*
 
 #### How to use
-1. The **operator** follows `deploy/README.md`. The browser reaches the app and the API on one HTTPS origin, which serves the web app at `/` and forwards `/api/` to the API.
+1. The browser reaches the app and the API on one HTTPS origin, which serves the web app at `/` and forwards `/api/` to the API.
 2. **SQL Server (Standard or Enterprise):**
-   - run `deploy/sql/01-logins.sql` to create an app login (`db_datareader`, `db_datawriter`, `EXECUTE`) and a separate migrator login;
+   - create an app login (`db_datareader`, `db_datawriter`, `EXECUTE`) and a separate migrator login;
    - apply the migrations with the migrator login;
-   - turn on TDE with `02-enable-tde.sql` and back up its certificate off the server;
-   - schedule daily encrypted backups with `03-backup.sql`, kept for 35 days.
+   - turn on TDE and back up its certificate off the server;
+   - schedule daily encrypted backups, kept for 35 days.
 3. Configure the API through environment variables (connection string, JWT secret, CORS origin, front-end URL, `AllowedHosts`, SMTP). The API refuses to start in Production with an unsafe setting and names each one.
-4. Build the web app (`npm ci`, `npm run build`). Publish it with the security headers of `deploy/env1/cloudflare/_headers`.
+4. Build the web app (`npm ci`, `npm run build`). Publish it with the security headers of `src/security/csp.ts`.
 5. Point the host's health check at `GET /api/health`. It returns `Healthy` (200) or `Unhealthy` (503).
 6. For a user who lost the master password: confirm their identity by phone or in person, then delete the account in **Settings → Administration** ([Administration](#administration)).
 7. Before people join, check the settings in **Settings → Administration**. Every check must be safe.
-8. Before real data, work through the release checks in `deploy/README.md`.
+8. Before real data, settle everything listed under "Open, blocking real data" below.
 
 #### How it works behind
 - **Startup checks (`ProductionSettings.cs`):** outside Development and Testing, startup fails if:
@@ -1463,14 +1463,14 @@ Nothing to do as a user. This is the storage and permission layer behind the ite
   - The address is checked with the request itself. It isn't safe if it is an internal address, or if `X-Forwarded-For` still holds an address the API didn't use.
 - **Argon2id login hashing:** `PasswordHashingConfig.MaxConcurrentHashes` (default 4) caps parallel hashes. At startup the server checks that the peak memory (4 × 64 MiB) is at most half the memory available to the process.
 - **Front end:**
-  - the hosting's CSP must equal `csp.ts` and SECURITY-GUIDE.md 8.2, which `hostingConfig.unit.test.ts` checks when the local `deploy/` folder is present;
+  - the hosting's CSP must equal `csp.ts` and SECURITY-GUIDE.md 8.2, and `productionConfig.unit.test.ts` keeps those two equal;
   - `check-build.mjs` fails on any cross-origin script or stylesheet, inline scripts or `data:` assets;
   - `.npmrc` sets `min-release-age=6` and `save-exact`;
   - `npm audit`, build and test tools included, is checked for the front end and the E2E package, and `dotnet list package --vulnerable --include-transitive` for the back end.
 - **Backups and purge:**
   - deleted data leaves backups within 35 days;
   - audit rows are kept 12 months, their IP address, user agent and device name 90 days, technical logs and trashed items 30 days;
-  - restoring a backup brings deleted accounts back. `deploy/README.md` gives the SQL to find them (`AuditLogs.Action` 57 and 60), and the administrator deletes them again.
+  - restoring a backup brings deleted accounts back. The audit log of the database that was replaced names them (`AuditLogs.Action` 57 and 60), and the administrator deletes them again.
 - **Open, blocking real data:**
   - independent cryptographic review;
   - full test run (browser and E2E);

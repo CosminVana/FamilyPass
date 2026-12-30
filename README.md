@@ -5,7 +5,7 @@ Zero-knowledge family password manager: ASP.NET Core API (`VanaCosmin.Family/`) 
 - How the data is protected: [SECURITY-GUIDE.md](VanaCosmin.Family/VanaCosmin.Family.Documentation/SECURITY-GUIDE.md).
 - How to use the product, feature by feature, and how each feature works behind: [PRODUCT-GUIDE.md](VanaCosmin.Family/VanaCosmin.Family.Documentation/PRODUCT-GUIDE.md).
 - Front-end setup and conventions: [VanaCosmin.Family.FE/README.md](VanaCosmin.Family.FE/README.md).
-- Deploying (SQL Server logins, TDE, backups, production settings, lost master passwords): `deploy/README.md` (kept locally, not in git).
+- What a deployment needs (database logins, encryption, backups, production settings, lost master passwords): [Release hardening and run guide](VanaCosmin.Family/VanaCosmin.Family.Documentation/PRODUCT-GUIDE.md#release-hardening-and-run-guide).
 
 > Not ready for real family data until an **independent cryptographic review** has been done (SECURITY-GUIDE.md 10).
 

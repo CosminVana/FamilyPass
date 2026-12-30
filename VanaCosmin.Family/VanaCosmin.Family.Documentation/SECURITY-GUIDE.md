@@ -723,7 +723,7 @@ Separate passwords per vault would multiply the offline-guessable secrets in the
    3. `DELETE /account` (step-up, auth-key exempt, 7.16).
 3. API checks again, inside the transaction, that no vault or membership exists (409 with the list otherwise), then deletes, in one transaction: `FamilyMember` rows, `UserKeys`, `UserItemPreferences`, refresh tokens, the Identity user. Audit log entries keep the user ID but no personal data. The client ends the session.
 4. **If step 2.3 fails** and the app locks before a retry, the next unlock finds no personal vault and offers to finish the deletion (7.2). No operator help is needed.
-5. Purge from backups per the backup retention policy, and document that policy (`deploy/README.md`: 35 days).
+5. Purge from backups per the backup retention policy, and document that policy (35 days).
 
 **Deletion by the administrator.** For someone who lost the master password, a global administrator (8.1) can delete the account: `GET /users/deletion-preview` shows what would happen, `DELETE /users/{userId}` does it.
 
